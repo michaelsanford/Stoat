@@ -8,7 +8,14 @@ namespace Stoat.App.Tests.ViewModels;
 
 public sealed class ShellViewModelTests : IDisposable
 {
-    private readonly TestHarness _h = new(new InlineDispatcher());
+    private readonly QueueDispatcher _ui = new();
+    private readonly TestHarness _h;
+
+    public ShellViewModelTests()
+    {
+        // Background work posts to the queue and runs on the test thread, as it would on the UI thread.
+        _h = new TestHarness(_ui);
+    }
 
     public void Dispose() => _h.Dispose();
 
@@ -56,8 +63,10 @@ public sealed class ShellViewModelTests : IDisposable
         Assert.Same(session, vm.Auth.Session);
 
         session.Set(new TokenStatus(TokenState.Valid, Sample.Now.AddMinutes(10), null));
+        _ui.Drain();
         Assert.Equal(StatusDotKind.Connected, vm.Connections.Items[0].Status);
         session.Set(new TokenStatus(TokenState.SsoExpired, null, null));
+        _ui.Drain();
         Assert.Equal(StatusDotKind.Error, vm.Connections.Items[0].Status);
         Assert.Equal(StatusDotKind.Error, vm.ContextDot);
     }
@@ -187,13 +196,6 @@ public sealed class ShellViewModelTests : IDisposable
         Assert.False(vm.Palette.IsOpen);
     }
 
-    private static async Task WaitFor(Func<bool> condition)
-    {
-        for (var i = 0; i < 500 && !condition(); i++)
-        {
-            await Task.Delay(5, TestContext.Current.CancellationToken);
-        }
-
-        Assert.True(condition());
-    }
+    /// <summary>Runs queued UI work until <paramref name="condition"/> holds.</summary>
+    private Task WaitFor(Func<bool> condition) => _ui.UntilAsync(condition);
 }

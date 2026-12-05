@@ -15,13 +15,20 @@ public sealed class ProfileVisibilityAndSignInTests : IDisposable
         "SsoTokenExpired",
         "The SSO session for profile 'acme-prod' has expired. Sign in again with AWS SSO.");
 
-    private readonly TestHarness _h = new(new InlineDispatcher());
+    private readonly QueueDispatcher _ui = new();
+    private readonly TestHarness _h;
 
     private ProfileSwitcherViewModel Profiles => _h.Get<ProfileSwitcherViewModel>();
 
     private SettingsService Settings => _h.Get<SettingsService>();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public ProfileVisibilityAndSignInTests()
+    {
+        // Background work posts to the queue and runs on the test thread, as it would on the UI thread.
+        _h = new TestHarness(_ui);
+    }
 
     public void Dispose() => _h.Dispose();
 
@@ -169,7 +176,9 @@ public sealed class ProfileVisibilityAndSignInTests : IDisposable
 
         main.Profiles.SelectProfile(_h.Aws.Current.Find("acme-prod")!);
         await main.Profiles.ClusterLoadTask;
-        await WaitUntil(() => _h.Sso.Profiles.Count == 1);
+
+        // The prompt shows once the sign-in has started on the thread pool and reported back.
+        await WaitUntil(() => _h.Sso.Profiles.Count == 1 && main.Auth.Prompt.IsVisible);
 
         // Started by itself: the device code is shown and the browser opened, in the banner above the status bar.
         Assert.Equal(["acme-prod"], _h.Sso.Profiles);
@@ -241,13 +250,6 @@ public sealed class ProfileVisibilityAndSignInTests : IDisposable
         await WaitUntil(() => _h.Sessions.Last!.RefreshCount == 1);
     }
 
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (!condition())
-        {
-            Assert.True(DateTime.UtcNow < deadline, "Timed out waiting for the condition.");
-            await Task.Delay(10, Ct);
-        }
-    }
+    /// <summary>Runs queued UI work until <paramref name="condition"/> holds.</summary>
+    private Task WaitUntil(Func<bool> condition) => _ui.UntilAsync(condition);
 }
