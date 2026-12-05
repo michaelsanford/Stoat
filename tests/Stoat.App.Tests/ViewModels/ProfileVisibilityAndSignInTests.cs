@@ -223,12 +223,16 @@ public sealed class ProfileVisibilityAndSignInTests : IDisposable
     public async Task Choosing_a_connection_whose_sso_session_expired_signs_in()
     {
         _h.Store.Saved.Add(Sample.Connection("orders-prod", EnvironmentKind.Prod));
-        _h.Sessions.Configure = s => s.TokenFailure = SsoExpired;
+        // Expired from the start: the automatic sign-in can begin before this thread runs again.
+        _h.Sessions.Configure = s =>
+        {
+            s.TokenFailure = SsoExpired;
+            s.Set(new TokenStatus(TokenState.SsoExpired, null, SsoExpired));
+        };
         var main = _h.Main;
         await main.InitializeAsync(Ct);
 
         main.Connections.Items[0].ActivateCommand.Execute(null);
-        _h.Sessions.Last!.Set(new TokenStatus(TokenState.SsoExpired, null, SsoExpired));
         await WaitUntil(() => _h.Sso.Profiles.Count == 1);
 
         Assert.Equal(["acme-prod"], _h.Sso.Profiles);
