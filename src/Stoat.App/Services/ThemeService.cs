@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Stoat.App.Themes;
 using Stoat.Core.Settings;
@@ -6,24 +5,28 @@ using Stoat.Core.Settings;
 namespace Stoat.App.Services;
 
 /// <summary>
-/// Owns the active theme. Applying a theme switches the UI at once and saves the
-/// choice in the background; saves run in order on the thread pool, so the UI thread never waits on disk.
+/// Owns the active theme. Applying a theme switches the UI at once and saves the choice in the background through
+/// <see cref="SettingsService"/>, so the UI thread never waits on disk.
 /// </summary>
 public sealed partial class ThemeService : ObservableObject
 {
-    private readonly ISettingsStore _store;
+    private readonly SettingsService _settings;
     private readonly Action<StoatTheme> _applyTheme;
-    private readonly Lock _saveLock = new();
-    private Task _saves = Task.CompletedTask;
-    private UserSettings _settings = UserSettings.Default;
 
     /// <param name="store">Where the choice is persisted.</param>
     /// <param name="applyTheme">Applies a theme to the UI, normally <see cref="StoatThemes.Apply"/>.</param>
     public ThemeService(ISettingsStore store, Action<StoatTheme> applyTheme)
+        : this(new SettingsService(store), applyTheme)
     {
-        ArgumentNullException.ThrowIfNull(store);
+    }
+
+    /// <param name="settings">The shared settings, saved with every other preference.</param>
+    /// <param name="applyTheme">Applies a theme to the UI, normally <see cref="StoatThemes.Apply"/>.</param>
+    public ThemeService(SettingsService settings, Action<StoatTheme> applyTheme)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(applyTheme);
-        _store = store;
+        _settings = settings;
         _applyTheme = applyTheme;
         Current = StoatThemes.Default;
     }
@@ -35,22 +38,22 @@ public sealed partial class ThemeService : ObservableObject
     [ObservableProperty]
     public partial StoatTheme Current { get; private set; }
 
-    /// <summary>Applies previously saved settings without saving them again. Unknown ids fall back to the default.</summary>
+    /// <summary>
+    /// Applies previously saved settings (all of them, through <see cref="SettingsService.Initialize"/>) without saving
+    /// them again. Unknown theme ids fall back to the default.
+    /// </summary>
     public void Initialize(UserSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        _settings = settings;
+        _settings.Initialize(settings);
         var theme = StoatThemes.FindOrDefault(settings.ThemeId);
         Current = theme;
         _applyTheme(theme);
     }
 
     /// <summary>Loads saved settings off the UI thread, then applies them on the caller's context.</summary>
-    public async Task LoadAsync(CancellationToken cancellationToken = default)
-    {
-        var settings = await _store.LoadAsync(cancellationToken);
-        Initialize(settings);
-    }
+    public async Task LoadAsync(CancellationToken cancellationToken = default) =>
+        Initialize(await _settings.ReadAsync(cancellationToken));
 
     /// <summary>Switches to <paramref name="theme"/> and saves the choice in the background.</summary>
     public void Apply(StoatTheme theme)
@@ -58,44 +61,12 @@ public sealed partial class ThemeService : ObservableObject
         ArgumentNullException.ThrowIfNull(theme);
         Current = theme;
         _applyTheme(theme);
-        _settings = _settings with { ThemeId = theme.Id };
-        Persist(_settings);
+        _settings.Update(s => s with { ThemeId = theme.Id });
     }
 
     /// <summary>Switches to the next theme in token-file order.</summary>
     public void ApplyNext() => Apply(StoatThemes.Next(Current));
 
     /// <summary>Completes when every save requested so far has finished.</summary>
-    public Task WhenSavedAsync()
-    {
-        lock (_saveLock)
-        {
-            return _saves;
-        }
-    }
-
-    private void Persist(UserSettings settings)
-    {
-        lock (_saveLock)
-        {
-            _saves = _saves.ContinueWith(
-                _ => SaveAsync(settings),
-                CancellationToken.None,
-                TaskContinuationOptions.None,
-                TaskScheduler.Default).Unwrap();
-        }
-    }
-
-    private async Task SaveAsync(UserSettings settings)
-    {
-        try
-        {
-            await _store.SaveAsync(settings).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The theme still applies for this session; only persistence failed.
-            Trace.TraceWarning("Could not save settings: {0}", ex.GetType().Name);
-        }
-    }
+    public Task WhenSavedAsync() => _settings.WhenSavedAsync();
 }

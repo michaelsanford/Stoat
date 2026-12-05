@@ -32,8 +32,9 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IBrowserLauncher, AvaloniaBrowserLauncher>();
 
         // Applies themes to the running application, so resolve it only after the framework has started.
+        services.TryAddSingleton(sp => new SettingsService(sp.GetRequiredService<ISettingsStore>()));
         services.TryAddSingleton(sp => new ThemeService(
-            sp.GetRequiredService<ISettingsStore>(),
+            sp.GetRequiredService<SettingsService>(),
             theme => StoatThemes.Apply(Application.Current ?? throw new InvalidOperationException("No application."), theme)));
 
         services.AddSingleton<SsoSignInPromptViewModel>();

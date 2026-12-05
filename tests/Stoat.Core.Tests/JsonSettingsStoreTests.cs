@@ -40,6 +40,18 @@ public sealed class JsonSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Hidden_profiles_round_trip_and_are_omitted_when_null()
+    {
+        await _store.SaveAsync(new UserSettings("monokai", ["sandbox-ro", "main-power"]), Ct);
+        var loaded = await new JsonSettingsStore(_dir.Path).LoadAsync(Ct);
+        Assert.Equal(["sandbox-ro", "main-power"], loaded.HiddenProfiles);
+
+        await _store.SaveAsync(new UserSettings("monokai"), Ct);
+        var json = await File.ReadAllTextAsync(_store.FilePath, Ct);
+        Assert.DoesNotContain("hiddenProfiles", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Save_writes_camel_case_json_and_leaves_no_temp_files()
     {
         await _store.SaveAsync(new UserSettings("campbell-light"), Ct);
