@@ -53,6 +53,9 @@ public sealed class ClusterArnPathwayTests : IDisposable
     public async Task An_arn_cluster_the_profile_cannot_list_is_kept_as_a_typed_identifier()
     {
         using var form = NewForm();
+
+        // The form lists clusters as it opens; let that finish so it cannot land after the ARN.
+        await form.ClusterLoadTask;
         form.ArnText = StagingArn;
         await form.ClusterLoadTask;
 
@@ -65,6 +68,9 @@ public sealed class ClusterArnPathwayTests : IDisposable
     public async Task With_no_profile_in_the_account_any_profile_can_still_be_chosen()
     {
         using var form = NewForm(new ConnectionFormSeed("ci-deployer", null, null));
+
+        // The form lists clusters as it opens; let that finish so it cannot land after the ARN.
+        await form.ClusterLoadTask;
         form.ArnText = ForeignArn;
         await form.ClusterLoadTask;
 
