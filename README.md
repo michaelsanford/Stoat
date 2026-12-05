@@ -100,3 +100,7 @@ Every third-party action is pinned to a full commit SHA.
 ## Dependencies and licences
 
 Stoat uses permissively licensed dependencies only (MIT, Apache-2.0, BSD or MPL-2.0); the few approved exceptions are listed with every dependency in [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
+
+## Licence
+
+Stoat is released under the [MIT licence](LICENSE). Bundled third-party assets keep their own licences, in [licenses/](licenses/).

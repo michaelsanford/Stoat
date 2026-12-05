@@ -13,7 +13,8 @@
     <Deterministic>true</Deterministic>
     <Company>Stoat</Company>
     <Product>Stoat</Product>
-    <Copyright>Copyright (c) Michael Sanford</Copyright>
+    <Copyright>Copyright (c) 2026 Michael Sanford</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
   </PropertyGroup>
   <PropertyGroup Condition="'$(CI)' == 'true'">
