@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Stoat.Core</RootNamespace>
+    <IsTrimmable>true</IsTrimmable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Stoat.Core.Tests" />
+    <InternalsVisibleTo Include="Stoat.App.Tests" />
+  </ItemGroup>
+</Project>

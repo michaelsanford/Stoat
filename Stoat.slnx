@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Stoat.Core/Stoat.Core.csproj" />
+  </Folder>
+</Solution>
