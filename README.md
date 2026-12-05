@@ -4,12 +4,14 @@ Stoat is a native, cross-platform desktop browser for [AWS Aurora DSQL](https://
 
 ## Status
 
-Milestones M0 and M1 are complete; M2, the explorer, is next.
+Milestones M0 and M1 are complete; M2, the explorer, is in review.
 
 - **M0, skeleton and themes:** CI on all three platforms, the design-token generator, and a three-pane shell with four themes (Campbell, Campbell Light, Monokai and One Half Dark) switchable at runtime.
 - **M1, AWS context and connections:** profiles read from `~/.aws/config` and `~/.aws/credentials` and watched for changes, a profile switcher with auth-type badges and profiles you can hide, DSQL cluster listing per profile and region, saved connections with a validated form and Test connection (paste a cluster ARN to fill in the region and cluster and list the profiles in its account first), and DSQL auth tokens generated per connection and refreshed silently, with an inline banner for expiry. When you pick a profile or connection whose IAM Identity Center (SSO) session has expired, Stoat starts the AWS SSO sign-in itself and shows the device code in that banner.
 
-Stoat can connect to a cluster but cannot browse schemas or run queries yet (M2 to M4). The milestone plan is in [docs/SPEC.md](docs/SPEC.md) and the UI stack decision in [docs/adr/0001-ui-stack.md](docs/adr/0001-ui-stack.md).
+- **M2, explorer:** saved connections open into Schema, Table, then Columns and an Indexes folder, read lazily from `pg_catalog` and cached per connection, with a background Refresh schema. Columns show their type, PK, FK and UQ badges and `?` when nullable; tables show row estimates; indexes still building (`CREATE INDEX ASYNC`) are marked. Permission errors appear inline with the SQLSTATE, the server message and a `GRANT` hint. Keys: Up and Down, Right opens or enters, Left closes or goes to the parent, Home and End, Enter opens. The filter searches the whole catalogue and flattens the tree to matching tables and columns. Enter or a double-click on a table opens a new tab with `SELECT * ... LIMIT 100`.
+
+Stoat can browse a cluster's catalogue but cannot run queries yet: execution and results arrive in M4. The milestone plan is in [docs/SPEC.md](docs/SPEC.md) and the UI stack decision in [docs/adr/0001-ui-stack.md](docs/adr/0001-ui-stack.md).
 
 ## Prerequisites
 
@@ -51,7 +53,7 @@ Supported runtime identifiers: `win-x64`, `win-arm64`, `osx-arm64`, `osx-x64`, `
 
 ### Integration tests
 
-Tests against a real DSQL cluster run only when `STOAT_IT_CLUSTER` is set to `<profile>:<region>:<clusterId>`; otherwise they are reported as skipped. They use your AWS profile through the SDK credential chain. The read-only check attempts a `CREATE TABLE` that should be refused; if it succeeds, the table is dropped and the test fails.
+Tests against a real DSQL cluster run only when `STOAT_IT_CLUSTER` is set to `<profile>:<region>:<clusterId>`; otherwise they are reported as skipped. They use your AWS profile through the SDK credential chain. The read-only check attempts a `CREATE TABLE` that should be refused; if it succeeds, the table is dropped and the test fails. The introspection tests only read the catalogue, on a read-only session, and print what they find (schemas, columns, indexes and any query that fell back to a simpler form).
 
 ```sh
 STOAT_IT_CLUSTER=my-profile:ca-central-1:abcdefghijklmnopqrstuvwxyz dotnet test --project tests/Stoat.Data.Tests
@@ -81,7 +83,7 @@ dotnet format Stoat.slnx                       # fix
 | `src/Stoat.App` | Avalonia desktop application: windows, views, view models and theme resources |
 | `src/Stoat.App/Themes/Generated` | Theme resource dictionaries generated from the design tokens (do not edit) |
 | `src/Stoat.Core` | Platform-neutral logic with no UI dependency: AWS config parsing, connections, token lifecycle, settings, logging |
-| `src/Stoat.Data` | AWS SDK and Npgsql implementations: credentials, DSQL auth tokens, cluster listing, connections |
+| `src/Stoat.Data` | AWS SDK and Npgsql implementations: credentials, DSQL auth tokens, cluster listing, connections, catalogue introspection |
 | `tools/Stoat.TokenGen` | Build-time generator that turns the design tokens into Avalonia resources |
 | `tests/` | xUnit v3 test projects, including Avalonia headless UI tests |
 | `docs/` | Specification, architecture decision records and the dependency register |
