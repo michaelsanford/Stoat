@@ -141,6 +141,25 @@ public sealed class ScreenshotTests
         }
     }
 
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ReferenceThemeIds))]
+    public void Cluster_arn_in_the_connection_form_renders(string themeId)
+    {
+        var theme = StoatThemes.FindOrDefault(themeId);
+        var (window, harness) = ShowHarness(theme);
+        using (harness)
+        {
+            var vm = harness.Main;
+            vm.NewConnection();
+            var form = vm.Dialog!;
+            form.ArnText = "arn:aws:dsql:eu-west-1:999999999999:cluster/ext1abcdefghijklmnopqrstuv";
+            Pump(form.ClusterLoadTask);
+            PumpUntil(() => true);
+            Capture(window, $"ClusterArn-form-{theme.Id}");
+        }
+    }
+
     private static void RenderBanner(string themeId, string name, Action<TestHarness, FakeTokenSession> arrange)
     {
         var theme = StoatThemes.FindOrDefault(themeId);

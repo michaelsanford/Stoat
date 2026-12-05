@@ -12,12 +12,20 @@ using Stoat.Core.Connections;
 
 namespace Stoat.App.ViewModels;
 
-/// <summary>An AWS profile in the form's profile list: "acme-prod · SSO".</summary>
+/// <summary>
+/// An AWS profile in the form's profile list: "acme-prod · SSO", or "acme-prod · SSO · cluster account" when it is in
+/// the account of a pasted cluster ARN.
+/// </summary>
 public sealed record ProfileOption(AwsProfile Profile)
 {
     public string Name => Profile.Name;
 
-    public string Label => Display.AuthBadge(Profile.Auth) is { Length: > 0 } badge ? $"{Profile.Name} · {badge}" : Profile.Name;
+    /// <summary>The profile is in the account that owns the pasted cluster ARN.</summary>
+    public bool MatchesAccount { get; init; }
+
+    public string Label =>
+        (Display.AuthBadge(Profile.Auth) is { Length: > 0 } badge ? $"{Profile.Name} · {badge}" : Profile.Name)
+        + (MatchesAccount ? " · cluster account" : string.Empty);
 
     public override string ToString() => Label;
 }
@@ -54,7 +62,11 @@ public sealed record LifetimeOption(TimeSpan Value, string Label)
 }
 
 /// <summary>Values to start a new connection from, e.g. the cluster picked in the profile switcher.</summary>
-public sealed record ConnectionFormSeed(string? AwsProfile, string? Region, ClusterInfo? Cluster);
+/// <param name="AwsProfile">The profile to select; with <paramref name="Arn"/>, chosen over the account match.</param>
+/// <param name="Region">The region; ignored with <paramref name="Arn"/>, which carries its own.</param>
+/// <param name="Cluster">The cluster to select.</param>
+/// <param name="Arn">A pasted cluster ARN: fills region and cluster, and lists profiles in its account first.</param>
+public sealed record ConnectionFormSeed(string? AwsProfile, string? Region, ClusterInfo? Cluster, ClusterArn? Arn = null);
 
 /// <summary>Where "Test connection" is.</summary>
 public enum ConnectionTestState
@@ -121,6 +133,8 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
     private CancellationTokenSource? _test;
     private string? _wantedClusterId;
     private readonly bool _initialising = true;
+    private readonly IReadOnlyList<AwsProfile> _allProfiles;
+    private ClusterArn? _arn;
 
     public ConnectionFormViewModel(
         AwsConfigSnapshot snapshot,
@@ -146,6 +160,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
         _others = existing is null ? others : others.Where(o => o.Id != existing.Id).ToList();
         _id = existing?.Id ?? Guid.NewGuid();
 
+        _allProfiles = snapshot.Profiles;
         Profiles = snapshot.Profiles.Select(p => new ProfileOption(p)).ToList();
         RoleOptions = [new(DbRoleKind.Admin, "admin (DbConnectAdmin)"), new(DbRoleKind.Custom, "Custom role (DbConnect)")];
         var lifetimes = LifetimeChoices.Select(t => new LifetimeOption(t, LifetimeLabel(t))).ToList();
@@ -207,7 +222,15 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
         _initialising = false;
         UpdateProfileHint();
         UpdateEndpoint();
-        StartClusterLoad();
+        if (existing is null && seed?.Arn is { } seededArn)
+        {
+            ApplyArn(seededArn, seed.AwsProfile);
+            ArnText = seededArn.ToString();
+        }
+        else
+        {
+            StartClusterLoad();
+        }
     }
 
     public static string SaveKeys { get; } = KeyCaps.Command("Enter");
@@ -272,9 +295,29 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
         }
     }
 
+    // Cluster ARN --------------------------------------------------------------------------------
+
+    /// <summary>The quick path for a new connection: paste a cluster ARN to fill in the region and cluster.</summary>
+    public bool ShowArnField => _existing is null;
+
+    [ObservableProperty]
+    public partial string ArnText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasArnError))]
+    public partial string? ArnError { get; private set; }
+
+    public bool HasArnError => ArnError is not null;
+
+    /// <summary>What the pasted ARN filled in, or how to use the field.</summary>
+    [ObservableProperty]
+    public partial string ArnHint { get; private set; } = "Paste one to fill in the region and cluster, and list profiles in its account first";
+
     // Profile ------------------------------------------------------------------------------------
 
-    public IReadOnlyList<ProfileOption> Profiles { get; }
+    /// <summary>Every profile; profiles in the account of a pasted cluster ARN come first, but any can be chosen.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<ProfileOption> Profiles { get; private set; }
 
     [ObservableProperty]
     public partial ProfileOption? SelectedProfile { get; set; }
@@ -546,6 +589,72 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
 
     partial void OnNameChanged(string value) => NameError = null;
 
+    partial void OnArnTextChanged(string value)
+    {
+        if (ClusterArn.TryParse(value, out var arn))
+        {
+            ArnError = null;
+            if (arn != _arn)
+            {
+                ApplyArn(arn, explicitProfile: null);
+            }
+        }
+        else
+        {
+            ArnError = ClusterArn.LooksLikeArn(value)
+                ? "Not a DSQL cluster ARN. Expected arn:aws:dsql:<region>:<account>:cluster/<id>"
+                : null;
+        }
+    }
+
+    /// <summary>
+    /// Fills the form from a cluster ARN: its region and cluster, a profile in its account when there is one (else the
+    /// current one), and those profiles listed first. Any profile stays selectable: access can also be granted across
+    /// accounts, for example through AWS RAM or a resource policy.
+    /// </summary>
+    private void ApplyArn(ClusterArn arn, string? explicitProfile)
+    {
+        _arn = arn;
+        var current = SelectedProfile?.Name;
+        var options = _allProfiles
+            .Select(p => new ProfileOption(p) { MatchesAccount = p.AccountId == arn.AccountId })
+            .OrderByDescending(o => o.MatchesAccount)
+            .ToList();
+        Profiles = options;
+
+        var pick = (explicitProfile is null ? null : options.FirstOrDefault(o => o.Name == explicitProfile))
+            ?? options.FirstOrDefault(o => o.MatchesAccount && o.Name == current)
+            ?? options.FirstOrDefault(o => o.MatchesAccount)
+            ?? options.FirstOrDefault(o => o.Name == current)
+            ?? (options.Count > 0 ? options[0] : null);
+        SelectedProfile = pick;
+        Region = arn.Region;
+
+        // Shown as chosen now; the listing, when it arrives, selects the same cluster or keeps the identifier typed.
+        _wantedClusterId = arn.ClusterId;
+        var cluster = new ClusterInfo(arn.ClusterId, arn.ToString(), arn.Region, string.Empty, null, null, []);
+        ClusterOptions.Clear();
+        ClusterOptions.Add(ClusterOption.For(cluster));
+        ClusterOptions.Add(ClusterOption.Manual);
+        SelectedClusterOption = ClusterOptions[0];
+        if (string.IsNullOrWhiteSpace(Name))
+        {
+            Name = arn.ClusterId;
+        }
+
+        var matches = options.Count(o => o.MatchesAccount);
+        ArnHint = matches switch
+        {
+            0 => $"Account {arn.AccountId} · {arn.Region}. No profile is in that account; any profile granted access can connect.",
+            1 => $"Account {arn.AccountId} · {arn.Region}. One profile is in that account and is listed first.",
+            _ => $"Account {arn.AccountId} · {arn.Region}. {matches} profiles are in that account and are listed first.",
+        };
+        UpdateProfileHint();
+        UpdateEndpoint();
+        ResetTest();
+        StartClusterLoad();
+    }
+
     partial void OnEnvironmentChanged(EnvironmentKind value)
     {
         if (_initialising)
@@ -633,6 +742,14 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
     {
         var p = SelectedProfile?.Profile;
         ProfileHintIsWarning = p?.Auth == AuthKind.Keys;
+        if (_arn is { } arn && p is not null && p.Auth != AuthKind.Keys && p.AccountId != arn.AccountId)
+        {
+            ProfileHint = p.AccountId is { } a
+                ? $"Account {a}, not the cluster's {arn.AccountId}: connects only if granted access"
+                : $"Account unknown: connects only if it can reach account {arn.AccountId}";
+            return;
+        }
+
         ProfileHint = p switch
         {
             null => Profiles.Count == 0 ? "No profiles found in ~/.aws" : string.Empty,

@@ -49,6 +49,19 @@
       </Border>
 
       <StackPanel x:Name="FormBody" Margin="16">
+      <!-- Quick path: a pasted cluster ARN fills in the region and cluster and lists matching profiles first. -->
+      <StackPanel Spacing="{StaticResource Space1}" Margin="0,0,0,12" IsVisible="{Binding ShowArnField}">
+        <TextBlock Classes="label" Text="Cluster ARN (optional)" />
+        <TextBox x:Name="ArnBox" Classes="st mono" Classes.invalid="{Binding HasArnError}" Text="{Binding ArnText}"
+                 PlaceholderText="arn:aws:dsql:ca-central-1:111122223333:cluster/…"
+                 AutomationProperties.Name="Cluster ARN"
+                 AutomationProperties.HelpText="{Binding ArnError}" />
+        <TextBlock x:Name="ArnHintText" Classes="hint" Text="{Binding ArnHint}" TextWrapping="Wrap" IsVisible="{Binding !HasArnError}" />
+        <StackPanel Classes="err" IsVisible="{Binding HasArnError}">
+          <ctl:Icon Data="{StaticResource IconError}" />
+          <TextBlock x:Name="ArnErrorText" Classes="hint" Text="{Binding ArnError}" TextWrapping="Wrap" />
+        </StackPanel>
+      </StackPanel>
       <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Space4}"
             RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="{StaticResource Space3}">
 
