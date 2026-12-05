@@ -1,0 +1,15 @@
+[Desktop Entry]
+# Installed to share/applications/io.github.michaelsanford.stoat.desktop; icons from icons/hicolor go to share/icons/hicolor.
+Type=Application
+Version=1.5
+Name=Stoat
+GenericName=Database browser
+Comment=Browse and query AWS Aurora DSQL clusters
+Exec=stoat %U
+TryExec=stoat
+Icon=stoat
+Terminal=false
+Categories=Development;Database;
+Keywords=SQL;PostgreSQL;AWS;Aurora;DSQL;
+StartupNotify=true
+StartupWMClass=Stoat

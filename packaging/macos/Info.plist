@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Info.plist template for Stoat.app. The bundler (M5) copies this to Stoat.app/Contents/Info.plist,
+  replaces ${VERSION} and ${BUILD} and copies assets/logo/icons/stoat.icns to Stoat.app/Contents/Resources/stoat.icns.
+-->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en-CA</string>
+  <key>CFBundleDisplayName</key>
+  <string>Stoat</string>
+  <key>CFBundleName</key>
+  <string>Stoat</string>
+  <key>CFBundleIdentifier</key>
+  <string>io.github.michaelsanford.stoat</string>
+  <key>CFBundleExecutable</key>
+  <string>Stoat.App</string>
+  <key>CFBundleIconFile</key>
+  <string>stoat.icns</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleShortVersionString</key>
+  <string>${VERSION}</string>
+  <key>CFBundleVersion</key>
+  <string>${BUILD}</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.developer-tools</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>14.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright (c) Michael Sanford</string>
+  <key>NSPrincipalClass</key>
+  <string>NSApplication</string>
+</dict>
+</plist>
