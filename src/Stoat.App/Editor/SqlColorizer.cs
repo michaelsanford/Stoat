@@ -28,7 +28,7 @@ public sealed class SqlColorizer : DocumentColorizingTransformer
     private readonly List<SqlToken> _tokens = [];
     private TextDocument? _document;
 
-    public SyntaxBrushes Brushes { get; set; } = new(null, null, null, null, null, null, null, null);
+    public SyntaxBrushes Syntax { get; set; } = new(null, null, null, null, null, null, null, null);
 
     /// <summary>Schema and table names of the tab's connection, coloured as identifiers.</summary>
     public IReadOnlySet<string> KnownRelations { get; set; } = new HashSet<string>(StringComparer.Ordinal);
@@ -70,14 +70,14 @@ public sealed class SqlColorizer : DocumentColorizingTransformer
 
     private IBrush? BrushFor(string text, SqlToken token, int index) => token.Kind switch
     {
-        SqlTokenKind.Keyword => Brushes.Keyword,
-        SqlTokenKind.StringLiteral => Brushes.StringLiteral,
-        SqlTokenKind.Number or SqlTokenKind.Parameter => Brushes.Number,
-        SqlTokenKind.LineComment or SqlTokenKind.BlockComment => Brushes.Comment,
-        SqlTokenKind.Operator => Brushes.Operator,
-        SqlTokenKind.Identifier when NextIsOpenParen(index) => Brushes.Function,
-        SqlTokenKind.Identifier when SqlKeywords.IsType(text.AsSpan(token.Start, token.Length)) => Brushes.Type,
-        SqlTokenKind.Identifier or SqlTokenKind.QuotedIdentifier when KnownRelations.Contains(Unquote(token.Text(text))) => Brushes.Identifier,
+        SqlTokenKind.Keyword => Syntax.Keyword,
+        SqlTokenKind.StringLiteral => Syntax.StringLiteral,
+        SqlTokenKind.Number or SqlTokenKind.Parameter => Syntax.Number,
+        SqlTokenKind.LineComment or SqlTokenKind.BlockComment => Syntax.Comment,
+        SqlTokenKind.Operator => Syntax.Operator,
+        SqlTokenKind.Identifier when NextIsOpenParen(index) => Syntax.Function,
+        SqlTokenKind.Identifier when SqlKeywords.IsType(text.AsSpan(token.Start, token.Length)) => Syntax.Type,
+        SqlTokenKind.Identifier or SqlTokenKind.QuotedIdentifier when KnownRelations.Contains(Unquote(token.Text(text))) => Syntax.Identifier,
         _ => null,
     };
 

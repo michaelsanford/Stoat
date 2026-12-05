@@ -142,8 +142,8 @@ public sealed class EditorViewTests
                 PumpUntil(() => true);
                 var colorizer = Find<SqlEditorView>(window, "SqlEditor").TextEditor.TextArea.TextView.LineTransformers.OfType<SqlColorizer>().Single();
 
-                Assert.Equal(TokenColour(StoatThemes.Default, "SyntaxKeywordBrush"), BrushColour(colorizer.Brushes.Keyword));
-                Assert.Equal(TokenColour(StoatThemes.Default, "SyntaxStringBrush"), BrushColour(colorizer.Brushes.StringLiteral));
+                Assert.Equal(TokenColour(StoatThemes.Default, "SyntaxKeywordBrush"), BrushColour(colorizer.Syntax.Keyword));
+                Assert.Equal(TokenColour(StoatThemes.Default, "SyntaxStringBrush"), BrushColour(colorizer.Syntax.StringLiteral));
                 Assert.Contains("orders", colorizer.KnownRelations);
             }
             finally

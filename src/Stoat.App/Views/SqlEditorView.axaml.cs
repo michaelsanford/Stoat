@@ -329,7 +329,7 @@ public partial class SqlEditorView : UserControl
     {
         IBrush? Find(string key) => this.TryFindResource(key, ActualThemeVariant, out var value) ? value as IBrush : null;
 
-        _colorizer.Brushes = new SyntaxBrushes(
+        _colorizer.Syntax = new SyntaxBrushes(
             Find("SyntaxKeywordBrush"),
             Find("SyntaxStringBrush"),
             Find("SyntaxNumberBrush"),
