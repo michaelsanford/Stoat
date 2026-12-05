@@ -200,7 +200,9 @@ public sealed class ProfileVisibilityAndSignInTests : IDisposable
         await main.InitializeAsync(Ct);
         main.Profiles.SelectProfile(_h.Aws.Current.Find("acme-prod")!);
         await main.Profiles.ClusterLoadTask;
-        await WaitUntil(() => main.Auth.IsSigningIn);
+
+        // Wait for the sign-in itself (it starts on the thread pool), not just the flag set before it.
+        await WaitUntil(() => main.Auth.Prompt.IsVisible);
 
         main.Auth.CancelSignIn();
         await WaitUntil(() => !main.Auth.IsBusy);
