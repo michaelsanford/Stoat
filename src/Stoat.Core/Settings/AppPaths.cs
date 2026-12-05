@@ -52,6 +52,43 @@ public static class AppPaths
         }
     }
 
+    /// <summary>
+    /// The per-user query history folder: machine-local data, never roamed. History holds statement text (with
+    /// credential-looking content masked) and outcomes, never result data. Not created by this call.
+    /// </summary>
+    public static string HistoryDirectory => ResolveHistory(
+        CurrentPlatform,
+        Environment.GetEnvironmentVariable,
+        Environment.GetFolderPath);
+
+    /// <summary>Resolves the history folder for a platform; the lookups are injectable for tests.</summary>
+    internal static string ResolveHistory(
+        HostPlatform platform,
+        Func<string, string?> getEnvironmentVariable,
+        Func<Environment.SpecialFolder, string> getFolderPath)
+    {
+        ArgumentNullException.ThrowIfNull(getEnvironmentVariable);
+        ArgumentNullException.ThrowIfNull(getFolderPath);
+        var home = getFolderPath(Environment.SpecialFolder.UserProfile);
+        switch (platform)
+        {
+            case HostPlatform.Windows:
+                var localAppData = getEnvironmentVariable("LOCALAPPDATA");
+                if (string.IsNullOrWhiteSpace(localAppData))
+                {
+                    localAppData = getFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                }
+
+                return Path.Combine(localAppData, AppName, "History");
+            case HostPlatform.MacOS:
+                return Path.Combine(home, "Library", "Application Support", AppName, "History");
+            default:
+                var xdg = getEnvironmentVariable("XDG_DATA_HOME");
+                var root = !string.IsNullOrWhiteSpace(xdg) && Path.IsPathRooted(xdg) ? xdg : Path.Combine(home, ".local", "share");
+                return Path.Combine(root, XdgAppName, "history");
+        }
+    }
+
     internal static HostPlatform CurrentPlatform =>
         OperatingSystem.IsWindows() ? HostPlatform.Windows
         : OperatingSystem.IsMacOS() ? HostPlatform.MacOS

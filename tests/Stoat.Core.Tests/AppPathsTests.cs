@@ -85,6 +85,40 @@ public sealed class AppPathsTests
     }
 
     [Fact]
+    public void Windows_history_uses_local_appdata()
+    {
+        var local = Path.Combine(Home, "Local");
+        Assert.Equal(Path.Combine(local, "Stoat", "History"), AppPaths.ResolveHistory(HostPlatform.Windows, Env(("LOCALAPPDATA", local)), Folder));
+        Assert.Equal(Path.Combine(Home, "AppData", "Local", "Stoat", "History"), AppPaths.ResolveHistory(HostPlatform.Windows, Env(), Folder));
+    }
+
+    [Fact]
+    public void MacOS_history_uses_application_support() =>
+        Assert.Equal(
+            Path.Combine(Home, "Library", "Application Support", "Stoat", "History"),
+            AppPaths.ResolveHistory(HostPlatform.MacOS, Env(), Folder));
+
+    [Fact]
+    public void Linux_history_uses_xdg_data_home_when_absolute()
+    {
+        var xdg = Path.Combine(Home, "data");
+        Assert.Equal(Path.Combine(xdg, "stoat", "history"), AppPaths.ResolveHistory(HostPlatform.Linux, Env(("XDG_DATA_HOME", xdg)), Folder));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("relative/data")]
+    public void Linux_history_falls_back_to_local_share(string? xdg) =>
+        Assert.Equal(
+            Path.Combine(Home, ".local", "share", "stoat", "history"),
+            AppPaths.ResolveHistory(HostPlatform.Linux, xdg is null ? Env() : Env(("XDG_DATA_HOME", xdg)), Folder));
+
+    [Fact]
+    public void Current_platform_history_folder_ends_with_history() =>
+        Assert.Equal(OperatingSystem.IsLinux() ? "history" : "History", Path.GetFileName(AppPaths.HistoryDirectory));
+
+    [Fact]
     public void Current_platform_folder_ends_with_app_name()
     {
         var name = Path.GetFileName(AppPaths.ConfigDirectory);
