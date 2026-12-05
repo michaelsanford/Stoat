@@ -139,7 +139,11 @@ public sealed class ColumnRow(string key, string parentKey, ColumnInfo column, s
 
     public string? ForeignKeyToolTip => Column.ForeignKey is { } fk ? "→ " + fk : null;
 
-    public string DataType => Column.DataType;
+    /// <summary>The short form shown in the tree, e.g. <c>varchar(36)</c>.</summary>
+    public string DataType => TypeNames.Abbreviate(Column.DataType);
+
+    /// <summary>The full type name, e.g. <c>character varying(36)</c>.</summary>
+    public string FullDataType => Column.DataType;
 
     public bool IsNullable => Column.IsNullable;
 
@@ -173,6 +177,15 @@ public sealed class IndexRow(string key, string parentKey, IndexInfo index) : Ex
     public bool IsPrimary => Index.IsPrimary;
 
     public string Definition => Index.Definition;
+
+    /// <summary>
+    /// The definition shown in the tree. A primary key's <c>INCLUDE</c> list is left out: on Aurora DSQL it names
+    /// every other column of the table. The full definition is in the tooltip.
+    /// </summary>
+    public string ShortDefinition =>
+        IsPrimary && Index.Definition.IndexOf(" INCLUDE (", StringComparison.Ordinal) is var at and > 0
+            ? Index.Definition[..at]
+            : Index.Definition;
 
     /// <summary>An asynchronous build is still running.</summary>
     public bool IsBuilding => !Index.IsValid;

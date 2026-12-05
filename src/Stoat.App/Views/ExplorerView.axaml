@@ -211,7 +211,8 @@
               <Border Classes="badge fk" IsVisible="{Binding IsForeignKey}" ToolTip.Tip="{Binding ForeignKeyToolTip}"><TextBlock Text="FK" /></Border>
               <Border Classes="badge" IsVisible="{Binding IsUnique}"><TextBlock Text="UQ" /></Border>
             </StackPanel>
-            <TextBlock Grid.Column="4" Classes="code-meta type" Text="{Binding DataType}" TextTrimming="CharacterEllipsis" MaxWidth="120" />
+            <TextBlock Grid.Column="4" Classes="code-meta type" Text="{Binding DataType}" TextTrimming="CharacterEllipsis" MaxWidth="120"
+                       ToolTip.Tip="{Binding FullDataType}" />
             <TextBlock Grid.Column="5" Classes="code-meta muted" Width="7" Text="?" IsVisible="{Binding IsNullable}" ToolTip.Tip="Nullable" />
           </Grid>
         </DataTemplate>
@@ -236,7 +237,7 @@
                 AutomationProperties.Name="{Binding AutomationName}" ToolTip.Tip="{Binding Definition}">
             <ctl:Icon Grid.Column="1" Foreground="{DynamicResource TextMutedBrush}" Data="{StaticResource IconIndex}" />
             <TextBlock Grid.Column="2" Classes="ui-dense" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-            <TextBlock Grid.Column="3" Classes="code-meta muted" Text="{Binding Definition}" TextTrimming="CharacterEllipsis" Margin="4,0,0,0" />
+            <TextBlock Grid.Column="3" Classes="code-meta muted" Text="{Binding ShortDefinition}" TextTrimming="CharacterEllipsis" Margin="4,0,0,0" />
             <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="3">
               <Border Classes="badge pk" IsVisible="{Binding IsPrimary}"><TextBlock Text="PK" /></Border>
               <Border Classes="badge" IsVisible="{Binding IsUnique}"><TextBlock Text="UQ" /></Border>

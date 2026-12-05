@@ -97,6 +97,26 @@ public sealed class ExplorerViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Types_and_primary_key_definitions_are_shortened_with_the_full_text_kept()
+    {
+        await StartAsync();
+        _h.Introspectors.Details["sales"]["orders"] = new TableDetail(
+            [new("id", 1, "character varying(36)", false, true, false, null), new("placed_at", 2, "timestamp with time zone", false, false, false, null)],
+            [new("orders_pkey", ["id"], true, true, "btree_index (id) INCLUDE (placed_at)"), new("orders_placed_idx", ["placed_at"], false, false, "btree_index (placed_at) INCLUDE (id)")]);
+        await OpenAsync("sales");
+        await OpenAsync("orders");
+        Explorer.Expand(Explorer.Rows.OfType<IndexFolderRow>().Single());
+
+        var columns = Explorer.Rows.OfType<ColumnRow>().ToList();
+        Assert.Equal(["varchar(36)", "timestamptz"], columns.Select(c => c.DataType));
+        Assert.Equal("character varying(36)", columns[0].FullDataType);
+        var indexes = Explorer.Rows.OfType<IndexRow>().ToList();
+        Assert.Equal("btree_index (id)", indexes[0].ShortDefinition);
+        Assert.Equal("btree_index (id) INCLUDE (placed_at)", indexes[0].Definition);
+        Assert.Equal("btree_index (placed_at) INCLUDE (id)", indexes[1].ShortDefinition);
+    }
+
+    [Fact]
     public async Task One_round_trip_reads_every_table_of_a_schema()
     {
         await StartAsync();
