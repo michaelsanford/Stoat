@@ -4,7 +4,7 @@ Stoat is a native, cross-platform desktop browser for [AWS Aurora DSQL](https://
 
 ## Status
 
-Milestones M0 and M1 are complete; M2, the explorer, is in review.
+Milestones M0, M1 and M2 are complete; M3, the editor and autocomplete, is next.
 
 - **M0, skeleton and themes:** CI on all three platforms, the design-token generator, and a three-pane shell with four themes (Campbell, Campbell Light, Monokai and One Half Dark) switchable at runtime.
 - **M1, AWS context and connections:** profiles read from `~/.aws/config` and `~/.aws/credentials` and watched for changes, a profile switcher with auth-type badges and profiles you can hide, DSQL cluster listing per profile and region, saved connections with a validated form and Test connection (paste a cluster ARN to fill in the region and cluster and list the profiles in its account first), and DSQL auth tokens generated per connection and refreshed silently, with an inline banner for expiry. When you pick a profile or connection whose IAM Identity Center (SSO) session has expired, Stoat starts the AWS SSO sign-in itself and shows the device code in that banner.
