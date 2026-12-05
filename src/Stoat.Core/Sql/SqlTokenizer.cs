@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace Stoat.Core.Sql;
 
 /// <summary>What a token is, for colouring, completion and formatting.</summary>
@@ -69,6 +71,8 @@ public enum SqlLexMode
 /// </summary>
 public static class SqlTokenizer
 {
+    private static readonly SearchValues<char> OperatorSpecials = SearchValues.Create("~!@#%^&|`?");
+
     /// <summary>Tokenizes a whole text.</summary>
     public static IReadOnlyList<SqlToken> Tokenize(string text)
     {
@@ -152,6 +156,22 @@ public static class SqlTokenizer
                 continue;
             }
 
+            // Bit strings B'0101', hex strings X'1F' and national strings N'text': one literal, not a word and a string.
+            if ((c is 'B' or 'b' or 'X' or 'x' or 'N' or 'n') && Peek(s, i + 1) == '\'')
+            {
+                i = QuotedString(s, start, i + 2, escapes: false, tokens, out state);
+                continue;
+            }
+
+            // Unicode escapes U&'d\0061t' and U&"d\0061t".
+            if ((c is 'U' or 'u') && Peek(s, i + 1) == '&' && Peek(s, i + 2) is '\'' or '"')
+            {
+                i = Peek(s, i + 2) == '\''
+                    ? QuotedString(s, start, i + 3, escapes: false, tokens, out state)
+                    : QuotedIdentifier(s, start, i + 3, tokens, out state);
+                continue;
+            }
+
             if (c == '"')
             {
                 i = QuotedIdentifier(s, start, i + 1, tokens, out state);
@@ -225,9 +245,17 @@ public static class SqlTokenizer
                     break;
             }
 
+            if (c is '[' or ']')
+            {
+                // Subscript brackets are punctuation, never part of an operator: a[1]=-1 is a [ 1 ] = -1.
+                tokens.Add(new SqlToken(SqlTokenKind.Operator, start, 1));
+                i++;
+                continue;
+            }
+
             if (IsOperatorChar(c))
             {
-                while (i < s.Length && IsOperatorChar(s[i]) && !(s[i] == '-' && Peek(s, i + 1) == '-') && !(s[i] == '/' && Peek(s, i + 1) == '*'))
+                while (i < s.Length && IsOperatorChar(s[i]) && s[i] is not ('[' or ']') && !(s[i] == '-' && Peek(s, i + 1) == '-') && !(s[i] == '/' && Peek(s, i + 1) == '*'))
                 {
                     i++;
                 }
@@ -235,6 +263,16 @@ public static class SqlTokenizer
                 if (i == start)
                 {
                     i++;
+                }
+
+                // PostgreSQL: a multi-character operator cannot end in + or - unless it also contains one of
+                // ~ ! @ # % ^ & | ` ?, so x=-1 is x = -1, not x =- 1.
+                if (i - start > 1 && s[start..i].IndexOfAny(OperatorSpecials) < 0)
+                {
+                    while (i - start > 1 && s[i - 1] is '+' or '-')
+                    {
+                        i--;
+                    }
                 }
 
                 tokens.Add(new SqlToken(SqlTokenKind.Operator, start, i - start));
