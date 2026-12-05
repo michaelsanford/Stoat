@@ -147,10 +147,13 @@ public sealed class ProfileSwitcherViewModelTests : IDisposable
     }
 
     [Fact]
-    public void Keys_profile_shows_the_static_keys_warning_when_expanded()
+    public async Task Keys_profile_shows_the_static_keys_warning_when_expanded()
     {
         var vm = Vm;
         vm.SelectProfile(_h.Aws.Current.Find("sandbox")!);
+
+        // The cluster listing rebuilds the rows when it returns; read them after that.
+        await vm.ClusterLoadTask;
         Assert.Contains(vm.Rows.OfType<MessageRow>(), m => m.IsWarning && m.Text.Contains("Static access keys", StringComparison.Ordinal));
     }
 

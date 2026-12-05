@@ -223,6 +223,9 @@ public sealed class ConnectionFormViewModelTests : IDisposable
     {
         _h.Validator.Rule = (_, _) => [new FieldError(ConnectionFields.ClusterId, "Choose a cluster")];
         using var form = NewForm();
+
+        // The form lists clusters as it opens; choosing one clears the cluster error, so let that finish first.
+        await form.ClusterLoadTask;
         await form.Test();
         Assert.Equal("Choose a cluster", form.ClusterError);
         Assert.Null(_h.Tester.LastTested);

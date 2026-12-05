@@ -7,7 +7,10 @@ using Stoat.Core.History;
 
 namespace Stoat.App.Tests.ViewModels;
 
-/// <summary>Run, Explain and Cancel; the read-only refusal and PROD guard; errors, fixes and history.</summary>
+/// <summary>
+/// Run, Explain and Cancel; the read-only refusal and PROD guard; errors, fixes and history. Each test runs on one
+/// thread, as the UI does: AvaloniaEdit documents may only be touched by the thread that made them.
+/// </summary>
 public sealed class ExecutionViewModelTests : IDisposable
 {
     private static readonly ResultColumn[] OrderColumns =
@@ -33,7 +36,7 @@ public sealed class ExecutionViewModelTests : IDisposable
     public void Dispose() => _h.Dispose();
 
     [Fact]
-    public async Task Runs_the_statement_at_the_caret_and_shows_its_rows()
+    public Task Runs_the_statement_at_the_caret_and_shows_its_rows() => OneThread.Run(async () =>
     {
         _h.Executors.Respond = _ => FakeQueryExecutorFactory.Rows(OrderColumns, ["paid", 3L], ["pending", 1L]);
         var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1;\nSELECT status, count(*) FROM sales.orders GROUP BY status;");
@@ -56,10 +59,10 @@ public sealed class ExecutionViewModelTests : IDisposable
         Assert.Equal("SELECT · 2 rows · 0 ms", Execution.TelemetryText);
         Assert.True(Execution.IsTelemetryOk);
         Assert.Equal(0, Main.ResultsTabIndex);
-    }
+    });
 
     [Fact]
-    public async Task A_selection_runs_every_statement_in_it_as_one_batch()
+    public Task A_selection_runs_every_statement_in_it_as_one_batch() => OneThread.Run(async () =>
     {
         var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1; SELECT 2; SELECT 3;");
         tab.SelectionStart = 0;
@@ -71,10 +74,10 @@ public sealed class ExecutionViewModelTests : IDisposable
         Assert.Equal(["SELECT 1", "SELECT 2"], Assert.Single(_h.Executors.Requests).Statements);
         Assert.Equal(2, Execution.Current!.ResultSets.Count);
         Assert.True(Execution.Current.HasManyResultSets);
-    }
+    });
 
     [Fact]
-    public async Task Nothing_to_run_says_so()
+    public Task Nothing_to_run_says_so() => OneThread.Run(async () =>
     {
         var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "-- just a comment");
 
@@ -83,10 +86,10 @@ public sealed class ExecutionViewModelTests : IDisposable
         Assert.Empty(_h.Executors.Requests);
         Assert.StartsWith("Nothing to run.", Execution.Notice, StringComparison.Ordinal);
         Assert.Null(tab.Run);
-    }
+    });
 
     [Fact]
-    public async Task A_write_on_a_read_only_connection_is_refused_before_it_runs()
+    public Task A_write_on_a_read_only_connection_is_refused_before_it_runs() => OneThread.Run(async () =>
     {
         await OpenTab("orders-prod", EnvironmentKind.Prod, "UPDATE sales.orders SET status = 'x'");
         var edits = 0;
@@ -100,10 +103,10 @@ public sealed class ExecutionViewModelTests : IDisposable
         Execution.EditConnectionCommand.Execute(null);
         Assert.Equal(1, edits);
         Assert.False(Execution.HasNotice);
-    }
+    });
 
     [Fact]
-    public async Task A_write_on_prod_waits_for_the_connection_name_typed_exactly()
+    public Task A_write_on_prod_waits_for_the_connection_name_typed_exactly() => OneThread.Run(async () =>
     {
         var tab = await OpenTab("orders-prod", EnvironmentKind.Prod, "UPDATE sales.orders SET status = 'cancelled' WHERE id = 1", readOnly: false);
 
@@ -127,10 +130,10 @@ public sealed class ExecutionViewModelTests : IDisposable
 
         Assert.Single(_h.Executors.Requests);
         Assert.Equal(RunState.Succeeded, tab.Run!.State);
-    }
+    });
 
     [Fact]
-    public async Task Dismissing_the_guard_runs_nothing()
+    public Task Dismissing_the_guard_runs_nothing() => OneThread.Run(async () =>
     {
         await OpenTab("orders-prod", EnvironmentKind.Prod, "DELETE FROM sales.orders", readOnly: false);
         Execution.RunCommand.Execute(null);
@@ -140,10 +143,10 @@ public sealed class ExecutionViewModelTests : IDisposable
         Assert.Null(Execution.Guard);
         Assert.Empty(_h.Executors.Requests);
         Assert.True(Execution.CanRun);
-    }
+    });
 
     [Fact]
-    public async Task Explain_of_a_write_on_prod_is_guarded_too()
+    public Task Explain_of_a_write_on_prod_is_guarded_too() => OneThread.Run(async () =>
     {
         await OpenTab("orders-prod", EnvironmentKind.Prod, "EXPLAIN ANALYZE DELETE FROM sales.orders", readOnly: false);
 
@@ -151,10 +154,10 @@ public sealed class ExecutionViewModelTests : IDisposable
 
         Assert.NotNull(Execution.Guard);
         Assert.Empty(_h.Executors.Requests);
-    }
+    });
 
     [Fact]
-    public async Task Reads_on_prod_run_without_the_guard()
+    public Task Reads_on_prod_run_without_the_guard() => OneThread.Run(async () =>
     {
         await OpenTab("orders-prod", EnvironmentKind.Prod, "SELECT * FROM sales.orders", readOnly: false);
 
@@ -163,10 +166,10 @@ public sealed class ExecutionViewModelTests : IDisposable
 
         Assert.Null(Execution.Guard);
         Assert.Single(_h.Executors.Requests);
-    }
+    });
 
     [Fact]
-    public async Task An_error_points_at_its_line_and_column_and_offers_a_fix()
+    public Task An_error_points_at_its_line_and_column_and_offers_a_fix() => OneThread.Run(async () =>
     {
         var sql = "SELECT id, total\nFORM sales.orders";
         _h.Executors.Respond = _ => FakeQueryExecutorFactory.Fails(
@@ -195,10 +198,10 @@ public sealed class ExecutionViewModelTests : IDisposable
         Assert.True(fix.IsPrimary);
         await Execution.ApplyFixCommand.ExecuteAsync(fix);
         Assert.Equal("SELECT id, total\nFROM sales.orders", tab.Sql);
-    }
+    });
 
     [Fact]
-    public async Task A_fix_is_not_applied_once_the_text_has_changed()
+    public Task A_fix_is_not_applied_once_the_text_has_changed() => OneThread.Run(async () =>
     {
         _h.Executors.Respond = _ => FakeQueryExecutorFactory.Fails(
             new QueryError(0, "42601", "syntax error at or near \"FORM\"", null, null, 10, QueryErrorKind.Syntax));
@@ -211,10 +214,10 @@ public sealed class ExecutionViewModelTests : IDisposable
 
         Assert.Equal("SELECT 2 FORM t", tab.Sql);
         Assert.StartsWith("The text changed since this run", Execution.Notice, StringComparison.Ordinal);
-    }
+    });
 
     [Fact]
-    public async Task A_conflict_is_a_warning_and_retry_runs_it_again()
+    public Task A_conflict_is_a_warning_and_retry_runs_it_again() => OneThread.Run(async () =>
     {
         var calls = 0;
         _h.Executors.Respond = _ => ++calls == 1
@@ -235,10 +238,10 @@ public sealed class ExecutionViewModelTests : IDisposable
 
         Assert.Equal(2, _h.Executors.Requests.Count);
         Assert.Equal(RunState.Succeeded, tab.Run!.State);
-    }
+    });
 
     [Fact]
-    public async Task Cancel_stops_the_run_and_history_records_it()
+    public Task Cancel_stops_the_run_and_history_records_it() => OneThread.Run(async () =>
     {
         _h.Executors.Gate = new TaskCompletionSource();
         var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT pg_sleep(60)");
@@ -254,10 +257,10 @@ public sealed class ExecutionViewModelTests : IDisposable
         Assert.Equal(1, Main.ResultsTabIndex);
         Assert.False(Execution.CancelCommand.CanExecute(null));
         Assert.Equal(QueryOutcome.Cancelled, Assert.Single(Execution.History).Entry.Outcome);
-    }
+    });
 
     [Fact]
-    public async Task Explain_shows_the_plan()
+    public Task Explain_shows_the_plan() => OneThread.Run(async () =>
     {
         _h.Executors.Respond = r => r.Mode == QueryMode.Explain
             ? FakeQueryExecutorFactory.Rows([new ResultColumn("QUERY PLAN", "text", ResultValueKind.Text)], ["Aggregate (rows=1)"], ["  ->  Full Scan on orders"])
@@ -272,10 +275,10 @@ public sealed class ExecutionViewModelTests : IDisposable
         Assert.Equal("Aggregate (rows=1)\n  ->  Full Scan on orders", tab.Run!.PlanText);
         Assert.Equal(2, Main.ResultsTabIndex);
         Assert.Equal("EXPLAIN ANALYZE · 0 ms", Execution.TelemetryText);
-    }
+    });
 
     [Fact]
-    public async Task Explain_takes_one_statement()
+    public Task Explain_takes_one_statement() => OneThread.Run(async () =>
     {
         var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1; SELECT 2;");
         tab.SelectionStart = 0;
@@ -285,10 +288,10 @@ public sealed class ExecutionViewModelTests : IDisposable
 
         Assert.Empty(_h.Executors.Requests);
         Assert.StartsWith("Explain runs one statement.", Execution.Notice, StringComparison.Ordinal);
-    }
+    });
 
     [Fact]
-    public async Task The_elapsed_time_ticks_and_turns_slow_after_two_seconds()
+    public Task The_elapsed_time_ticks_and_turns_slow_after_two_seconds() => OneThread.Run(async () =>
     {
         _h.Executors.Gate = new TaskCompletionSource();
         var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1");
@@ -307,10 +310,10 @@ public sealed class ExecutionViewModelTests : IDisposable
         await Finish();
         Assert.False(Execution.ShowSlow);
         Assert.Equal(RunState.Succeeded, tab.Run!.State);
-    }
+    });
 
     [Fact]
-    public async Task An_auth_failure_shows_as_an_error()
+    public Task An_auth_failure_shows_as_an_error() => OneThread.Run(async () =>
     {
         _h.Executors.Failure = new AuthException(AuthFailureKind.SsoExpired, "SsoTokenExpired", "The SSO session for profile 'acme-prod' has expired.");
         var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1");
@@ -320,10 +323,10 @@ public sealed class ExecutionViewModelTests : IDisposable
 
         Assert.Equal(RunState.Failed, tab.Run!.State);
         Assert.Equal("The SSO session for profile 'acme-prod' has expired.", tab.Run.ErrorMessage);
-    }
+    });
 
     [Fact]
-    public async Task Runs_are_recorded_in_the_connections_history_and_open_in_a_new_tab()
+    public Task Runs_are_recorded_in_the_connections_history_and_open_in_a_new_tab() => OneThread.Run(async () =>
     {
         await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1");
         Execution.RunCommand.Execute(null);
@@ -338,10 +341,10 @@ public sealed class ExecutionViewModelTests : IDisposable
         Execution.OpenHistoryCommand.Execute(item);
         Assert.Equal(before + 1, Main.Queries.Tabs.Count);
         Assert.Equal("SELECT 1", Main.Queries.Selected!.Sql);
-    }
+    });
 
     [Fact]
-    public async Task History_loads_for_the_active_connection_and_clears()
+    public Task History_loads_for_the_active_connection_and_clears() => OneThread.Run(async () =>
     {
         var connection = Sample.Connection("orders-dev", EnvironmentKind.Dev);
         await _h.History.AppendAsync(new QueryHistoryEntry(connection.Id, Sample.Now, "SELECT 42", QueryOutcome.Failed, TimeSpan.FromMilliseconds(12), null, "42P01"), Ct);
@@ -357,10 +360,10 @@ public sealed class ExecutionViewModelTests : IDisposable
         await Execution.ClearHistoryCommand.ExecuteAsync(null);
         Assert.False(Execution.HasHistory);
         Assert.Empty(await _h.History.LoadAsync(connection.Id, Ct));
-    }
+    });
 
     [Fact]
-    public async Task Switching_connections_lets_a_running_query_finish_on_its_own_executor()
+    public Task Switching_connections_lets_a_running_query_finish_on_its_own_executor() => OneThread.Run(async () =>
     {
         _h.Executors.Gate = new TaskCompletionSource();
         _h.Store.Saved.Add(Sample.Connection("orders-staging", EnvironmentKind.Staging));
@@ -376,10 +379,10 @@ public sealed class ExecutionViewModelTests : IDisposable
         await Finish();
         await _ui.UntilAsync(() => first.Disposed);
         Assert.Equal(RunState.Succeeded, tab.Run!.State);
-    }
+    });
 
     [Fact]
-    public async Task A_tab_with_no_connection_runs_on_the_active_one()
+    public Task A_tab_with_no_connection_runs_on_the_active_one() => OneThread.Run(async () =>
     {
         var connection = Sample.Connection("orders-dev", EnvironmentKind.Dev);
         _h.Store.Saved.Add(connection);
@@ -387,7 +390,6 @@ public sealed class ExecutionViewModelTests : IDisposable
         Main.Connections.Items[0].ActivateCommand.Execute(null);
         _ui.Drain();
         var tab = Main.Queries.NewTab(null);
-        Own();
         tab.Sql = "SELECT 1";
 
         Execution.RunCommand.Execute(null);
@@ -395,17 +397,17 @@ public sealed class ExecutionViewModelTests : IDisposable
 
         Assert.Equal(connection.Id, tab.Connection!.Id);
         Assert.Single(_h.Executors.Requests);
-    }
+    });
 
     [Fact]
-    public async Task The_toolbar_shows_the_connection_and_role()
+    public Task The_toolbar_shows_the_connection_and_role() => OneThread.Run(async () =>
     {
         await OpenTab("orders-prod", EnvironmentKind.Prod, "SELECT 1");
 
         Assert.Equal("orders-prod · admin", Execution.ContextText);
         Assert.Equal(EnvironmentKind.Prod, Execution.ContextEnvironment);
         Assert.True(Execution.IsReadOnlyContext);
-    }
+    });
 
     private async Task<QueryTabViewModel> OpenTab(string name, EnvironmentKind env, string sql, bool? readOnly = null)
     {
@@ -420,7 +422,6 @@ public sealed class ExecutionViewModelTests : IDisposable
         Main.Connections.Items.First(i => i.Connection.Id == connection.Id).ActivateCommand.Execute(null);
         _ui.Drain();
         var tab = Main.Queries.NewTab(connection);
-        Own();
         tab.Sql = sql;
         tab.CaretOffset = 0;
         return tab;
@@ -431,24 +432,5 @@ public sealed class ExecutionViewModelTests : IDisposable
     {
         await _ui.UntilAsync(() => Execution.LastRun.IsCompleted);
         _ui.Drain();
-        Own();
     }
-
-    /// <summary>
-    /// AvaloniaEdit documents belong to the thread that made them. The app touches them only on the UI thread; a test
-    /// can resume on another thread after an await, so it takes the documents over before using them.
-    /// </summary>
-    private void Own()
-    {
-        foreach (var tab in Main.Queries.Tabs)
-        {
-            OwnerThread.SetValue(tab.Document, Thread.CurrentThread);
-        }
-    }
-
-    // SetOwnerThread may only be called by the current owner, so the owner field is set directly.
-    private static readonly System.Reflection.FieldInfo OwnerThread =
-        typeof(AvaloniaEdit.Document.TextDocument)
-            .GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
-            .Single(f => f.FieldType == typeof(Thread));
 }

@@ -193,7 +193,7 @@ public sealed class ProfileVisibilityAndSignInTests : IDisposable
         _h.Catalog.Failures.Clear();
         _h.Sso.Completion.SetResult();
         await WaitUntil(() => !main.Auth.IsSigningIn);
-        await WaitUntil(() => main.Profiles.SelectedCluster is not null);
+        await WaitUntil(() => main.Profiles.SelectedCluster is not null && main.Profiles.SignInProfile is null);
 
         Assert.Equal(Sample.OrdersProd, main.Profiles.SelectedCluster!.Cluster);
         Assert.Null(main.Profiles.SignInProfile);
