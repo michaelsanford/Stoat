@@ -1,0 +1,112 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Stoat.App.ViewModels"
+             xmlns:ctl="using:Stoat.App.Controls"
+             x:Class="Stoat.App.Views.AuthBannerView"
+             x:DataType="vm:AuthStatusViewModel">
+  <!-- Credential state, docked full width directly above the status bar. Never a dialog. -->
+  <Border x:Name="BannerFrame" Classes="banner docked"
+          Classes.warn="{Binding IsWarningBanner}"
+          Classes.info="{Binding IsInfoBanner}"
+          Classes.err="{Binding IsErrorBanner}"
+          AutomationProperties.LiveSetting="Polite"
+          AutomationProperties.Name="{Binding BannerLead}">
+    <StackPanel Spacing="{StaticResource Space1}">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button x:Name="RefreshNowButton" Classes="st" IsVisible="{Binding ShowRefreshNow}"
+                  Command="{Binding RefreshNowCommand}" IsEnabled="{Binding !IsBusy}"
+                  AutomationProperties.Name="{Binding RefreshLabel}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <ctl:Icon Width="14" Height="14" Data="{StaticResource IconRefresh}" />
+              <TextBlock VerticalAlignment="Center" Text="{Binding RefreshLabel}" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="SignInButton" Classes="st primary" IsVisible="{Binding ShowSignIn}"
+                  IsHitTestVisible="{Binding CanStartSignIn}"
+                  Command="{Binding SignInCommand}"
+                  AutomationProperties.Name="Sign in with AWS SSO">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <ctl:Spinner IsVisible="{Binding IsSigningIn}" VerticalAlignment="Center" />
+              <TextBlock VerticalAlignment="Center" Text="Sign in with AWS SSO" />
+            </StackPanel>
+          </Button>
+          <Button Classes="st ghost" IsVisible="{Binding IsSigningIn}"
+                  Command="{Binding CancelSignInCommand}"
+                  AutomationProperties.Name="Cancel sign-in" Content="Cancel" />
+          <Button Classes="st icon ghost" IsVisible="{Binding ShowDismiss}"
+                  Command="{Binding DismissCommand}"
+                  AutomationProperties.Name="Dismiss" ToolTip.Tip="Dismiss">
+            <ctl:Icon Width="14" Height="14" Data="{StaticResource IconClose}" />
+          </Button>
+        </StackPanel>
+
+        <WrapPanel VerticalAlignment="Center" ItemSpacing="{StaticResource Space2}">
+          <StackPanel Classes="lead">
+            <ctl:Icon Data="{StaticResource IconWarn}" IsVisible="{Binding IsWarningBanner}" />
+            <ctl:Spinner IsVisible="{Binding IsRefreshing}" VerticalAlignment="Center" />
+            <ctl:Icon Data="{StaticResource IconInfo}">
+              <ctl:Icon.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                  <Binding Path="IsInfoBanner" />
+                  <Binding Path="!IsRefreshing" />
+                </MultiBinding>
+              </ctl:Icon.IsVisible>
+            </ctl:Icon>
+            <ctl:Icon Data="{StaticResource IconLock}" IsVisible="{Binding IsErrorBanner}" />
+            <TextBlock x:Name="BannerLeadText" Text="{Binding BannerLead}" />
+          </StackPanel>
+          <TextBlock x:Name="BannerDetailText" Classes="muted" Text="{Binding BannerDetail}" TextWrapping="Wrap" />
+        </WrapPanel>
+      </DockPanel>
+
+      <!-- SSO: the equivalent CLI command with a copy button. -->
+      <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}" Margin="20,0,0,0"
+                  IsVisible="{Binding ShowSignIn}">
+        <TextBlock Classes="muted" Text="Or run" />
+        <Border Classes="badge" Padding="6,1">
+          <SelectableTextBlock x:Name="CliCommandText" FontFamily="{StaticResource CodeMetaFontFamily}" FontSize="{StaticResource CodeMetaFontSize}" Text="{Binding CliCommand}"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               AutomationProperties.Name="CLI command" />
+        </Border>
+        <Button x:Name="CopyCliButton" Classes="st ghost" Command="{Binding CopyCliCommandCommand}"
+                AutomationProperties.Name="Copy CLI command">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <ctl:Icon Width="14" Height="14" Data="{StaticResource IconCopy}" />
+            <TextBlock VerticalAlignment="Center" Text="{Binding CopyLabel}" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+
+      <!-- SSO device code and verification URL while sign-in runs. -->
+      <StackPanel x:Name="SsoPrompt" Orientation="Horizontal" Spacing="{StaticResource Space2}" Margin="20,0,0,0"
+                  IsVisible="{Binding Prompt.IsVisible}">
+        <TextBlock Classes="muted" Text="Enter code" IsVisible="{Binding Prompt.HasUserCode}" />
+        <Border Classes="badge" Padding="6,1" IsVisible="{Binding Prompt.HasUserCode}">
+          <SelectableTextBlock x:Name="UserCodeText" FontFamily="{StaticResource CodeMetaFontFamily}" FontSize="{StaticResource CodeMetaFontSize}" Text="{Binding Prompt.UserCode}"
+                               Foreground="{DynamicResource TextEmphasisBrush}" FontWeight="SemiBold"
+                               AutomationProperties.Name="Device code" />
+        </Border>
+        <TextBlock Classes="muted" Text="at" IsVisible="{Binding Prompt.HasUserCode}" />
+        <TextBlock Classes="muted" Text="Continue at" IsVisible="{Binding !Prompt.HasUserCode}" />
+        <SelectableTextBlock FontFamily="{StaticResource CodeMetaFontFamily}" FontSize="{StaticResource CodeMetaFontSize}" Text="{Binding Prompt.VerificationUri}" VerticalAlignment="Center"
+                             Foreground="{DynamicResource StatusInfoBrush}"
+                             AutomationProperties.Name="Verification URL" />
+        <Button Classes="st ghost" Command="{Binding Prompt.OpenBrowserCommand}"
+                AutomationProperties.Name="Open browser">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <ctl:Icon Width="14" Height="14" Data="{StaticResource IconExternal}" />
+            <TextBlock VerticalAlignment="Center" Text="Open browser" />
+          </StackPanel>
+        </Button>
+        <TextBlock Classes="muted" IsVisible="{Binding Prompt.BrowserFailed}"
+                   Text="Could not open the browser. Open the URL yourself." />
+      </StackPanel>
+
+      <StackPanel Classes="err" Margin="20,0,0,0" IsVisible="{Binding HasActionError}">
+        <ctl:Icon Data="{StaticResource IconError}" />
+        <TextBlock Classes="mono" Text="{Binding ActionError}" TextWrapping="Wrap" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

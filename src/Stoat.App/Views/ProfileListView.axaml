@@ -1,0 +1,122 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Stoat.App.ViewModels"
+             xmlns:ctl="using:Stoat.App.Controls"
+             x:Class="Stoat.App.Views.ProfileListView"
+             x:DataType="vm:ProfileSwitcherViewModel">
+  <!--
+    Discovered AWS profiles with the expanded profile's clusters inline. Used as the switcher popover and,
+    with no saved connections, inline in the explorer. Focus stays in the filter box: Up/Down move the
+    highlight, Enter activates it, Esc closes, typing filters.
+  -->
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Padding="8" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
+      <TextBox x:Name="ProfileFilter" Classes="filter"
+               Text="{Binding FilterText}"
+               PlaceholderText="Filter profiles, regions, auth"
+               AutomationProperties.Name="Filter profiles by name, region or auth type">
+        <TextBox.InnerLeftContent>
+          <ctl:Icon Width="14" Height="14" Margin="7,0,4,0"
+                    Foreground="{DynamicResource TextMutedBrush}"
+                    Data="{StaticResource IconSearch}" />
+        </TextBox.InnerLeftContent>
+      </TextBox>
+    </Border>
+
+    <TextBlock DockPanel.Dock="Top" Classes="caption" Margin="10,8,10,2" Text="{Binding Caption, Converter={x:Static ctl:Converters.Upper}}" />
+
+    <TextBlock DockPanel.Dock="Top" Classes="hint" Margin="10,2"
+               Foreground="{DynamicResource StatusErrorBrush}"
+               IsVisible="{Binding DiagnosticText, Converter={x:Static ObjectConverters.IsNotNull}}"
+               Text="{Binding DiagnosticText}" />
+
+    <TextBlock DockPanel.Dock="Bottom" Classes="hint" Margin="10,0,10,6"
+               Foreground="{DynamicResource StatusErrorBrush}"
+               IsVisible="{Binding ReloadError, Converter={x:Static ObjectConverters.IsNotNull}}"
+               Text="{Binding ReloadError}" />
+
+    <ScrollViewer x:Name="RowScroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <ItemsControl x:Name="RowList" ItemsSource="{Binding Rows}" Margin="0,0,0,4">
+        <ItemsControl.DataTemplates>
+
+          <DataTemplate DataType="vm:ProfileRow">
+            <Border Classes="item" Classes.highlighted="{Binding IsHighlighted}"
+                    AutomationProperties.Name="{Binding AutomationName}"
+                    ToolTip.Tip="{Binding BadgeToolTip}">
+              <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="{StaticResource Space2}">
+                <ctl:Icon Grid.Column="0" Foreground="{DynamicResource TextMutedBrush}" Data="{StaticResource IconUser}" />
+                <TextBlock Grid.Column="1" Classes="ui-dense" Text="{Binding Name}"
+                           Classes.emphasis="{Binding IsExpanded}" TextTrimming="CharacterEllipsis" />
+                <Border Grid.Column="2" Classes="badge" Classes.warning="{Binding IsKeys}" IsVisible="{Binding HasBadge}">
+                  <TextBlock Text="{Binding Badge}" />
+                </Border>
+                <TextBlock Grid.Column="4" Classes="code-meta muted" Text="{Binding RegionText}" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+
+          <DataTemplate DataType="vm:ClusterRow">
+            <Border Classes="item indent" Classes.highlighted="{Binding IsHighlighted}"
+                    AutomationProperties.Name="{Binding AutomationName}">
+              <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="{StaticResource Space2}">
+                <ctl:StatusDot Grid.Column="0" Kind="{Binding Dot}" />
+                <TextBlock Grid.Column="1" Classes="ui-dense" Text="{Binding Title}"
+                           Classes.emphasis="{Binding IsSelected}" TextTrimming="CharacterEllipsis">
+                  <TextBlock.Styles>
+                    <Style Selector="TextBlock.emphasis">
+                      <Setter Property="FontWeight" Value="SemiBold" />
+                    </Style>
+                  </TextBlock.Styles>
+                </TextBlock>
+                <Border Grid.Column="2" Classes="badge" IsVisible="{Binding HasPeer}" ToolTip.Tip="Multi-Region peer">
+                  <TextBlock Text="{Binding PeerText}" />
+                </Border>
+                <TextBlock Grid.Column="3" Classes="code-meta muted" Text="{Binding IdMeta}" IsVisible="{Binding HasNameTag}"
+                           TextTrimming="CharacterEllipsis" HorizontalAlignment="Right" ToolTip.Tip="{Binding Id}" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+
+          <DataTemplate DataType="vm:MessageRow">
+            <Border Classes="item static" Classes.indent="{Binding IsIndented}">
+              <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
+                <ctl:Spinner IsVisible="{Binding IsLoading}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                <ctl:Icon IsVisible="{Binding IsError}" Foreground="{DynamicResource StatusErrorBrush}" Data="{StaticResource IconError}" />
+                <ctl:Icon IsVisible="{Binding IsWarning}" Foreground="{DynamicResource StatusWarningBrush}" Data="{StaticResource IconWarn}" />
+                <TextBlock Classes="ui-dense" Text="{Binding Text}" TextWrapping="Wrap" Margin="0,5"
+                           Classes.muted="{Binding IsMuted}" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+
+          <DataTemplate DataType="vm:RegionRow">
+            <Border Classes="item static indent" Padding="32,2,10,4">
+              <ComboBox Classes="st" ItemsSource="{x:Static vm:RegionRow.Regions}"
+                        SelectedItem="{Binding Region}"
+                        PlaceholderText="Choose a region"
+                        AutomationProperties.Name="Region to list clusters in" />
+            </Border>
+          </DataTemplate>
+
+          <DataTemplate DataType="vm:SeparatorRow">
+            <Border Classes="sep" />
+          </DataTemplate>
+
+          <DataTemplate DataType="vm:ActionRow">
+            <Border Classes="item" Classes.highlighted="{Binding IsHighlighted}"
+                    AutomationProperties.Name="{Binding Label}">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Space2}">
+                <ctl:Icon Grid.Column="0" Foreground="{DynamicResource TextMutedBrush}" Data="{StaticResource IconPlus}"
+                          IsVisible="{Binding !IsReload}" />
+                <ctl:Icon Grid.Column="0" Foreground="{DynamicResource TextMutedBrush}" Data="{StaticResource IconRefresh}"
+                          IsVisible="{Binding IsReload}" />
+                <TextBlock Grid.Column="1" Classes="ui-dense" Text="{Binding Label}" />
+                <TextBlock Grid.Column="2" Classes="code-meta muted" Text="{Binding Keys}" IsVisible="{Binding HasKeys}" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.DataTemplates>
+      </ItemsControl>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

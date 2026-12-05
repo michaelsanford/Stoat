@@ -1,14 +1,19 @@
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
+using Stoat.App.Services;
+using Stoat.App.Tests.Fakes;
 using Stoat.App.Themes;
+using Stoat.Core.Auth;
+using Stoat.Core.Connections;
 using static Stoat.App.Tests.UiTestHelpers;
 
 namespace Stoat.App.Tests;
 
 /// <summary>
-/// Renders the main window with Skia at 1280 by 760 in every theme. Always checks that a frame renders;
-/// writes PNGs only when STOAT_SHOTS_DIR names a folder, for side-by-side review against design/screenshots.
+/// Renders the main window with Skia at 1280 by 760. Always checks that a frame renders; writes PNGs only when
+/// STOAT_SHOTS_DIR names a folder, for side-by-side review against design/screenshots.
 /// </summary>
 public sealed class ScreenshotTests
 {
@@ -16,13 +21,122 @@ public sealed class ScreenshotTests
 
     public static TheoryData<string> ThemeIds() => new(StoatThemes.All.Select(t => t.Id));
 
+    /// <summary>The two themes the design screenshots cover.</summary>
+    public static TheoryData<string> ReferenceThemeIds() => new(StoatThemes.Campbell.Id, StoatThemes.CampbellLight.Id);
+
     [AvaloniaTheory]
     [Trait("Category", "Screenshot")]
     [MemberData(nameof(ThemeIds))]
     public void Main_window_renders(string themeId)
     {
         var theme = StoatThemes.FindOrDefault(themeId);
-        var (window, _) = ShowMainWindow(theme);
+        var (window, harness) = ShowHarness(theme);
+        using (harness)
+        {
+            Capture(window, $"AppShell-{theme.Id}");
+        }
+    }
+
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ReferenceThemeIds))]
+    public void Profile_switcher_open_renders(string themeId)
+    {
+        var theme = StoatThemes.FindOrDefault(themeId);
+        var (window, harness) = ShowHarness(theme, h => h.Store.Saved.Add(Sample.Connection("orders-prod", EnvironmentKind.Prod)));
+        using (harness)
+        {
+            var vm = harness.Main;
+            vm.Connections.Activate(vm.Connections.Items[0]);
+            harness.Sessions.Last!.Set(new TokenStatus(TokenState.Valid, Sample.Now.AddMinutes(12).AddSeconds(41), null));
+            vm.Profiles.Open();
+            vm.Profiles.SelectProfile(harness.Aws.Current.Find("acme-prod")!);
+            Pump(vm.Profiles.ClusterLoadTask);
+            PumpUntil(() => true);
+            Capture(window, $"ProfileSwitcher-{theme.Id}");
+        }
+    }
+
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ReferenceThemeIds))]
+    public void Connection_form_with_error_renders(string themeId)
+    {
+        var theme = StoatThemes.FindOrDefault(themeId);
+        var (window, harness) = ShowHarness(theme, h =>
+        {
+            h.Store.Saved.Add(Sample.Connection("orders-prod (read)", EnvironmentKind.Prod));
+            h.Catalog.Clusters["acme-prod/us-east-1"] = [Sample.OrdersProd, Sample.Analytics];
+            h.Validator.Rule = (c, others) => others.Any(o => o.Name == c.Name)
+                ? [new FieldError(ConnectionFields.Name, "A connection with this name exists")]
+                : [];
+        });
+        using (harness)
+        {
+            var vm = harness.Main;
+            vm.NewConnection();
+            var form = vm.Dialog!;
+            Pump(form.ClusterLoadTask);
+            form.SelectedClusterOption = form.ClusterOptions[0];
+            form.Name = "orders-prod (read)";
+            form.IsProd = true;
+            form.SelectedRole = form.RoleOptions[1];
+            form.CustomRole = "stoat_reader";
+            form.Save();
+            PumpUntil(() => true);
+            Assert.True(form.HasNameError);
+            Capture(window, $"ConnectionForm-{theme.Id}");
+        }
+    }
+
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ReferenceThemeIds))]
+    public void Auth_banner_expiring_renders(string themeId)
+    {
+        RenderBanner(themeId, "AuthStatus-expiring", (_, s) =>
+            s.Set(new TokenStatus(TokenState.Expiring, Sample.Now.AddMinutes(2).AddSeconds(41), new AuthException(AuthFailureKind.SsoExpired, "UnauthorizedException", "Session token not found or invalid"))));
+    }
+
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ReferenceThemeIds))]
+    public void Auth_banner_sso_expired_renders(string themeId)
+    {
+        RenderBanner(themeId, "AuthStatus-sso-expired", (_, s) => s.Set(new TokenStatus(TokenState.SsoExpired, null, null)));
+    }
+
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ReferenceThemeIds))]
+    public void Auth_banner_sso_sign_in_renders(string themeId)
+    {
+        RenderBanner(themeId, "AuthStatus-sso-sign-in", (h, s) =>
+        {
+            s.Set(new TokenStatus(TokenState.SsoExpired, null, null));
+            PumpUntil(() => true);
+            _ = h.Main.Auth.SignIn();
+            PumpUntil(() => h.Main.Auth.Prompt.IsVisible);
+        });
+    }
+
+    private static void RenderBanner(string themeId, string name, Action<TestHarness, FakeTokenSession> arrange)
+    {
+        var theme = StoatThemes.FindOrDefault(themeId);
+        var (window, harness) = ShowHarness(theme, h => h.Store.Saved.Add(Sample.Connection("orders-prod", EnvironmentKind.Prod)));
+        using (harness)
+        {
+            var vm = harness.Main;
+            vm.Connections.Activate(vm.Connections.Items[0]);
+            arrange(harness, harness.Sessions.Last!);
+            PumpUntil(() => vm.Auth.IsBannerVisible);
+            Capture(window, $"{name}-{theme.Id}");
+            vm.Auth.CancelSignIn();
+        }
+    }
+
+    private static void Capture(Window window, string name)
+    {
         try
         {
             using var frame = window.CaptureRenderedFrame();
@@ -34,7 +148,7 @@ public sealed class ScreenshotTests
             if (!string.IsNullOrWhiteSpace(dir))
             {
                 Directory.CreateDirectory(dir);
-                frame.Save(Path.Combine(dir, $"AppShell-{theme.Id}.png"), new PngBitmapEncoderOptions());
+                frame.Save(Path.Combine(dir, $"{name}.png"), new PngBitmapEncoderOptions());
             }
         }
         finally

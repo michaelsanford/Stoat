@@ -1,0 +1,199 @@
+using Stoat.App.Controls;
+using Stoat.App.Tests.Fakes;
+using Stoat.App.ViewModels;
+using Stoat.Core.Auth;
+using Stoat.Core.Connections;
+
+namespace Stoat.App.Tests.ViewModels;
+
+public sealed class ShellViewModelTests : IDisposable
+{
+    private readonly TestHarness _h = new(new InlineDispatcher());
+
+    public void Dispose() => _h.Dispose();
+
+    [Fact]
+    public async Task First_launch_with_no_saved_connections_shows_discovered_profiles()
+    {
+        var vm = _h.Main;
+        Assert.False(vm.ShowZeroConfig);
+        await vm.InitializeAsync(TestContext.Current.CancellationToken);
+        Assert.True(vm.ShowZeroConfig);
+        Assert.True(vm.Profiles.HasProfiles);
+        Assert.Equal("No connection", vm.ContextTitle);
+        Assert.Equal("Choose a profile", vm.ContextDetail);
+    }
+
+    [Fact]
+    public async Task Saved_connections_are_listed_with_environment_and_cluster()
+    {
+        _h.Store.Saved.Add(Sample.Connection("orders-prod", EnvironmentKind.Prod));
+        _h.Store.Saved.Add(Sample.Connection("orders-dev", EnvironmentKind.Dev, cluster: "devcluster"));
+        var vm = _h.Main;
+        await vm.InitializeAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(vm.ShowZeroConfig);
+        Assert.Equal(["orders-prod", "orders-dev"], vm.Connections.Items.Select(i => i.Name));
+        Assert.Equal(EnvironmentKind.Prod, vm.Connections.Items[0].Environment);
+        Assert.Equal("devcluster", vm.Connections.Items[1].ClusterId);
+        Assert.All(vm.Connections.Items, i => Assert.Equal(StatusDotKind.Idle, i.Status));
+    }
+
+    [Fact]
+    public async Task Selecting_a_connection_makes_it_active_and_starts_a_token_session()
+    {
+        _h.Store.Saved.Add(Sample.Connection("orders-prod", EnvironmentKind.Prod));
+        var vm = _h.Main;
+        await vm.InitializeAsync(TestContext.Current.CancellationToken);
+
+        vm.Connections.Items[0].ActivateCommand.Execute(null);
+
+        Assert.True(vm.Connections.Items[0].IsActive);
+        Assert.Equal("orders-prod", vm.ContextTitle);
+        Assert.Equal("acme-prod · us-east-1", vm.ContextDetail);
+        Assert.Equal(EnvironmentKind.Prod, vm.ContextEnvironment);
+        var session = Assert.Single(_h.Sessions.Created);
+        Assert.Same(session, vm.Auth.Session);
+
+        session.Set(new TokenStatus(TokenState.Valid, Sample.Now.AddMinutes(10), null));
+        Assert.Equal(StatusDotKind.Connected, vm.Connections.Items[0].Status);
+        session.Set(new TokenStatus(TokenState.SsoExpired, null, null));
+        Assert.Equal(StatusDotKind.Error, vm.Connections.Items[0].Status);
+        Assert.Equal(StatusDotKind.Error, vm.ContextDot);
+    }
+
+    [Fact]
+    public async Task Switching_connection_disposes_the_previous_session()
+    {
+        _h.Store.Saved.Add(Sample.Connection("a", EnvironmentKind.Dev));
+        _h.Store.Saved.Add(Sample.Connection("b", EnvironmentKind.Dev));
+        var vm = _h.Main;
+        await vm.InitializeAsync(TestContext.Current.CancellationToken);
+        vm.Connections.Activate(vm.Connections.Items[0]);
+        vm.Connections.Activate(vm.Connections.Items[1]);
+
+        await WaitFor(() => _h.Sessions.Created[0].Disposed);
+        Assert.False(_h.Sessions.Created[1].Disposed);
+        Assert.Equal("b", vm.Auth.Connection?.Name);
+    }
+
+    [Fact]
+    public async Task Choosing_an_unsaved_cluster_opens_the_form_seeded_with_it_and_saving_activates_it()
+    {
+        var vm = _h.Main;
+        await vm.InitializeAsync(TestContext.Current.CancellationToken);
+        vm.Profiles.SelectProfile(_h.Aws.Current.Find("acme-prod")!);
+        await vm.Profiles.ClusterLoadTask;
+        vm.Profiles.Activate(vm.Profiles.Rows.OfType<ClusterRow>().Single());
+
+        var form = Assert.IsType<ConnectionFormViewModel>(vm.Dialog);
+        Assert.Equal("acme-prod", form.SelectedProfile?.Name);
+        Assert.Equal(Sample.OrdersProd.Id, form.SelectedClusterOption?.Cluster?.Id);
+        Assert.Equal("orders-prod", form.Name);
+
+        form.IsProd = true;
+        form.Save();
+        await vm.DialogTask;
+
+        Assert.Null(vm.Dialog);
+        var saved = Assert.Single(_h.Store.Saved);
+        Assert.Equal(EnvironmentKind.Prod, saved.Environment);
+        Assert.True(saved.ReadOnly);
+        Assert.True(vm.Connections.Items.Single().IsActive);
+        Assert.False(vm.ShowZeroConfig);
+        Assert.Single(_h.Sessions.Created);
+    }
+
+    [Fact]
+    public async Task Choosing_a_saved_cluster_activates_its_connection()
+    {
+        _h.Store.Saved.Add(Sample.Connection("orders-prod", EnvironmentKind.Prod));
+        var vm = _h.Main;
+        await vm.InitializeAsync(TestContext.Current.CancellationToken);
+        vm.Profiles.SelectProfile(_h.Aws.Current.Find("acme-prod")!);
+        await vm.Profiles.ClusterLoadTask;
+        vm.Profiles.Activate(vm.Profiles.Rows.OfType<ClusterRow>().Single());
+
+        Assert.Null(vm.Dialog);
+        Assert.True(vm.Connections.Items[0].IsActive);
+    }
+
+    [Fact]
+    public async Task Cancelling_the_form_saves_nothing()
+    {
+        var vm = _h.Main;
+        await vm.InitializeAsync(TestContext.Current.CancellationToken);
+        vm.NewConnection();
+        vm.Dialog!.Cancel();
+        await vm.DialogTask;
+        Assert.Null(vm.Dialog);
+        Assert.Equal(0, _h.Store.SaveCount);
+    }
+
+    [Fact]
+    public async Task Delete_needs_inline_confirmation()
+    {
+        _h.Store.Saved.Add(Sample.Connection("orders-prod", EnvironmentKind.Prod));
+        var vm = _h.Main;
+        await vm.InitializeAsync(TestContext.Current.CancellationToken);
+        var item = vm.Connections.Items[0];
+        vm.Connections.Activate(item);
+
+        item.RequestDeleteCommand.Execute(null);
+        Assert.True(item.IsConfirmingDelete);
+        Assert.Equal("Delete orders-prod?", item.DeletePrompt);
+        item.CancelDeleteCommand.Execute(null);
+        Assert.False(item.IsConfirmingDelete);
+        Assert.Single(vm.Connections.Items);
+
+        item.RequestDeleteCommand.Execute(null);
+        await item.ConfirmDeleteCommand.ExecuteAsync(null);
+
+        Assert.Empty(vm.Connections.Items);
+        Assert.Empty(_h.Store.Saved);
+        Assert.Null(vm.Connections.Active);
+        Assert.Null(vm.Auth.Session);
+        Assert.True(vm.ShowZeroConfig);
+    }
+
+    [Fact]
+    public async Task Editing_the_active_connection_restarts_its_session_with_the_new_values()
+    {
+        _h.Store.Saved.Add(Sample.Connection("orders-prod", EnvironmentKind.Prod));
+        var vm = _h.Main;
+        await vm.InitializeAsync(TestContext.Current.CancellationToken);
+        var item = vm.Connections.Items[0];
+        vm.Connections.Activate(item);
+
+        item.EditCommand.Execute(null);
+        var form = Assert.IsType<ConnectionFormViewModel>(vm.Dialog);
+        Assert.Equal("Edit connection", form.Title);
+        form.Name = "orders-prod (read)";
+        form.Save();
+        await WaitFor(() => _h.Sessions.Created.Count == 2);
+
+        Assert.Equal("orders-prod (read)", _h.Store.Saved.Single().Name);
+        Assert.Equal("orders-prod (read)", vm.Auth.Connection?.Name);
+        Assert.Equal("orders-prod (read)", vm.ContextTitle);
+    }
+
+    [Fact]
+    public async Task Palette_is_not_requested_while_the_dialog_is_open()
+    {
+        var vm = _h.Main;
+        await vm.InitializeAsync(TestContext.Current.CancellationToken);
+        vm.NewConnection();
+        vm.OpenCommandPaletteCommand.Execute(null);
+        Assert.Equal(0, vm.PaletteRequestCount);
+    }
+
+    private static async Task WaitFor(Func<bool> condition)
+    {
+        for (var i = 0; i < 500 && !condition(); i++)
+        {
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+
+        Assert.True(condition());
+    }
+}

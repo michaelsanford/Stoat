@@ -1,0 +1,422 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Stoat.App.Controls;
+using Stoat.App.Services;
+using Stoat.Core.Auth;
+using Stoat.Core.Connections;
+
+namespace Stoat.App.ViewModels;
+
+/// <summary>Tone of the auth banner: drives the lead colour and icon.</summary>
+public enum BannerKind
+{
+    None,
+    Warning,
+    Info,
+    Error,
+}
+
+/// <summary>
+/// Token state for the status bar and the bottom auth banner, driven by the active
+/// <see cref="ITokenSession.StatusChanged"/>. Never a dialog; never tears down tabs or results.
+/// </summary>
+public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
+{
+    private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(1);
+
+    private readonly TimeProvider _time;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly ISsoSignIn _sso;
+    private readonly ITextClipboard _clipboard;
+    private ITokenSession? _session;
+    private ITimer? _ticker;
+    private CancellationTokenSource? _action;
+    private TokenState? _dismissed;
+
+    public AuthStatusViewModel(TimeProvider time, IUiDispatcher dispatcher, ISsoSignIn sso, SsoSignInPromptViewModel prompt, ITextClipboard clipboard)
+    {
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(dispatcher);
+        ArgumentNullException.ThrowIfNull(sso);
+        ArgumentNullException.ThrowIfNull(prompt);
+        ArgumentNullException.ThrowIfNull(clipboard);
+        _time = time;
+        _dispatcher = dispatcher;
+        _sso = sso;
+        _clipboard = clipboard;
+        Prompt = prompt;
+    }
+
+    /// <summary>Device code and verification URL while SSO sign-in runs.</summary>
+    public SsoSignInPromptViewModel Prompt { get; }
+
+    public ITokenSession? Session => _session;
+
+    public ConnectionProfile? Connection => _session?.Connection;
+
+    // Status bar ---------------------------------------------------------------------------------
+
+    public bool HasConnection => Connection is not null;
+
+    public string ProfileText => Connection?.AwsProfile ?? "No profile";
+
+    public string RegionText => Connection?.Region ?? "No region";
+
+    public string ClusterText => Connection?.ClusterId ?? "Not connected";
+
+    public EnvironmentKind? Environment => Connection?.Environment;
+
+    public string? RoleText => Connection is { } c ? "role " + c.DbUser : null;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasToken), nameof(TokenTone), nameof(IsRefreshing), nameof(IsTokenWarning), nameof(IsTokenError), nameof(TokenAutomationName))]
+    public partial TokenState State { get; private set; }
+
+    [ObservableProperty]
+    public partial DateTimeOffset? ExpiresAt { get; private set; }
+
+    [ObservableProperty]
+    public partial AuthException? LastError { get; private set; }
+
+    /// <summary>Time left on the token, "m:ss".</summary>
+    [ObservableProperty]
+    public partial string Remaining { get; private set; } = string.Empty;
+
+    /// <summary>"Token 12:41", "Refreshing", "Token expired", "Signed out"; empty with no token.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TokenAutomationName))]
+    public partial string TokenText { get; private set; } = string.Empty;
+
+    public bool HasToken => State != TokenState.None;
+
+    public bool IsRefreshing => State == TokenState.Refreshing;
+
+    public bool IsTokenWarning => State == TokenState.Expiring;
+
+    public bool IsTokenError => State is TokenState.Expired or TokenState.SsoExpired;
+
+    /// <summary>Colour of the token segment: muted when valid, else the status colour, always with a word.</summary>
+    public StatusDotKind TokenTone => State switch
+    {
+        TokenState.Expiring => StatusDotKind.Warning,
+        TokenState.Refreshing => StatusDotKind.Info,
+        TokenState.Expired or TokenState.SsoExpired => StatusDotKind.Error,
+        TokenState.Valid => StatusDotKind.Connected,
+        _ => StatusDotKind.Idle,
+    };
+
+    public string TokenAutomationName => HasToken ? "Token state: " + TokenText : "No token";
+
+    // Banner -------------------------------------------------------------------------------------
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBannerVisible), nameof(IsWarningBanner), nameof(IsInfoBanner), nameof(IsErrorBanner))]
+    public partial BannerKind Banner { get; private set; }
+
+    public bool IsBannerVisible => Banner != BannerKind.None;
+
+    public bool IsWarningBanner => Banner == BannerKind.Warning;
+
+    public bool IsInfoBanner => Banner == BannerKind.Info;
+
+    public bool IsErrorBanner => Banner == BannerKind.Error;
+
+    [ObservableProperty]
+    public partial string BannerLead { get; private set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string BannerDetail { get; private set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool ShowRefreshNow { get; private set; }
+
+    /// <summary>"Refresh now" while expiring, "Reconnect" once expired.</summary>
+    [ObservableProperty]
+    public partial string RefreshLabel { get; private set; } = "Refresh now";
+
+    [ObservableProperty]
+    public partial bool ShowDismiss { get; private set; }
+
+    [ObservableProperty]
+    public partial bool ShowSignIn { get; private set; }
+
+    /// <summary>The CLI equivalent of "Sign in with AWS SSO".</summary>
+    public string CliCommand => Connection is { } c ? $"aws sso login --profile {c.AwsProfile}" : string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStartSignIn))]
+    public partial bool IsSigningIn { get; private set; }
+
+    public bool CanStartSignIn => ShowSignIn && !IsSigningIn;
+
+    [ObservableProperty]
+    public partial bool IsBusy { get; private set; }
+
+    /// <summary>Failure of the last banner action (refresh or sign-in), with its real code.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActionError))]
+    public partial string? ActionError { get; private set; }
+
+    public bool HasActionError => ActionError is not null;
+
+    [ObservableProperty]
+    public partial string CopyLabel { get; private set; } = "Copy";
+
+    /// <summary>Follows <paramref name="session"/>; null clears the status bar and hides the banner.</summary>
+    public void Attach(ITokenSession? session)
+    {
+        if (ReferenceEquals(session, _session))
+        {
+            return;
+        }
+
+        if (_session is not null)
+        {
+            _session.StatusChanged -= OnStatusChanged;
+        }
+
+        CancelAction();
+        Prompt.Hide();
+        ActionError = null;
+        _dismissed = null;
+        _session = session;
+        OnPropertyChanged(nameof(Session));
+        OnPropertyChanged(nameof(Connection));
+        OnPropertyChanged(nameof(HasConnection));
+        OnPropertyChanged(nameof(ProfileText));
+        OnPropertyChanged(nameof(RegionText));
+        OnPropertyChanged(nameof(ClusterText));
+        OnPropertyChanged(nameof(Environment));
+        OnPropertyChanged(nameof(RoleText));
+        OnPropertyChanged(nameof(CliCommand));
+        if (session is null)
+        {
+            Apply(new TokenStatus(TokenState.None, null, null));
+            return;
+        }
+
+        session.StatusChanged += OnStatusChanged;
+        Apply(session.Status);
+    }
+
+    /// <summary>Applies a status on the UI thread.</summary>
+    public void Apply(TokenStatus status)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        if (status.State != State)
+        {
+            _dismissed = null;
+        }
+
+        State = status.State;
+        ExpiresAt = status.ExpiresAt;
+        LastError = status.LastError;
+        if (status.State is not TokenState.SsoExpired)
+        {
+            Prompt.Hide();
+        }
+
+        UpdateTicker();
+        Refresh();
+    }
+
+    /// <summary>Recomputes the countdown; called once per second while a token is live.</summary>
+    public void Tick() => Refresh();
+
+    /// <summary>"Refresh now" / "Reconnect": regenerates the token now.</summary>
+    [RelayCommand]
+    public Task RefreshNow() => RunActionAsync(async (session, ct) => await session.RefreshNowAsync(ct));
+
+    /// <summary>"Sign in with AWS SSO": runs the SDK flow, then generates a fresh token.</summary>
+    [RelayCommand]
+    public async Task SignIn()
+    {
+        if (_session is null || IsSigningIn)
+        {
+            return;
+        }
+
+        IsSigningIn = true;
+        try
+        {
+            await RunActionAsync(async (session, ct) =>
+            {
+                try
+                {
+                    await _sso.SignInAsync(session.Connection.AwsProfile, ct);
+                    await session.RefreshNowAsync(ct);
+                }
+                finally
+                {
+                    Prompt.Hide();
+                }
+            });
+        }
+        finally
+        {
+            IsSigningIn = false;
+        }
+    }
+
+    [RelayCommand]
+    public void CancelSignIn()
+    {
+        CancelAction();
+        Prompt.Hide();
+        IsSigningIn = false;
+    }
+
+    [RelayCommand]
+    public async Task CopyCliCommandAsync()
+    {
+        if (CliCommand.Length == 0)
+        {
+            return;
+        }
+
+        await _clipboard.SetTextAsync(CliCommand);
+        CopyLabel = "Copied";
+    }
+
+    /// <summary>Hides the banner until the token state changes.</summary>
+    [RelayCommand]
+    public void Dismiss()
+    {
+        _dismissed = State;
+        Refresh();
+    }
+
+    public void Dispose()
+    {
+        if (_session is not null)
+        {
+            _session.StatusChanged -= OnStatusChanged;
+        }
+
+        CancelAction();
+        _ticker?.Dispose();
+        _ticker = null;
+    }
+
+    private void OnStatusChanged(object? sender, TokenStatus status)
+    {
+        if (ReferenceEquals(sender, _session) || sender is null)
+        {
+            _dispatcher.Post(() => Apply(status));
+        }
+    }
+
+    private void UpdateTicker()
+    {
+        var live = ExpiresAt is not null && State is TokenState.Valid or TokenState.Expiring;
+        if (live && _ticker is null)
+        {
+            _ticker = _time.CreateTimer(_ => _dispatcher.Post(Tick), null, TickInterval, TickInterval);
+        }
+        else if (!live && _ticker is not null)
+        {
+            _ticker.Dispose();
+            _ticker = null;
+        }
+    }
+
+    private void Refresh()
+    {
+        Remaining = ExpiresAt is { } at ? Display.Countdown(at - _time.GetUtcNow()) : string.Empty;
+        TokenText = State switch
+        {
+            TokenState.Valid or TokenState.Expiring => Remaining.Length > 0 ? "Token " + Remaining : "Token",
+            TokenState.Refreshing => "Refreshing",
+            TokenState.Expired => "Token expired",
+            TokenState.SsoExpired => "Signed out",
+            _ => string.Empty,
+        };
+
+        var profile = Connection?.AwsProfile ?? string.Empty;
+        var code = LastError is { } e ? e.Code : null;
+        (Banner, BannerLead, BannerDetail) = State switch
+        {
+            TokenState.Expiring => (BannerKind.Warning, $"Token expires in {Remaining}",
+                code is null ? "Auto-refresh failed. Refresh now to keep working." : $"Auto-refresh failed: {code}. Refresh now to keep working."),
+            TokenState.Refreshing => (BannerKind.Info, "Refreshing credentials", $"generate-db-connect-auth-token · {profile}"),
+            TokenState.SsoExpired => (BannerKind.Error, "SSO session expired", "New queries are paused. Open tabs and results are kept."),
+            TokenState.Expired => (BannerKind.Info, "Disconnected",
+                "Token expired. Stoat reconnects with a new token on the next run." + (code is null ? string.Empty : $" Last refresh: {code}.")),
+            _ => (BannerKind.None, string.Empty, string.Empty),
+        };
+
+        if (_dismissed is { } d && d == State)
+        {
+            Banner = BannerKind.None;
+        }
+
+        ShowRefreshNow = State is TokenState.Expiring or TokenState.Expired;
+        RefreshLabel = State == TokenState.Expired ? "Reconnect" : "Refresh now";
+        ShowDismiss = State == TokenState.Expiring;
+        ShowSignIn = State == TokenState.SsoExpired;
+        OnPropertyChanged(nameof(CanStartSignIn));
+        if (State != TokenState.SsoExpired)
+        {
+            CopyLabel = "Copy";
+        }
+    }
+
+    private async Task RunActionAsync(Func<ITokenSession, CancellationToken, Task> action)
+    {
+        if (_session is not { } session)
+        {
+            return;
+        }
+
+        CancelAction();
+        var cts = new CancellationTokenSource();
+        _action = cts;
+        IsBusy = true;
+        ActionError = null;
+        try
+        {
+            await Task.Run(() => action(session, cts.Token), cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // Cancelled by the user or by switching connection.
+        }
+        catch (AuthException ex)
+        {
+            // The session reports the new state; keep the code visible next to the banner.
+            SetOnUi(() => ActionError = Display.Failure(ex));
+        }
+#pragma warning disable CA1031 // Banner actions report any failure inline; a crash would lose tabs and results.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            SetOnUi(() => ActionError = Display.Failure(ex));
+        }
+        finally
+        {
+            SetOnUi(() =>
+            {
+                if (ReferenceEquals(_action, cts))
+                {
+                    _action = null;
+                    IsBusy = false;
+                }
+
+                cts.Dispose();
+            });
+        }
+    }
+
+    private void SetOnUi(Action action) => _dispatcher.Post(action);
+
+    private void CancelAction()
+    {
+        if (_action is { } cts)
+        {
+            cts.Cancel();
+            _action = null;
+        }
+
+        IsBusy = false;
+    }
+}

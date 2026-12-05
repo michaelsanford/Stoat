@@ -1,0 +1,915 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Stoat.App.Input;
+using Stoat.App.Services;
+using Stoat.Core.Auth;
+using Stoat.Core.Aws;
+using Stoat.Core.Clusters;
+using Stoat.Core.Connections;
+
+namespace Stoat.App.ViewModels;
+
+/// <summary>An AWS profile in the form's profile list: "acme-prod · SSO".</summary>
+public sealed record ProfileOption(AwsProfile Profile)
+{
+    public string Name => Profile.Name;
+
+    public string Label => Display.AuthBadge(Profile.Auth) is { Length: > 0 } badge ? $"{Profile.Name} · {badge}" : Profile.Name;
+
+    public override string ToString() => Label;
+}
+
+/// <summary>A cluster choice, or the "Enter identifier manually" entry when <see cref="Cluster"/> is null.</summary>
+public sealed record ClusterOption(ClusterInfo? Cluster, string Label)
+{
+    public const string ManualLabel = "Enter identifier manually";
+
+    public static ClusterOption Manual { get; } = new(null, ManualLabel);
+
+    public bool IsManual => Cluster is null;
+
+    public static ClusterOption For(ClusterInfo cluster)
+    {
+        ArgumentNullException.ThrowIfNull(cluster);
+        var label = string.IsNullOrWhiteSpace(cluster.Name) || cluster.Name == cluster.Id ? cluster.Id : $"{cluster.Name} ({cluster.Id})";
+        return new ClusterOption(cluster, label);
+    }
+
+    public override string ToString() => Label;
+}
+
+/// <summary>A database role choice.</summary>
+public sealed record RoleOption(DbRoleKind Kind, string Label)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>A token lifetime choice.</summary>
+public sealed record LifetimeOption(TimeSpan Value, string Label)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>Values to start a new connection from, e.g. the cluster picked in the profile switcher.</summary>
+public sealed record ConnectionFormSeed(string? AwsProfile, string? Region, ClusterInfo? Cluster);
+
+/// <summary>Where "Test connection" is.</summary>
+public enum ConnectionTestState
+{
+    Idle,
+    Running,
+    Succeeded,
+    Failed,
+}
+
+/// <summary>Progress of one test stage.</summary>
+public enum StageState
+{
+    Pending,
+    Running,
+    Done,
+    Failed,
+}
+
+/// <summary>One line of the inline test progress.</summary>
+public sealed partial class TestStageViewModel(ConnectionTestStage stage, string label) : ObservableObject
+{
+    public ConnectionTestStage Stage { get; } = stage;
+
+    public string Label { get; } = label;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPending), nameof(IsRunning), nameof(IsDone), nameof(IsFailed))]
+    public partial StageState State { get; set; }
+
+    public bool IsPending => State == StageState.Pending;
+
+    public bool IsRunning => State == StageState.Running;
+
+    public bool IsDone => State == StageState.Done;
+
+    public bool IsFailed => State == StageState.Failed;
+}
+
+/// <summary>
+/// The new / edit connection dialog. Holds metadata only: a profile name, region and cluster, never credentials.
+/// Validates on Test and Save through <see cref="IConnectionValidator"/>.
+/// </summary>
+public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposable
+{
+    private static readonly TimeSpan[] LifetimeChoices =
+    [
+        ConnectionProfile.DefaultTokenLifetime,
+        TimeSpan.FromHours(1),
+        TimeSpan.FromHours(12),
+        TimeSpan.FromDays(1),
+        ConnectionProfile.MaxTokenLifetime,
+    ];
+
+    private readonly IClusterCatalog _catalog;
+    private readonly IConnectionValidator _validator;
+    private readonly IConnectionTester _tester;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly IReadOnlyList<ConnectionProfile> _others;
+    private readonly ConnectionProfile? _existing;
+    private readonly Guid _id;
+    private readonly TaskCompletionSource<ConnectionProfile?> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private CancellationTokenSource? _clusterLoad;
+    private CancellationTokenSource? _test;
+    private string? _wantedClusterId;
+    private readonly bool _initialising = true;
+
+    public ConnectionFormViewModel(
+        AwsConfigSnapshot snapshot,
+        IClusterCatalog catalog,
+        IConnectionValidator validator,
+        IConnectionTester tester,
+        IUiDispatcher dispatcher,
+        IReadOnlyList<ConnectionProfile> others,
+        ConnectionProfile? existing = null,
+        ConnectionFormSeed? seed = null)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(validator);
+        ArgumentNullException.ThrowIfNull(tester);
+        ArgumentNullException.ThrowIfNull(dispatcher);
+        ArgumentNullException.ThrowIfNull(others);
+        _catalog = catalog;
+        _validator = validator;
+        _tester = tester;
+        _dispatcher = dispatcher;
+        _existing = existing;
+        _others = existing is null ? others : others.Where(o => o.Id != existing.Id).ToList();
+        _id = existing?.Id ?? Guid.NewGuid();
+
+        Profiles = snapshot.Profiles.Select(p => new ProfileOption(p)).ToList();
+        RoleOptions = [new(DbRoleKind.Admin, "admin (DbConnectAdmin)"), new(DbRoleKind.Custom, "Custom role (DbConnect)")];
+        var lifetimes = LifetimeChoices.Select(t => new LifetimeOption(t, LifetimeLabel(t))).ToList();
+        if (existing is not null && lifetimes.All(l => l.Value != existing.TokenLifetime))
+        {
+            lifetimes.Add(new LifetimeOption(existing.TokenLifetime, Display.Lifetime(existing.TokenLifetime)));
+        }
+
+        LifetimeOptions = lifetimes;
+        Stages =
+        [
+            new(ConnectionTestStage.ResolvingCredentials, "Resolve credentials"),
+            new(ConnectionTestStage.GeneratingToken, "Generate auth token"),
+            new(ConnectionTestStage.Connecting, "Connect with TLS (verify-full)"),
+            new(ConnectionTestStage.Querying, "Run SELECT 1"),
+        ];
+
+        if (existing is not null)
+        {
+            Title = "Edit connection";
+            Name = existing.Name;
+            Environment = existing.Environment;
+            SelectedProfile = Profiles.FirstOrDefault(p => p.Name == existing.AwsProfile);
+            Region = existing.Region;
+            _wantedClusterId = existing.ClusterId;
+            SelectedRole = RoleOptions.First(r => r.Kind == existing.RoleKind);
+            CustomRole = existing.CustomRole ?? string.Empty;
+            SelectedLifetime = LifetimeOptions.First(l => l.Value == existing.TokenLifetime);
+            ReadOnly = existing.ReadOnly;
+            ConfirmWrites = existing.ConfirmWrites;
+            if (existing.ClusterId.Length > 0)
+            {
+                var known = new ClusterInfo(existing.ClusterId, string.Empty, existing.Region, string.Empty, existing.Endpoint, null, []);
+                ClusterOptions.Add(ClusterOption.For(known));
+                ClusterOptions.Add(ClusterOption.Manual);
+                SelectedClusterOption = ClusterOptions[0];
+            }
+        }
+        else
+        {
+            Title = "New connection";
+            Environment = EnvironmentKind.Dev;
+            SelectedRole = RoleOptions[0];
+            SelectedLifetime = LifetimeOptions[0];
+            SelectedProfile = (seed?.AwsProfile is { } name ? Profiles.FirstOrDefault(p => p.Name == name) : null)
+                ?? Profiles.FirstOrDefault(p => p.Name == "default")
+                ?? (Profiles.Count > 0 ? Profiles[0] : null);
+            Region = seed?.Region ?? SelectedProfile?.Profile.Region ?? string.Empty;
+            if (seed?.Cluster is { } cluster)
+            {
+                _wantedClusterId = cluster.Id;
+                ClusterOptions.Add(ClusterOption.For(cluster));
+                ClusterOptions.Add(ClusterOption.Manual);
+                SelectedClusterOption = ClusterOptions[0];
+                Name = cluster.Name is { Length: > 0 } n ? n : cluster.Id;
+            }
+        }
+
+        _initialising = false;
+        UpdateProfileHint();
+        UpdateEndpoint();
+        StartClusterLoad();
+    }
+
+    public static string SaveKeys { get; } = KeyCaps.Command("Enter");
+
+    public string Title { get; }
+
+    /// <summary>Completes with the saved connection, or null when cancelled.</summary>
+    public Task<ConnectionProfile?> Completion => _completion.Task;
+
+    public bool IsClosed => _completion.Task.IsCompleted;
+
+    // Name ---------------------------------------------------------------------------------------
+
+    [ObservableProperty]
+    public partial string Name { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNameError))]
+    public partial string? NameError { get; private set; }
+
+    public bool HasNameError => NameError is not null;
+
+    // Environment --------------------------------------------------------------------------------
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsProd), nameof(IsStaging), nameof(IsDev))]
+    public partial EnvironmentKind Environment { get; set; }
+
+    public bool IsProd
+    {
+        get => Environment == EnvironmentKind.Prod;
+        set
+        {
+            if (value)
+            {
+                Environment = EnvironmentKind.Prod;
+            }
+        }
+    }
+
+    public bool IsStaging
+    {
+        get => Environment == EnvironmentKind.Staging;
+        set
+        {
+            if (value)
+            {
+                Environment = EnvironmentKind.Staging;
+            }
+        }
+    }
+
+    public bool IsDev
+    {
+        get => Environment == EnvironmentKind.Dev;
+        set
+        {
+            if (value)
+            {
+                Environment = EnvironmentKind.Dev;
+            }
+        }
+    }
+
+    // Profile ------------------------------------------------------------------------------------
+
+    public IReadOnlyList<ProfileOption> Profiles { get; }
+
+    [ObservableProperty]
+    public partial ProfileOption? SelectedProfile { get; set; }
+
+    [ObservableProperty]
+    public partial string ProfileHint { get; private set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool ProfileHintIsWarning { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasProfileError))]
+    public partial string? ProfileError { get; private set; }
+
+    public bool HasProfileError => ProfileError is not null;
+
+    // Region -------------------------------------------------------------------------------------
+
+    [ObservableProperty]
+    public partial string Region { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRegionError))]
+    public partial string? RegionError { get; private set; }
+
+    public bool HasRegionError => RegionError is not null;
+
+    // Cluster ------------------------------------------------------------------------------------
+
+    public ObservableCollection<ClusterOption> ClusterOptions { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsManualCluster))]
+    public partial ClusterOption? SelectedClusterOption { get; set; }
+
+    public bool IsManualCluster => SelectedClusterOption?.IsManual ?? false;
+
+    [ObservableProperty]
+    public partial string ManualClusterId { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool IsLoadingClusters { get; private set; }
+
+    /// <summary>Why the cluster list could not be loaded, with the real code.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasClusterLoadError))]
+    public partial string? ClusterLoadError { get; private set; }
+
+    public bool HasClusterLoadError => ClusterLoadError is not null;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasClusterError))]
+    public partial string? ClusterError { get; private set; }
+
+    public bool HasClusterError => ClusterError is not null;
+
+    public Task ClusterLoadTask { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Read-only: the cluster's reported endpoint, else derived from id and region.</summary>
+    [ObservableProperty]
+    public partial string Endpoint { get; private set; } = string.Empty;
+
+    // Role ---------------------------------------------------------------------------------------
+
+    public IReadOnlyList<RoleOption> RoleOptions { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCustomRole), nameof(RoleNameText), nameof(RoleHint), nameof(RoleNameHint))]
+    public partial RoleOption SelectedRole { get; set; }
+
+    public bool IsCustomRole => SelectedRole.Kind == DbRoleKind.Custom;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RoleNameText))]
+    public partial string CustomRole { get; set; } = string.Empty;
+
+    /// <summary>The role name box: the custom role, or "admin" (read-only) for the admin role.</summary>
+    public string RoleNameText
+    {
+        get => IsCustomRole ? CustomRole : ConnectionProfile.AdminRole;
+        set
+        {
+            if (IsCustomRole)
+            {
+                CustomRole = value;
+            }
+        }
+    }
+
+    public string RoleHint => IsCustomRole ? "Needs dsql:DbConnect" : "Needs dsql:DbConnectAdmin";
+
+    public string RoleNameHint => IsCustomRole ? "Mapped with AWS IAM GRANT" : "Built-in admin role";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCustomRoleError))]
+    public partial string? CustomRoleError { get; private set; }
+
+    public bool HasCustomRoleError => CustomRoleError is not null;
+
+    // Lifetime and safety ------------------------------------------------------------------------
+
+    public IReadOnlyList<LifetimeOption> LifetimeOptions { get; }
+
+    [ObservableProperty]
+    public partial LifetimeOption SelectedLifetime { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLifetimeError))]
+    public partial string? LifetimeError { get; private set; }
+
+    public bool HasLifetimeError => LifetimeError is not null;
+
+    [ObservableProperty]
+    public partial bool ReadOnly { get; set; }
+
+    [ObservableProperty]
+    public partial bool ConfirmWrites { get; set; }
+
+    /// <summary>Errors the validator reported against no visible field.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFormError))]
+    public partial string? FormError { get; private set; }
+
+    public bool HasFormError => FormError is not null;
+
+    /// <summary>The first field with an error after the last validation, for focus.</summary>
+    [ObservableProperty]
+    public partial string? FirstInvalidField { get; private set; }
+
+    // Test ---------------------------------------------------------------------------------------
+
+    public IReadOnlyList<TestStageViewModel> Stages { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTesting), nameof(HasTestPanel), nameof(TestSucceeded), nameof(TestFailed))]
+    public partial ConnectionTestState TestState { get; private set; }
+
+    public bool IsTesting => TestState == ConnectionTestState.Running;
+
+    public bool HasTestPanel => TestState != ConnectionTestState.Idle;
+
+    public bool TestSucceeded => TestState == ConnectionTestState.Succeeded;
+
+    public bool TestFailed => TestState == ConnectionTestState.Failed;
+
+    [ObservableProperty]
+    public partial string TestLead { get; private set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string TestDetail { get; private set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTestHint))]
+    public partial string? TestHint { get; private set; }
+
+    public bool HasTestHint => !string.IsNullOrEmpty(TestHint);
+
+    public Task TestTask { get; private set; } = Task.CompletedTask;
+
+    // Commands -----------------------------------------------------------------------------------
+
+    /// <summary>"Test connection": validates, then runs the tester showing each stage inline.</summary>
+    [RelayCommand]
+    public Task Test()
+    {
+        if (IsTesting || IsClosed || !Validate())
+        {
+            return Task.CompletedTask;
+        }
+
+        TestTask = RunTestAsync(BuildCandidate());
+        return TestTask;
+    }
+
+    /// <summary>"Save" (Ctrl+Enter / Cmd+Enter): validates and completes with the connection.</summary>
+    [RelayCommand]
+    public void Save()
+    {
+        if (IsClosed || !Validate())
+        {
+            return;
+        }
+
+        CancelTest();
+        CancelClusterLoad();
+        _completion.TrySetResult(BuildCandidate());
+        OnPropertyChanged(nameof(IsClosed));
+    }
+
+    /// <summary>"Cancel" (Esc): closes without saving.</summary>
+    [RelayCommand]
+    public void Cancel()
+    {
+        CancelTest();
+        CancelClusterLoad();
+        _completion.TrySetResult(null);
+        OnPropertyChanged(nameof(IsClosed));
+    }
+
+    [RelayCommand]
+    public void ReloadClusters() => StartClusterLoad();
+
+    public void Dispose()
+    {
+        CancelTest();
+        CancelClusterLoad();
+    }
+
+    /// <summary>The connection as currently entered.</summary>
+    public ConnectionProfile BuildCandidate() => new()
+    {
+        Id = _id,
+        Name = Name.Trim(),
+        Environment = Environment,
+        AwsProfile = SelectedProfile?.Name ?? string.Empty,
+        Region = Region.Trim(),
+        ClusterId = EffectiveClusterId,
+        Endpoint = IsManualCluster ? null : SelectedClusterOption?.Cluster?.Endpoint,
+        RoleKind = SelectedRole.Kind,
+        CustomRole = IsCustomRole ? CustomRole.Trim() : null,
+        TokenLifetime = SelectedLifetime.Value,
+        ReadOnly = ReadOnly,
+        ConfirmWrites = ConfirmWrites,
+    };
+
+    /// <summary>Runs the validator and shows each error under its field. True when valid.</summary>
+    public bool Validate()
+    {
+        var errors = _validator.Validate(BuildCandidate(), _others);
+        string? For(string field) => errors.FirstOrDefault(e => e.Field == field)?.Message;
+        NameError = For(ConnectionFields.Name);
+        ProfileError = For(ConnectionFields.AwsProfile);
+        RegionError = For(ConnectionFields.Region);
+        ClusterError = For(ConnectionFields.ClusterId);
+        CustomRoleError = For(ConnectionFields.CustomRole);
+        LifetimeError = For(ConnectionFields.TokenLifetime);
+        string[] known =
+        [
+            ConnectionFields.Name, ConnectionFields.AwsProfile, ConnectionFields.Region,
+            ConnectionFields.ClusterId, ConnectionFields.CustomRole, ConnectionFields.TokenLifetime,
+        ];
+        var other = errors.Where(e => !known.Contains(e.Field)).Select(e => e.Message).ToList();
+        FormError = other.Count == 0 ? null : string.Join(" ", other);
+        string[] order =
+        [
+            ConnectionFields.Name, ConnectionFields.AwsProfile, ConnectionFields.Region,
+            ConnectionFields.ClusterId, ConnectionFields.CustomRole, ConnectionFields.TokenLifetime,
+        ];
+        FirstInvalidField = null;
+        FirstInvalidField = order.FirstOrDefault(f => errors.Any(e => e.Field == f));
+        return errors.Count == 0;
+    }
+
+    private string EffectiveClusterId =>
+        IsManualCluster ? ManualClusterId.Trim() : SelectedClusterOption?.Cluster?.Id ?? string.Empty;
+
+    private static string LifetimeLabel(TimeSpan t)
+    {
+        if (t == ConnectionProfile.DefaultTokenLifetime)
+        {
+            return Display.Lifetime(t) + " (default)";
+        }
+
+        return t == ConnectionProfile.MaxTokenLifetime ? Display.Lifetime(t) + " (maximum)" : Display.Lifetime(t);
+    }
+
+    [GeneratedRegex(@"^[a-z]{2}(-[a-z]+)+-\d{1,2}$", RegexOptions.CultureInvariant)]
+    private static partial Regex RegionShape();
+
+    partial void OnNameChanged(string value) => NameError = null;
+
+    partial void OnEnvironmentChanged(EnvironmentKind value)
+    {
+        if (_initialising)
+        {
+            return;
+        }
+
+        // PROD turns on read-only and write confirmation by default.
+        ReadOnly = value == EnvironmentKind.Prod;
+        ConfirmWrites = value == EnvironmentKind.Prod;
+        ResetTest();
+    }
+
+    partial void OnSelectedProfileChanged(ProfileOption? value)
+    {
+        if (_initialising)
+        {
+            return;
+        }
+
+        ProfileError = null;
+        UpdateProfileHint();
+        ForgetCluster();
+        if (value?.Profile.Region is { Length: > 0 } region)
+        {
+            Region = region;
+        }
+
+        ResetTest();
+        StartClusterLoad();
+    }
+
+    partial void OnRegionChanged(string value)
+    {
+        RegionError = null;
+        if (_initialising)
+        {
+            return;
+        }
+
+        ForgetCluster();
+        UpdateEndpoint();
+        ResetTest();
+        if (RegionShape().IsMatch(value.Trim()))
+        {
+            StartClusterLoad();
+        }
+    }
+
+    partial void OnSelectedClusterOptionChanged(ClusterOption? value)
+    {
+        ClusterError = null;
+        if (value?.Cluster is { } c)
+        {
+            _wantedClusterId = c.Id;
+        }
+
+        UpdateEndpoint();
+        if (!_initialising)
+        {
+            ResetTest();
+        }
+    }
+
+    partial void OnManualClusterIdChanged(string value)
+    {
+        ClusterError = null;
+        UpdateEndpoint();
+    }
+
+    partial void OnSelectedRoleChanged(RoleOption value)
+    {
+        CustomRoleError = null;
+        if (!_initialising)
+        {
+            ResetTest();
+        }
+    }
+
+    partial void OnCustomRoleChanged(string value) => CustomRoleError = null;
+
+    partial void OnSelectedLifetimeChanged(LifetimeOption value) => LifetimeError = null;
+
+    private void UpdateProfileHint()
+    {
+        var p = SelectedProfile?.Profile;
+        ProfileHintIsWarning = p?.Auth == AuthKind.Keys;
+        ProfileHint = p switch
+        {
+            null => Profiles.Count == 0 ? "No profiles found in ~/.aws" : string.Empty,
+            { Auth: AuthKind.Keys } => Display.KeysNudge,
+            _ => string.Join(" · ", new[] { p.AccountId is { } a ? "Account " + a : null, p.RoleName }.Where(s => s is not null))
+                is { Length: > 0 } text ? text : Display.AuthBadge(p.Auth) + " profile",
+        };
+    }
+
+    private void UpdateEndpoint()
+    {
+        var id = EffectiveClusterId;
+        var region = Region.Trim();
+        Endpoint = !IsManualCluster && SelectedClusterOption?.Cluster?.Endpoint is { Length: > 0 } ep
+            ? ep
+            : id.Length > 0 && region.Length > 0 ? ConnectionProfile.DeriveEndpoint(id, region) : string.Empty;
+    }
+
+    private void StartClusterLoad()
+    {
+        CancelClusterLoad();
+        var profile = SelectedProfile?.Name;
+        var region = Region.Trim();
+        if (profile is null || !RegionShape().IsMatch(region))
+        {
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _clusterLoad = cts;
+        IsLoadingClusters = true;
+        ClusterLoadError = null;
+        ClusterLoadTask = LoadClustersAsync(profile, region, cts);
+    }
+
+    private async Task LoadClustersAsync(string profile, string region, CancellationTokenSource cts)
+    {
+        IReadOnlyList<ClusterInfo> clusters;
+        try
+        {
+            clusters = await Task.Run(() => _catalog.ListAsync(profile, region, cts.Token), cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            return;
+        }
+#pragma warning disable CA1031 // Listing failures are shown inline under the field with their real code.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            if (cts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            IsLoadingClusters = false;
+            ClusterLoadError = Display.Failure(ex);
+            EnsureManualOption();
+            return;
+        }
+
+        if (cts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        IsLoadingClusters = false;
+        var wanted = _wantedClusterId;
+        var manual = IsManualCluster ? ManualClusterId : null;
+        var previous = SelectedClusterOption?.Cluster;
+        ClusterOptions.Clear();
+        foreach (var c in clusters)
+        {
+            ClusterOptions.Add(ClusterOption.For(c));
+        }
+
+        ClusterOptions.Add(ClusterOption.Manual);
+
+        if (manual is not null)
+        {
+            SelectedClusterOption = ClusterOption.Manual;
+        }
+        else if (wanted is not null && ClusterOptions.FirstOrDefault(o => o.Cluster?.Id == wanted) is { } match)
+        {
+            SelectedClusterOption = match;
+        }
+        else if (wanted is not null && previous is not null && previous.Id == wanted)
+        {
+            // Saved or seeded cluster not listed here (other region, or no list permission): keep it typed.
+            SelectedClusterOption = ClusterOption.Manual;
+            ManualClusterId = wanted;
+        }
+        else if (clusters.Count == 1)
+        {
+            SelectedClusterOption = ClusterOptions[0];
+        }
+        else
+        {
+            SelectedClusterOption = null;
+        }
+
+        UpdateEndpoint();
+    }
+
+    /// <summary>A different profile or region lists different clusters: drop the listed choice, keep a typed id.</summary>
+    private void ForgetCluster()
+    {
+        _wantedClusterId = null;
+        if (IsManualCluster)
+        {
+            return;
+        }
+
+        SelectedClusterOption = null;
+        ClusterOptions.Clear();
+        ClusterOptions.Add(ClusterOption.Manual);
+    }
+
+    private void EnsureManualOption()
+    {
+        if (!ClusterOptions.Contains(ClusterOption.Manual))
+        {
+            ClusterOptions.Add(ClusterOption.Manual);
+        }
+    }
+
+    private void CancelClusterLoad()
+    {
+        if (_clusterLoad is { } cts)
+        {
+            cts.Cancel();
+            cts.Dispose();
+            _clusterLoad = null;
+        }
+
+        IsLoadingClusters = false;
+    }
+
+    private async Task RunTestAsync(ConnectionProfile candidate)
+    {
+        CancelTest();
+        var cts = new CancellationTokenSource();
+        _test = cts;
+        foreach (var s in Stages)
+        {
+            s.State = StageState.Pending;
+        }
+
+        TestLead = "Testing";
+        TestDetail = string.Empty;
+        TestHint = null;
+        TestState = ConnectionTestState.Running;
+        var progress = new DispatcherProgress(this, cts);
+
+        ConnectionTestResult result;
+        try
+        {
+            result = await Task.Run(() => _tester.TestAsync(candidate, progress, cts.Token), cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            if (ReferenceEquals(_test, cts))
+            {
+                TestState = ConnectionTestState.Idle;
+            }
+
+            return;
+        }
+        catch (AuthException ex)
+        {
+            result = new ConnectionTestResult(false, null, ex.Code, ex.Message, null);
+        }
+#pragma warning disable CA1031 // The test reports any failure inline with its type as the code.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            result = new ConnectionTestResult(false, null, ex.GetType().Name, ex.Message, null);
+        }
+
+        if (cts.IsCancellationRequested || !ReferenceEquals(_test, cts))
+        {
+            return;
+        }
+
+        ShowResult(result);
+    }
+
+    private void ReportStage(ConnectionTestStage stage)
+    {
+        if (TestState != ConnectionTestState.Running)
+        {
+            return;
+        }
+
+        foreach (var s in Stages)
+        {
+            s.State = s.Stage < stage ? StageState.Done : s.Stage == stage ? StageState.Running : StageState.Pending;
+        }
+    }
+
+    private void ShowResult(ConnectionTestResult result)
+    {
+        if (result.Success)
+        {
+            foreach (var s in Stages)
+            {
+                s.State = StageState.Done;
+            }
+
+            TestLead = "Connected";
+            var parts = new List<string>();
+            if (result.Latency is { } latency)
+            {
+                parts.Add(string.Create(CultureInfo.InvariantCulture, $"{Math.Round(latency.TotalMilliseconds)} ms"));
+            }
+
+            if (!string.IsNullOrWhiteSpace(result.ServerVersion))
+            {
+                parts.Add(result.ServerVersion!);
+            }
+
+            parts.Add("role " + (IsCustomRole ? CustomRole.Trim() : ConnectionProfile.AdminRole));
+            if (result.SessionReadOnlyVerified == true)
+            {
+                parts.Add("read-only verified");
+            }
+
+            TestDetail = string.Join(" · ", parts);
+            TestHint = null;
+            TestState = ConnectionTestState.Succeeded;
+        }
+        else
+        {
+            foreach (var s in Stages.Where(s => s.State == StageState.Running))
+            {
+                s.State = StageState.Failed;
+            }
+
+            TestLead = string.IsNullOrWhiteSpace(result.Code) ? "Test failed" : result.Code!;
+            TestDetail = result.Message ?? string.Empty;
+            TestHint = result.Hint;
+            TestState = ConnectionTestState.Failed;
+        }
+    }
+
+    private void ResetTest()
+    {
+        if (TestState is ConnectionTestState.Succeeded or ConnectionTestState.Failed)
+        {
+            TestState = ConnectionTestState.Idle;
+        }
+    }
+
+    private void CancelTest()
+    {
+        if (_test is { } cts)
+        {
+            cts.Cancel();
+            cts.Dispose();
+            _test = null;
+        }
+
+        if (TestState == ConnectionTestState.Running)
+        {
+            TestState = ConnectionTestState.Idle;
+        }
+    }
+
+    /// <summary>Forwards stage reports from the tester's thread to the UI thread.</summary>
+    private sealed class DispatcherProgress(ConnectionFormViewModel owner, CancellationTokenSource cts) : IProgress<ConnectionTestStage>
+    {
+        public void Report(ConnectionTestStage value) => owner._dispatcher.Post(() =>
+        {
+            if (!cts.IsCancellationRequested && ReferenceEquals(owner._test, cts))
+            {
+                owner.ReportStage(value);
+            }
+        });
+    }
+}

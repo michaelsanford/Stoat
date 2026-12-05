@@ -4,6 +4,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:Stoat.App.ViewModels"
         xmlns:ctl="using:Stoat.App.Controls"
+        xmlns:v="using:Stoat.App.Views"
         mc:Ignorable="d"
         x:Class="Stoat.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
@@ -15,7 +16,8 @@
         Foreground="{DynamicResource TextPrimaryBrush}"
         FontFamily="{StaticResource UiBodyFontFamily}"
         FontSize="{StaticResource UiBodyFontSize}">
-  <Grid RowDefinitions="*,Auto">
+  <Panel>
+  <Grid x:Name="Shell" RowDefinitions="*,Auto,Auto" IsHitTestVisible="{Binding !IsDialogOpen}">
 
     <!-- Three panes: Explorer | divider | Editor over Results. -->
     <Grid x:Name="PaneGrid" Grid.Row="0">
@@ -26,57 +28,128 @@
       </Grid.ColumnDefinitions>
 
       <!-- Explorer -->
-      <Border x:Name="Explorer" Grid.Column="0" Classes="panel">
-        <DockPanel>
-          <Border DockPanel.Dock="Top" Padding="8">
-            <Button x:Name="ContextButton" Classes="st context"
-                    Command="{Binding OpenCommandPaletteCommand}"
-                    AutomationProperties.Name="Choose a profile and cluster">
-              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Space2}">
-                <Ellipse Grid.Column="0" Width="8" Height="8" VerticalAlignment="Center"
-                         Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.5" />
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                  <TextBlock Classes="ui-dense emphasis" FontWeight="SemiBold" Text="No connection" />
-                  <TextBlock Classes="code-meta muted" FontFamily="{StaticResource UiLabelFontFamily}"
-                             Text="{x:Static vm:MainWindowViewModel.ProfileText}" />
-                </StackPanel>
-                <ctl:Icon Grid.Column="2" Width="14" Height="14" VerticalAlignment="Center"
-                          Data="{StaticResource IconDown}" />
-              </Grid>
-            </Button>
-          </Border>
+      <Border x:Name="Explorer" Grid.Column="0" Classes="panel" Classes.popup-open="{Binding Profiles.IsOpen}">
+        <Panel>
+          <DockPanel>
+            <!-- Profile switcher trigger: the active connection, or the AWS context. -->
+            <Border DockPanel.Dock="Top" Padding="8">
+              <Button x:Name="ContextButton" Classes="st context"
+                      Command="{Binding Profiles.ToggleCommand}"
+                      AutomationProperties.Name="{Binding ContextAutomationName}">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{StaticResource Space2}">
+                  <ctl:StatusDot Grid.Column="0" Kind="{Binding ContextDot}" />
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock x:Name="ContextTitle" Classes="ui-dense emphasis" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis" Text="{Binding ContextTitle}" />
+                    <TextBlock x:Name="ContextDetail" Classes="code-meta muted" FontFamily="{StaticResource UiLabelFontFamily}"
+                               TextTrimming="CharacterEllipsis" Text="{Binding ContextDetail}" />
+                  </StackPanel>
+                  <ctl:EnvBadge Grid.Column="2" Environment="{Binding ContextEnvironment}" />
+                  <ctl:Icon Grid.Column="3" Width="14" Height="14" VerticalAlignment="Center"
+                            Data="{StaticResource IconDown}" />
+                </Grid>
+              </Button>
+            </Border>
 
-          <Grid DockPanel.Dock="Top" Height="{StaticResource ControlH}" Margin="12,0,8,0" ColumnDefinitions="*,Auto">
-            <TextBlock Grid.Column="0" Classes="ui-label muted" VerticalAlignment="Center" Text="EXPLORER" />
-            <Button Grid.Column="1" Classes="st icon ghost" IsEnabled="False"
-                    AutomationProperties.Name="Refresh schema" ToolTip.Tip="Refresh schema">
-              <ctl:Icon Width="14" Height="14" Data="{StaticResource IconRefresh}" />
-            </Button>
-          </Grid>
+            <Grid DockPanel.Dock="Top" Height="{StaticResource ControlH}" Margin="12,0,8,0" ColumnDefinitions="*,Auto,Auto">
+              <TextBlock Grid.Column="0" Classes="ui-label muted" VerticalAlignment="Center" Text="EXPLORER" />
+              <Button x:Name="NewConnectionButton" Grid.Column="1" Classes="st icon ghost"
+                      Command="{Binding NewConnectionCommand}"
+                      AutomationProperties.Name="New connection"
+                      ToolTip.Tip="{x:Static vm:MainWindowViewModel.NewConnectionToolTip}">
+                <ctl:Icon Width="14" Height="14" Data="{StaticResource IconPlus}" />
+              </Button>
+              <Button Grid.Column="2" Classes="st icon ghost" IsEnabled="False"
+                      AutomationProperties.Name="Refresh schema" ToolTip.Tip="Refresh schema">
+                <ctl:Icon Width="14" Height="14" Data="{StaticResource IconRefresh}" />
+              </Button>
+            </Grid>
 
-          <Border DockPanel.Dock="Top" Padding="8,0,8,6">
-            <TextBox x:Name="FilterBox" Classes="filter" IsEnabled="False"
-                     PlaceholderText="Filter objects"
-                     AutomationProperties.Name="Filter objects">
-              <TextBox.InnerLeftContent>
-                <ctl:Icon Width="14" Height="14" Margin="7,0,4,0"
-                          Foreground="{DynamicResource TextMutedBrush}"
-                          Data="{StaticResource IconSearch}" />
-              </TextBox.InnerLeftContent>
-            </TextBox>
-          </Border>
+            <Border DockPanel.Dock="Top" Padding="8,0,8,6" IsVisible="{Binding !ShowZeroConfig}">
+              <TextBox x:Name="FilterBox" Classes="filter" IsEnabled="False"
+                       PlaceholderText="Filter objects"
+                       AutomationProperties.Name="Filter objects">
+                <TextBox.InnerLeftContent>
+                  <ctl:Icon Width="14" Height="14" Margin="7,0,4,0"
+                            Foreground="{DynamicResource TextMutedBrush}"
+                            Data="{StaticResource IconSearch}" />
+                </TextBox.InnerLeftContent>
+              </TextBox>
+            </Border>
 
-          <Border x:Name="Tree" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0">
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="16" Spacing="{StaticResource Space2}">
-              <TextBlock Classes="ui-body emphasis" HorizontalAlignment="Center" Text="No connections yet" />
-              <WrapPanel HorizontalAlignment="Center" ItemSpacing="{StaticResource Space1}">
-                <TextBlock Classes="ui-dense muted" VerticalAlignment="Center" Text="Press" />
-                <ctl:KeyCap Text="{x:Static vm:MainWindowViewModel.PaletteKeys}" />
-                <TextBlock Classes="ui-dense muted" VerticalAlignment="Center" Text="to add one." />
-              </WrapPanel>
-            </StackPanel>
+            <Border x:Name="Tree" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0">
+              <Panel>
+                <!-- Zero-config: no saved connections, so show the discovered profiles. -->
+                <DockPanel x:Name="ZeroConfig" IsVisible="{Binding ShowZeroConfig}">
+                  <TextBlock DockPanel.Dock="Top" Classes="hint" Margin="12,8,12,0"
+                             Text="Pick an AWS profile, then a cluster, to save a connection." />
+                  <v:ProfileListView x:Name="InlineProfiles" DataContext="{Binding Profiles}" />
+                </DockPanel>
+
+                <!-- Saved connections. -->
+                <DockPanel x:Name="ConnectionsPane" IsVisible="{Binding Connections.HasItems}">
+                  <TextBlock DockPanel.Dock="Top" Classes="caption" Margin="12,8,12,4" Text="CONNECTIONS" />
+                  <TextBlock DockPanel.Dock="Bottom" Classes="hint" Margin="12,4" Foreground="{DynamicResource StatusErrorBrush}"
+                             IsVisible="{Binding Connections.Error, Converter={x:Static ObjectConverters.IsNotNull}}"
+                             Text="{Binding Connections.Error}" />
+                  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl x:Name="ConnectionList" ItemsSource="{Binding Connections.Items}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ConnectionItemViewModel">
+                          <StackPanel>
+                            <Grid ColumnDefinitions="*,Auto" Background="Transparent">
+                              <Button Grid.Column="0" Classes="st conn" Classes.active="{Binding IsActive}"
+                                      Command="{Binding ActivateCommand}"
+                                      AutomationProperties.Name="{Binding AutomationName}">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Space2}" RowDefinitions="Auto,Auto">
+                                  <ctl:StatusDot Grid.Row="0" Grid.Column="0" Kind="{Binding Status}" />
+                                  <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <TextBlock Classes="ui-dense" Classes.emphasis="{Binding IsActive}" Text="{Binding Name}"
+                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    <ctl:EnvBadge Environment="{Binding Environment}" />
+                                  </StackPanel>
+                                  <TextBlock Grid.Row="1" Grid.Column="1" Classes="code-meta muted" Text="{Binding ClusterId}"
+                                             TextTrimming="CharacterEllipsis" />
+                                </Grid>
+                              </Button>
+                              <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,6,0" VerticalAlignment="Center">
+                                <Button Classes="st icon ghost small" Command="{Binding EditCommand}"
+                                        AutomationProperties.Name="{Binding EditName}" ToolTip.Tip="Edit">
+                                  <ctl:Icon Width="14" Height="14" Data="{StaticResource IconEdit}" />
+                                </Button>
+                                <Button Classes="st icon ghost small" Command="{Binding RequestDeleteCommand}"
+                                        AutomationProperties.Name="{Binding DeleteName}" ToolTip.Tip="Delete">
+                                  <ctl:Icon Width="14" Height="14" Data="{StaticResource IconTrash}" />
+                                </Button>
+                              </StackPanel>
+                            </Grid>
+                            <!-- Inline delete confirmation: repeats the verb, never a dialog. -->
+                            <Border IsVisible="{Binding IsConfirmingDelete}" Padding="28,2,8,6">
+                              <WrapPanel ItemSpacing="6" LineSpacing="4">
+                                <TextBlock Classes="ui-dense" VerticalAlignment="Center" Text="{Binding DeletePrompt}" />
+                                <Button Classes="st danger" Command="{Binding ConfirmDeleteCommand}"
+                                        AutomationProperties.Name="{Binding DeleteName}" Content="Delete" />
+                                <Button Classes="st ghost" Command="{Binding CancelDeleteCommand}"
+                                        AutomationProperties.Name="Cancel delete" Content="Cancel" />
+                              </WrapPanel>
+                            </Border>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </DockPanel>
+              </Panel>
+            </Border>
+          </DockPanel>
+
+          <!-- Profile switcher popover, under the trigger. -->
+          <Border x:Name="ProfilePopup" Classes="pop" IsVisible="{Binding Profiles.IsOpen}"
+                  VerticalAlignment="Top" HorizontalAlignment="Left" Margin="8,56,8,0" MaxHeight="440" MinWidth="340"
+                  Width="{Binding #Explorer.Bounds.Width, Converter={x:Static ctl:Converters.PopupWidth}}">
+            <v:ProfileListView x:Name="PopupProfiles" DataContext="{Binding Profiles}" />
           </Border>
-        </DockPanel>
+        </Panel>
       </Border>
 
       <!-- Right side: Editor, divider, Results -->
@@ -118,19 +191,19 @@
                   <ctl:KeyCap Text="{x:Static vm:MainWindowViewModel.RunKeys}" />
                 </StackPanel>
               </Button>
-              <Button Classes="st" IsEnabled="False">
+              <Button Classes="st" IsEnabled="False" AutomationProperties.Name="Explain">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <ctl:Icon Width="14" Height="14" Data="{StaticResource IconExplain}" />
                   <TextBlock VerticalAlignment="Center" Text="Explain" />
                 </StackPanel>
               </Button>
-              <Button Classes="st ghost" IsEnabled="False">
+              <Button Classes="st ghost" IsEnabled="False" AutomationProperties.Name="Format">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <ctl:Icon Width="14" Height="14" Data="{StaticResource IconFormat}" />
                   <TextBlock VerticalAlignment="Center" Text="Format" />
                 </StackPanel>
               </Button>
-              <Button Classes="st" IsEnabled="False">
+              <Button Classes="st" IsEnabled="False" AutomationProperties.Name="Cancel query">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <ctl:Icon Width="14" Height="14" IsFilled="True" Data="{StaticResource IconStop}" />
                   <TextBlock VerticalAlignment="Center" Text="Cancel" />
@@ -196,8 +269,11 @@
                     AutomationProperties.Name="Resize explorer" />
     </Grid>
 
+    <!-- Auth banner: docked full width directly above the status bar; never over the editor. -->
+    <v:AuthBannerView x:Name="AuthBanner" Grid.Row="1" DataContext="{Binding Auth}" IsVisible="{Binding IsBannerVisible}" />
+
     <!-- Status bar -->
-    <Border x:Name="StatusBar" Grid.Row="1" Height="{StaticResource BarH}"
+    <Border x:Name="StatusBar" Grid.Row="2" Height="{StaticResource BarH}"
             Background="{DynamicResource SurfacePanelBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
             Padding="8,0">
@@ -213,6 +289,16 @@
           </Style>
         </DockPanel.Styles>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="{StaticResource Space3}">
+          <StackPanel x:Name="TokenSegment" Orientation="Horizontal" Spacing="5"
+                      IsVisible="{Binding Auth.HasToken}"
+                      Classes.tone-warning="{Binding Auth.IsTokenWarning}"
+                      Classes.tone-info="{Binding Auth.IsRefreshing}"
+                      Classes.tone-error="{Binding Auth.IsTokenError}"
+                      AutomationProperties.Name="{Binding Auth.TokenAutomationName}">
+            <ctl:StatusDot Kind="{Binding Auth.TokenTone}" IsVisible="{Binding !Auth.IsRefreshing}" />
+            <ctl:Spinner IsVisible="{Binding Auth.IsRefreshing}" VerticalAlignment="Center" />
+            <TextBlock x:Name="TokenText" Classes="ui-dense" Text="{Binding Auth.TokenText}" />
+          </StackPanel>
           <TextBlock Classes="ui-dense muted" Text="{x:Static vm:MainWindowViewModel.CursorText}" />
           <Button x:Name="ThemeButton" Classes="st seg"
                   Command="{Binding CycleThemeCommand}"
@@ -232,22 +318,33 @@
         <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space3}">
           <StackPanel Orientation="Horizontal" Spacing="5">
             <ctl:Icon Data="{StaticResource IconUser}" Foreground="{DynamicResource TextMutedBrush}" />
-            <TextBlock Classes="ui-dense muted" Text="{x:Static vm:MainWindowViewModel.ProfileText}" />
+            <TextBlock x:Name="StatusProfile" Classes="ui-dense muted" Text="{Binding Auth.ProfileText}" />
           </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="5">
             <ctl:Icon Data="{StaticResource IconGlobe}" Foreground="{DynamicResource TextMutedBrush}" />
-            <TextBlock Classes="ui-dense muted" Text="{x:Static vm:MainWindowViewModel.RegionText}" />
+            <TextBlock x:Name="StatusRegion" Classes="ui-dense muted" Text="{Binding Auth.RegionText}" />
           </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="5">
-            <ctl:Icon Data="{StaticResource IconCluster}" Foreground="{DynamicResource TextMutedBrush}" />
-            <TextBlock Classes="ui-dense muted" Text="{x:Static vm:MainWindowViewModel.ClusterText}" />
+            <ctl:Icon Data="{StaticResource IconCluster}" Foreground="{DynamicResource TextMutedBrush}"
+                      IsVisible="{Binding !Auth.HasConnection}" />
+            <ctl:EnvBadge Environment="{Binding Auth.Environment}" />
+            <TextBlock x:Name="StatusCluster" Classes="ui-dense muted" Text="{Binding Auth.ClusterText}" />
           </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="5">
-            <ctl:Icon Data="{StaticResource IconLock}" Foreground="{DynamicResource TextMutedBrush}" />
-            <TextBlock Classes="ui-dense muted" Text="{x:Static vm:MainWindowViewModel.TokenText}" />
-          </StackPanel>
+          <TextBlock Classes="ui-dense muted" Text="{Binding Auth.RoleText}" IsVisible="{Binding Auth.HasConnection}" />
         </StackPanel>
       </DockPanel>
     </Border>
   </Grid>
+
+  <!-- Connection dialog: modal over a scrim, inside the window. -->
+  <Border x:Name="DialogScrim" Classes="scrim" IsVisible="{Binding IsDialogOpen}" Padding="0,48,0,24">
+    <ContentControl x:Name="DialogHost" Content="{Binding Dialog}" HorizontalAlignment="Center" VerticalAlignment="Top">
+      <ContentControl.DataTemplates>
+        <DataTemplate DataType="vm:ConnectionFormViewModel">
+          <v:ConnectionFormView />
+        </DataTemplate>
+      </ContentControl.DataTemplates>
+    </ContentControl>
+  </Border>
+  </Panel>
 </Window>

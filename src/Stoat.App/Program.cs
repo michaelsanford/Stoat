@@ -1,4 +1,6 @@
 using Avalonia;
+using Microsoft.Extensions.DependencyInjection;
+using Stoat.App.Composition;
 using Stoat.Core.Settings;
 
 namespace Stoat.App;
@@ -11,12 +13,21 @@ internal static class Program
         using var store = JsonSettingsStore.ForCurrentUser();
         // Starts on the thread pool and usually completes while the framework initialises.
         var settings = store.LoadAsync();
-        Configure(AppBuilder.Configure(() => new App(store, settings)))
+        using var services = BuildServices(store);
+        Configure(AppBuilder.Configure(() => new App(services, settings)))
             .StartWithClassicDesktopLifetime(args);
     }
 
     // Used by the visual designer.
     public static AppBuilder BuildAvaloniaApp() => Configure(AppBuilder.Configure<App>());
+
+    /// <summary>The composition root: every implementation the UI uses is bound here.</summary>
+    private static ServiceProvider BuildServices(ISettingsStore store) =>
+        new ServiceCollection()
+            .AddSingleton(store)
+            .AddStoatUi()
+            .AddStoatBackendsForDesktop()
+            .BuildServiceProvider();
 
     private static AppBuilder Configure(AppBuilder builder) =>
         builder

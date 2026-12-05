@@ -1,0 +1,268 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Stoat.App.ViewModels"
+             xmlns:ctl="using:Stoat.App.Controls"
+             x:Class="Stoat.App.Views.ConnectionFormView"
+             x:DataType="vm:ConnectionFormViewModel"
+             KeyboardNavigation.TabNavigation="Cycle">
+  <!-- New / edit connection. Metadata only: Stoat stores no credentials. Ctrl+Enter saves, Esc cancels. -->
+  <Border x:Name="DialogFrame" Classes="pop" Width="520" HorizontalAlignment="Center" VerticalAlignment="Top">
+    <DockPanel>
+      <Border DockPanel.Dock="Top" Classes="dialog-h">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Space2}">
+          <ctl:Icon Grid.Column="0" Foreground="{DynamicResource TextEmphasisBrush}" Data="{StaticResource IconCluster}" VerticalAlignment="Center" />
+          <TextBlock x:Name="DialogTitle" Grid.Column="1" Classes="ui-title emphasis" VerticalAlignment="Center" Text="{Binding Title}" />
+          <Button Grid.Column="2" Classes="st icon ghost" Command="{Binding CancelCommand}"
+                  AutomationProperties.Name="Close" ToolTip.Tip="Close">
+            <ctl:Icon Width="14" Height="14" Data="{StaticResource IconClose}" />
+          </Button>
+        </Grid>
+      </Border>
+
+      <Border DockPanel.Dock="Bottom" Classes="dialog-f">
+        <DockPanel>
+          <Button x:Name="TestButton" DockPanel.Dock="Left" Classes="st" Command="{Binding TestCommand}"
+                  IsHitTestVisible="{Binding !IsTesting}"
+                  AutomationProperties.Name="Test connection">
+            <Panel>
+              <!-- Busy swaps in a spinner but keeps the button's width. -->
+              <TextBlock Text="Test connection" VerticalAlignment="Center" Opacity="{Binding IsTesting, Converter={x:Static ctl:Converters.HiddenWhenTrue}}" />
+              <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" IsVisible="{Binding IsTesting}">
+                <ctl:Spinner VerticalAlignment="Center" />
+                <TextBlock VerticalAlignment="Center" Text="Testing…" />
+              </StackPanel>
+            </Panel>
+          </Button>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="{StaticResource Space2}">
+            <Button x:Name="CancelButton" Classes="st ghost" Command="{Binding CancelCommand}"
+                    AutomationProperties.Name="Cancel" Content="Cancel" />
+            <Button x:Name="SaveButton" Classes="st primary" Command="{Binding SaveCommand}"
+                    AutomationProperties.Name="Save">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock VerticalAlignment="Center" Text="Save" />
+                <ctl:KeyCap Text="{x:Static vm:ConnectionFormViewModel.SaveKeys}" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+          <Panel />
+        </DockPanel>
+      </Border>
+
+      <StackPanel x:Name="FormBody" Margin="16">
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Space4}"
+            RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="{StaticResource Space3}">
+
+        <!-- Name -->
+        <StackPanel Grid.Row="0" Grid.Column="0" Spacing="{StaticResource Space1}">
+          <TextBlock Classes="label" Text="Name" />
+          <TextBox x:Name="NameBox" Classes="st" Classes.invalid="{Binding HasNameError}" Text="{Binding Name}"
+                   AutomationProperties.Name="Name"
+                   AutomationProperties.HelpText="{Binding NameError}"
+                   AutomationProperties.IsRequiredForForm="True" />
+          <TextBlock Classes="hint" Text="Shown in tabs and the tree" IsVisible="{Binding !HasNameError}" />
+          <StackPanel Classes="err" IsVisible="{Binding HasNameError}">
+            <ctl:Icon Data="{StaticResource IconError}" />
+            <TextBlock x:Name="NameErrorText" Classes="hint" Text="{Binding NameError}" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Environment -->
+        <StackPanel Grid.Row="0" Grid.Column="1" Spacing="{StaticResource Space1}">
+          <TextBlock Classes="label" Text="Environment" />
+          <Border Classes="seg-group">
+            <UniformGrid Rows="1">
+              <RadioButton x:Name="EnvProd" GroupName="env" Content="PROD" IsChecked="{Binding IsProd}"
+                           AutomationProperties.Name="Production (PROD)" />
+              <RadioButton x:Name="EnvStaging" GroupName="env" Content="STG" IsChecked="{Binding IsStaging}"
+                           AutomationProperties.Name="Staging (STG)" />
+              <RadioButton x:Name="EnvDev" GroupName="env" Classes="last" Content="DEV" IsChecked="{Binding IsDev}"
+                           AutomationProperties.Name="Development (DEV)" />
+            </UniformGrid>
+          </Border>
+          <TextBlock Classes="hint" Text="Colours the tab accent and enables guards" />
+        </StackPanel>
+
+        <!-- AWS profile -->
+        <StackPanel Grid.Row="1" Grid.Column="0" Spacing="{StaticResource Space1}">
+          <TextBlock Classes="label" Text="AWS profile" />
+          <ComboBox x:Name="ProfileBox" Classes="st" Classes.invalid="{Binding HasProfileError}"
+                    ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
+                    PlaceholderText="Choose a profile"
+                    AutomationProperties.Name="AWS profile"
+                    AutomationProperties.HelpText="{Binding ProfileError}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ProfileOption">
+                <TextBlock Text="{Binding Label}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBlock Classes="hint" Classes.warning="{Binding ProfileHintIsWarning}" Text="{Binding ProfileHint}"
+                     IsVisible="{Binding !HasProfileError}" />
+          <StackPanel Classes="err" IsVisible="{Binding HasProfileError}">
+            <ctl:Icon Data="{StaticResource IconError}" />
+            <TextBlock Classes="hint" Text="{Binding ProfileError}" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Region -->
+        <StackPanel Grid.Row="1" Grid.Column="1" Spacing="{StaticResource Space1}">
+          <TextBlock Classes="label" Text="Region" />
+          <TextBox x:Name="RegionBox" Classes="st mono" Classes.invalid="{Binding HasRegionError}" Text="{Binding Region}"
+                   AutomationProperties.Name="Region"
+                   AutomationProperties.HelpText="{Binding RegionError}"
+                   AutomationProperties.IsRequiredForForm="True" />
+          <TextBlock Classes="hint" Text="From the profile; override for Multi-Region peers" IsVisible="{Binding !HasRegionError}" />
+          <StackPanel Classes="err" IsVisible="{Binding HasRegionError}">
+            <ctl:Icon Data="{StaticResource IconError}" />
+            <TextBlock x:Name="RegionErrorText" Classes="hint" Text="{Binding RegionError}" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Cluster -->
+        <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Spacing="{StaticResource Space1}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Classes="label" Text="Cluster" />
+            <ctl:Spinner IsVisible="{Binding IsLoadingClusters}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+            <TextBlock Classes="hint" Text="Listing clusters" IsVisible="{Binding IsLoadingClusters}" VerticalAlignment="Center" />
+          </StackPanel>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <ComboBox x:Name="ClusterBox" Classes="st" Classes.invalid="{Binding HasClusterError}"
+                      ItemsSource="{Binding ClusterOptions}" SelectedItem="{Binding SelectedClusterOption}"
+                      PlaceholderText="Choose a cluster"
+                      AutomationProperties.Name="Cluster"
+                      AutomationProperties.HelpText="{Binding ClusterError}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ClusterOption">
+                  <TextBlock Text="{Binding Label}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button Grid.Column="1" Classes="st icon" Command="{Binding ReloadClustersCommand}"
+                    AutomationProperties.Name="Reload clusters" ToolTip.Tip="Reload clusters">
+              <ctl:Icon Width="14" Height="14" Data="{StaticResource IconRefresh}" />
+            </Button>
+          </Grid>
+          <TextBox x:Name="ManualClusterBox" Classes="st mono" Classes.invalid="{Binding HasClusterError}"
+                   IsVisible="{Binding IsManualCluster}" Text="{Binding ManualClusterId}"
+                   PlaceholderText="Cluster identifier"
+                   AutomationProperties.Name="Cluster identifier"
+                   AutomationProperties.HelpText="{Binding ClusterError}" />
+          <StackPanel Classes="err" IsVisible="{Binding HasClusterLoadError}">
+            <ctl:Icon Data="{StaticResource IconError}" />
+            <TextBlock Classes="hint mono" Text="{Binding ClusterLoadError}" />
+          </StackPanel>
+          <StackPanel Classes="err" IsVisible="{Binding HasClusterError}">
+            <ctl:Icon Data="{StaticResource IconError}" />
+            <TextBlock Classes="hint" Text="{Binding ClusterError}" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Endpoint -->
+        <StackPanel Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2" Spacing="{StaticResource Space1}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Classes="label" Text="Endpoint" />
+            <TextBlock Classes="hint" Text="derived" VerticalAlignment="Bottom" />
+          </StackPanel>
+          <TextBox x:Name="EndpointBox" Classes="st mono readonly" IsReadOnly="True" Text="{Binding Endpoint, Mode=OneWay}"
+                   AutomationProperties.Name="Endpoint, derived" />
+        </StackPanel>
+
+        <!-- Database role -->
+        <StackPanel Grid.Row="4" Grid.Column="0" Spacing="{StaticResource Space1}">
+          <TextBlock Classes="label" Text="Database role" />
+          <ComboBox x:Name="RoleBox" Classes="st" ItemsSource="{Binding RoleOptions}" SelectedItem="{Binding SelectedRole}"
+                    AutomationProperties.Name="Database role">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:RoleOption">
+                <TextBlock Text="{Binding Label}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBlock Classes="hint" Text="{Binding RoleHint}" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="4" Grid.Column="1" Spacing="{StaticResource Space1}">
+          <TextBlock Classes="label" Text="Role name" />
+          <TextBox x:Name="RoleNameBox" Classes="st mono" Classes.invalid="{Binding HasCustomRoleError}"
+                   Text="{Binding RoleNameText}" IsEnabled="{Binding IsCustomRole}"
+                   AutomationProperties.Name="Role name"
+                   AutomationProperties.HelpText="{Binding CustomRoleError}" />
+          <TextBlock Classes="hint" Text="{Binding RoleNameHint}" IsVisible="{Binding !HasCustomRoleError}" />
+          <StackPanel Classes="err" IsVisible="{Binding HasCustomRoleError}">
+            <ctl:Icon Data="{StaticResource IconError}" />
+            <TextBlock Classes="hint" Text="{Binding CustomRoleError}" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Token lifetime -->
+        <StackPanel Grid.Row="5" Grid.Column="0" Spacing="{StaticResource Space1}">
+          <TextBlock Classes="label" Text="Token lifetime" />
+          <ComboBox x:Name="LifetimeBox" Classes="st" Classes.invalid="{Binding HasLifetimeError}"
+                    ItemsSource="{Binding LifetimeOptions}" SelectedItem="{Binding SelectedLifetime}"
+                    AutomationProperties.Name="Token lifetime"
+                    AutomationProperties.HelpText="{Binding LifetimeError}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:LifetimeOption">
+                <TextBlock Text="{Binding Label}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBlock Classes="hint" Text="Only affects new connections" IsVisible="{Binding !HasLifetimeError}" />
+          <StackPanel Classes="err" IsVisible="{Binding HasLifetimeError}">
+            <ctl:Icon Data="{StaticResource IconError}" />
+            <TextBlock Classes="hint" Text="{Binding LifetimeError}" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Safety -->
+        <StackPanel Grid.Row="5" Grid.Column="1" Spacing="6" Margin="0,20,0,0">
+          <CheckBox x:Name="ReadOnlyBox" Classes="st" IsChecked="{Binding ReadOnly}" Content="Read-only session"
+                    AutomationProperties.Name="Read-only session" />
+          <CheckBox x:Name="ConfirmWritesBox" Classes="st" IsChecked="{Binding ConfirmWrites}" Content="Confirm writes and DDL"
+                    AutomationProperties.Name="Confirm writes and DDL" />
+        </StackPanel>
+
+      </Grid>
+
+        <!-- Errors the validator reported against no field. -->
+        <StackPanel Classes="err" Margin="0,12,0,0" IsVisible="{Binding HasFormError}">
+          <ctl:Icon Data="{StaticResource IconError}" />
+          <TextBlock Classes="hint" Text="{Binding FormError}" />
+        </StackPanel>
+
+        <!-- Test connection: stages inline, then the result. -->
+        <Border x:Name="TestPanel" Margin="0,12,0,0" Classes="banner"
+                Classes.info="{Binding IsTesting}" Classes.ok="{Binding TestSucceeded}" Classes.err="{Binding TestFailed}"
+                IsVisible="{Binding HasTestPanel}"
+                AutomationProperties.LiveSetting="Polite"
+                AutomationProperties.Name="{Binding TestLead}">
+          <StackPanel Spacing="{StaticResource Space1}" Margin="0,2">
+            <ItemsControl ItemsSource="{Binding Stages}" IsVisible="{Binding IsTesting}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TestStageViewModel">
+                  <StackPanel Orientation="Horizontal" Spacing="6" Height="20">
+                    <Panel Width="14" VerticalAlignment="Center">
+                      <ctl:Spinner IsVisible="{Binding IsRunning}" Foreground="{DynamicResource StatusInfoBrush}" />
+                      <ctl:Icon Width="14" Height="14" IsVisible="{Binding IsDone}" Foreground="{DynamicResource StatusConnectedBrush}" Data="{StaticResource IconCheck}" />
+                      <ctl:Icon Width="14" Height="14" IsVisible="{Binding IsFailed}" Foreground="{DynamicResource StatusErrorBrush}" Data="{StaticResource IconError}" />
+                    </Panel>
+                    <TextBlock Text="{Binding Label}" Classes.muted="{Binding IsPending}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <WrapPanel ItemSpacing="{StaticResource Space2}" IsVisible="{Binding !IsTesting}">
+              <StackPanel Classes="lead">
+                <ctl:Icon Data="{StaticResource IconOk}" IsVisible="{Binding TestSucceeded}" />
+                <ctl:Icon Data="{StaticResource IconError}" IsVisible="{Binding TestFailed}" />
+                <TextBlock x:Name="TestLeadText" Text="{Binding TestLead}" />
+              </StackPanel>
+              <TextBlock x:Name="TestDetailText" Classes="muted mono" Text="{Binding TestDetail}" TextWrapping="Wrap" />
+            </WrapPanel>
+            <TextBlock Classes="muted" Text="{Binding TestHint}" IsVisible="{Binding HasTestHint}" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </DockPanel>
+  </Border>
+</UserControl>
