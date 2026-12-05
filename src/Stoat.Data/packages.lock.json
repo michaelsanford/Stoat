@@ -1,0 +1,72 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "AWSSDK.Core": {
+        "type": "Direct",
+        "requested": "[4.1.1.3, )",
+        "resolved": "4.1.1.3",
+        "contentHash": "3RoXkLV9Fa9We4ZgafbWoBGhYGEeB9XJUWN7Nr0jTgQoJMhI6aIdv1QPZJ849/kl+udW/yiuRjSiA5VrU+S7bw==",
+        "dependencies": {
+          "AWSSDK.Extensions.Numerics": "[4.1.0, 5.0.0)",
+          "System.IO.Hashing": "11.0.0"
+        }
+      },
+      "AWSSDK.DSQL": {
+        "type": "Direct",
+        "requested": "[4.1.1.3, )",
+        "resolved": "4.1.1.3",
+        "contentHash": "vBtceaoaLuqLRPx06EeIEazBExWNe+016ZFyz+ek/2mfy6iD1mwwTa9OFFR309Du+SBR6dGW4sV3HwwWPQ3+kA==",
+        "dependencies": {
+          "AWSSDK.Core": "[4.1.1.3, 5.0.0)"
+        }
+      },
+      "AWSSDK.SecurityToken": {
+        "type": "Direct",
+        "requested": "[4.1.2, )",
+        "resolved": "4.1.2",
+        "contentHash": "H+NoKFuYYGm4pTjSb2VSN4nGpKAOgLrwxIroIeYLTxOYdmGHEA2jHkDyI8RR0Tq+DgIsLq4nj+yQXUsNrb4JPw==",
+        "dependencies": {
+          "AWSSDK.Core": "[4.1.1.3, 5.0.0)"
+        }
+      },
+      "AWSSDK.SSO": {
+        "type": "Direct",
+        "requested": "[4.1.0.4, )",
+        "resolved": "4.1.0.4",
+        "contentHash": "fFooyyStdnqvc1VJx8Z2Yoib14+/PJeRbVLpDAfqerRo2kPbAlEnEFvZ09l84jimrdwCITN+GuO0Lfi2yg0vAA==",
+        "dependencies": {
+          "AWSSDK.Core": "[4.1.1.3, 5.0.0)"
+        }
+      },
+      "AWSSDK.SSOOIDC": {
+        "type": "Direct",
+        "requested": "[4.1.0.4, )",
+        "resolved": "4.1.0.4",
+        "contentHash": "ApEdmlNjg2Yb468DTNpKm+2kQLbocGj/sRaMUg4Dr1G7QHM2kUNrr8Kp5QnYB4WIeWn5fN4mVLru/EVzHBL8+w==",
+        "dependencies": {
+          "AWSSDK.Core": "[4.1.1.3, 5.0.0)"
+        }
+      },
+      "Npgsql": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "ozQ8GJcEAiW6XSKz2RUpdJDvM4l380BdHx/MRB7QJHL2cTH/0js7f/cisCaYMrZvVUj4/HIW80UjXxI+ikQQzQ=="
+      },
+      "AWSSDK.Extensions.Numerics": {
+        "type": "Transitive",
+        "resolved": "4.1.0",
+        "contentHash": "hhoiXT1aUyVgIiQbQoqG3L1EEneqXDh2GKyH5izUlO6Rzi9GAAi8S6mlLiVwow23+EGg77zHjdmUi+ia3RSUTg=="
+      },
+      "System.IO.Hashing": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "U+Bv2qCYt6eONi+arSP0QIp4uTO6os6uceBsqiAwruZ+Wo2HrRhO/0tj38M9URJtS+4DhAtT3ka2TGNFYsnhyQ=="
+      },
+      "stoat.core": {
+        "type": "Project"
+      }
+    }
+  }
+}

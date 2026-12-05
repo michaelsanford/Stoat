@@ -16,10 +16,13 @@
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Stoat.Core\Stoat.Core.csproj" />
+    <ProjectReference Include="..\Stoat.Data\Stoat.Data.csproj" />
   </ItemGroup>
 
   <ItemGroup>
