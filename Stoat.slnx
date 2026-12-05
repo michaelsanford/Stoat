@@ -2,4 +2,10 @@
   <Folder Name="/src/">
     <Project Path="src/Stoat.Core/Stoat.Core.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Stoat.TokenGen/Stoat.TokenGen.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Stoat.TokenGen.Tests/Stoat.TokenGen.Tests.csproj" />
+  </Folder>
 </Solution>
