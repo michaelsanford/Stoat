@@ -8,6 +8,7 @@ using Stoat.Core.Auth;
 using Stoat.Core.Aws;
 using Stoat.Core.Clusters;
 using Stoat.Core.Connections;
+using Stoat.Core.Schema;
 using Stoat.Core.Settings;
 
 namespace Stoat.App.Composition;
@@ -43,6 +44,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ConnectionsViewModel>();
         services.AddSingleton<AuthStatusViewModel>();
         services.AddSingleton<ConnectionFormFactory>();
+        services.AddSingleton<SchemaCatalogs>();
+        services.AddSingleton<ExplorerViewModel>();
+        services.AddSingleton<QueryTabsViewModel>();
         services.AddSingleton<MainWindowViewModel>();
         return services;
     }
@@ -60,7 +64,8 @@ public static class ServiceCollectionExtensions
         Func<IServiceProvider, IConnectionValidator> connectionValidator,
         Func<IServiceProvider, IConnectionTester> connectionTester,
         Func<IServiceProvider, ITokenSessionFactory> tokenSessions,
-        Func<IServiceProvider, ISsoSignIn> ssoSignIn)
+        Func<IServiceProvider, ISsoSignIn> ssoSignIn,
+        Func<IServiceProvider, ISchemaIntrospectorFactory> schemaIntrospectors)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(awsConfig);
@@ -70,6 +75,7 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(connectionTester);
         ArgumentNullException.ThrowIfNull(tokenSessions);
         ArgumentNullException.ThrowIfNull(ssoSignIn);
+        ArgumentNullException.ThrowIfNull(schemaIntrospectors);
         services.AddSingleton(awsConfig);
         services.AddSingleton(clusterCatalog);
         services.AddSingleton(connectionStore);
@@ -77,6 +83,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(connectionTester);
         services.AddSingleton(tokenSessions);
         services.AddSingleton(ssoSignIn);
+        services.AddSingleton(schemaIntrospectors);
         return services;
     }
 }

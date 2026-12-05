@@ -76,7 +76,8 @@ internal sealed class TestHarness : IDisposable
                 connectionValidator: _ => Validator,
                 connectionTester: _ => Tester,
                 tokenSessions: _ => Sessions,
-                ssoSignIn: sp => new FakeSsoSignIn(() => sp.GetRequiredService<ISsoSignInPrompt>()));
+                ssoSignIn: sp => new FakeSsoSignIn(() => sp.GetRequiredService<ISsoSignInPrompt>()),
+                schemaIntrospectors: _ => Introspectors);
         _provider = services.BuildServiceProvider();
     }
 
@@ -91,6 +92,8 @@ internal sealed class TestHarness : IDisposable
     public FakeConnectionTester Tester { get; } = new();
 
     public FakeTokenSessionFactory Sessions { get; } = new();
+
+    public FakeIntrospectorFactory Introspectors { get; } = new();
 
     public ManualTimeProvider Time { get; } = new(Sample.Now);
 

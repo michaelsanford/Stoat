@@ -3,6 +3,7 @@ using Stoat.Core.Auth;
 using Stoat.Core.Aws;
 using Stoat.Core.Clusters;
 using Stoat.Core.Connections;
+using Stoat.Core.Schema;
 
 namespace Stoat.App.Tests.Fakes;
 
@@ -10,6 +11,43 @@ namespace Stoat.App.Tests.Fakes;
 internal sealed class InlineDispatcher : IUiDispatcher
 {
     public void Post(Action action) => action();
+}
+
+/// <summary>
+/// Queues posted work until the test drains it on its own thread, so background loads never change view models
+/// while a test is reading them.
+/// </summary>
+internal sealed class QueueDispatcher : IUiDispatcher
+{
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Action> _queue = new();
+
+    public void Post(Action action) => _queue.Enqueue(action);
+
+    /// <summary>Runs everything queued so far, and anything that queues meanwhile.</summary>
+    public void Drain()
+    {
+        while (_queue.TryDequeue(out var action))
+        {
+            action();
+        }
+    }
+
+    /// <summary>Drains until <paramref name="condition"/> holds, or fails after five seconds.</summary>
+    public async Task UntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (true)
+        {
+            Drain();
+            if (condition())
+            {
+                return;
+            }
+
+            Assert.True(DateTime.UtcNow < deadline, "Timed out waiting for the condition.");
+            await Task.Delay(5);
+        }
+    }
 }
 
 /// <summary>A clock the test moves by hand. Timers never fire on their own; tests call Tick.</summary>
@@ -270,5 +308,127 @@ internal sealed class FakeClipboard : ITextClipboard
     {
         Text = text;
         return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// A catalogue the test writes: <c>sales</c> with <c>orders</c> and <c>customers</c>, an empty <c>public</c>, and an
+/// <c>audit</c> schema the role cannot read. Loads can be held with <see cref="Gate"/> or failed per key.
+/// </summary>
+internal sealed class FakeIntrospectorFactory : ISchemaIntrospectorFactory
+{
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, int> _calls = new(StringComparer.Ordinal);
+
+    public List<SchemaSummary> Schemas { get; } = [new("audit", 3, false), new("public", 0, true), new("sales", 2, true)];
+
+    public Dictionary<string, List<TableSummary>> Tables { get; } = new(StringComparer.Ordinal)
+    {
+        ["public"] = [],
+        ["sales"] = [new("sales", "customers", TableKind.Table, 18204), new("sales", "orders", TableKind.Table, 62410)],
+    };
+
+    public Dictionary<string, Dictionary<string, TableDetail>> Details { get; } = new(StringComparer.Ordinal)
+    {
+        ["public"] = new(StringComparer.Ordinal),
+        ["sales"] = new(StringComparer.Ordinal)
+        {
+            ["customers"] = new TableDetail(
+                [new("id", 1, "uuid", false, true, false, null), new("email", 2, "text", false, false, true, null)],
+                [new("customers_pkey", ["id"], true, true, "btree_index (id)")]),
+            ["orders"] = new TableDetail(
+                [
+                    new("id", 1, "uuid", false, true, false, null),
+                    new("customer_id", 2, "uuid", false, false, false, new ForeignKeyTarget("sales", "customers", "id")),
+                    new("note", 3, "text", true, false, false, null),
+                ],
+                [
+                    new("orders_pkey", ["id"], true, true, "btree_index (id)"),
+                    new("orders_customer_idx", ["customer_id"], false, false, "btree_index (customer_id)"),
+                ]),
+        },
+    };
+
+    /// <summary>Failures by call key: <c>schemas</c>, <c>tables:audit</c>, <c>detail:sales</c>, <c>tables:*</c>.</summary>
+    public Dictionary<string, Exception> Failures { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>When set, every load waits for it.</summary>
+    public TaskCompletionSource? Gate { get; set; }
+
+    public int Created { get; private set; }
+
+    public static IntrospectionException PermissionDenied(string schema) =>
+        new("42501", $"permission denied for schema {schema}", $"GRANT USAGE ON SCHEMA {schema} TO stoat_reader;", null);
+
+    public int Calls(string key)
+    {
+        lock (_gate)
+        {
+            return _calls.GetValueOrDefault(key);
+        }
+    }
+
+    public ISchemaIntrospector Create(ITokenSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        Created++;
+        return new Introspector(this, session.Connection);
+    }
+
+    private async Task Enter(string key, CancellationToken cancellationToken)
+    {
+        TaskCompletionSource? gate;
+        Exception? failure;
+        lock (_gate)
+        {
+            _calls[key] = _calls.GetValueOrDefault(key) + 1;
+            gate = Gate;
+            failure = Failures.GetValueOrDefault(key);
+        }
+
+        if (gate is not null)
+        {
+            await gate.Task.WaitAsync(cancellationToken);
+        }
+
+        if (failure is not null)
+        {
+            throw failure;
+        }
+    }
+
+    private sealed class Introspector(FakeIntrospectorFactory owner, ConnectionProfile connection) : ISchemaIntrospector
+    {
+        public ConnectionProfile Connection { get; } = connection;
+
+        public async Task<IReadOnlyList<SchemaSummary>> ListSchemasAsync(CancellationToken cancellationToken)
+        {
+            await owner.Enter("schemas", cancellationToken);
+            return [.. owner.Schemas];
+        }
+
+        public async Task<IReadOnlyList<TableSummary>> ListTablesAsync(string? schema, CancellationToken cancellationToken)
+        {
+            await owner.Enter("tables:" + (schema ?? "*"), cancellationToken);
+            if (schema is null)
+            {
+                return [.. owner.Tables.Values.SelectMany(t => t)];
+            }
+
+            if (owner.Schemas.FirstOrDefault(s => s.Name == schema) is { HasUsage: false })
+            {
+                throw PermissionDenied(schema);
+            }
+
+            return [.. owner.Tables.GetValueOrDefault(schema) ?? []];
+        }
+
+        public async Task<SchemaDetail> GetSchemaDetailAsync(string schema, CancellationToken cancellationToken)
+        {
+            await owner.Enter("detail:" + schema, cancellationToken);
+            return new SchemaDetail(schema, owner.Details.GetValueOrDefault(schema) ?? new Dictionary<string, TableDetail>(StringComparer.Ordinal));
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

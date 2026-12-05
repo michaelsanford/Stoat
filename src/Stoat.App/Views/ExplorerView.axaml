@@ -1,0 +1,287 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Stoat.App.ViewModels"
+             xmlns:ctl="using:Stoat.App.Controls"
+             x:Class="Stoat.App.Views.ExplorerView"
+             x:DataType="vm:ExplorerViewModel">
+  <!--
+    The object tree as a flat, virtualised list of visible rows. Keys: Up/Down move, Right opens or enters, Left closes
+    or goes to the parent, Home/End, Enter opens a table in a new tab (or opens and closes other nodes). Double-click
+    does the same as Enter.
+  -->
+  <UserControl.Styles>
+    <Style Selector="ListBox.tree">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="0,2" />
+    </Style>
+    <Style Selector="ListBox.tree ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="{StaticResource RowTree}" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.tree ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+    </Style>
+    <Style Selector="ListBox.tree ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter,
+                     ListBox.tree ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SurfaceSelectionBrush}" />
+    </Style>
+    <Style Selector="ListBox.tree ListBoxItem:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderFocusBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="ListBox.tree ListBoxItem TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ListBox.tree ListBoxItem ctl|Icon">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Chevron: points right when closed, down when open. -->
+    <Style Selector="Button.chevron">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="MinWidth" Value="16" />
+      <Setter Property="MinHeight" Value="16" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.chevron ctl|Icon">
+      <Setter Property="Width" Value="12" />
+      <Setter Property="Height" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+      <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    </Style>
+    <Style Selector="Button.chevron.open ctl|Icon">
+      <Setter Property="RenderTransform" Value="rotate(90deg)" />
+    </Style>
+
+    <!-- Edit and delete appear on hover, on the selected row and when focused. -->
+    <Style Selector="Button.row-action">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="Focusable" Value="False" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover Button.row-action, ListBoxItem:selected Button.row-action">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+
+    <!-- Filter matches. -->
+    <Style Selector="Run.match">
+      <Setter Property="Background" Value="{DynamicResource SurfaceSelectionBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextEmphasisBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="TextBlock.type">
+      <Setter Property="Foreground" Value="{DynamicResource SyntaxTypeBrush}" />
+    </Style>
+    <Style Selector="Border.badge.pk">
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusWarningBrush}" />
+    </Style>
+    <Style Selector="Border.badge.pk TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource StatusWarningBrush}" />
+    </Style>
+    <Style Selector="Border.badge.fk">
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusInfoBrush}" />
+    </Style>
+    <Style Selector="Border.badge.fk TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource StatusInfoBrush}" />
+    </Style>
+    <Style Selector="TextBlock.status">
+      <Setter Property="FontStyle" Value="Italic" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel>
+    <TextBlock DockPanel.Dock="Bottom" Classes="hint" Margin="12,4" Foreground="{DynamicResource StatusErrorBrush}"
+               IsVisible="{Binding HasRefreshError}" Text="{Binding RefreshError}" />
+
+    <ListBox x:Name="TreeList" Classes="tree"
+             ItemsSource="{Binding Rows}"
+             SelectedItem="{Binding Selected}"
+             SelectionMode="Single"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+             AutomationProperties.Name="Object explorer">
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate>
+          <VirtualizingStackPanel />
+        </ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+      <ListBox.DataTemplates>
+
+        <DataTemplate DataType="vm:ConnectionRow">
+          <Grid Margin="{Binding Indent}" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="5"
+                AutomationProperties.Name="{Binding AutomationName}"
+                ToolTip.Tip="{Binding Item.Detail}">
+            <Button Grid.Column="0" Classes="st icon ghost chevron" Classes.open="{Binding IsExpanded}"
+                    Command="{Binding $parent[ListBox].((vm:ExplorerViewModel)DataContext).ToggleCommand}"
+                    CommandParameter="{Binding}" AutomationProperties.Name="Expand or collapse">
+              <ctl:Icon Data="{StaticResource IconChevron}" />
+            </Button>
+            <ctl:StatusDot Grid.Column="1" Kind="{Binding Item.Status}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="2" Classes="ui-dense" Classes.emphasis="{Binding Item.IsActive}"
+                       TextTrimming="CharacterEllipsis">
+              <Run Text="{Binding NameBefore}" /><Run Classes="match" Text="{Binding NameMatch}" /><Run Text="{Binding NameAfter}" />
+            </TextBlock>
+            <ctl:EnvBadge Grid.Column="3" HorizontalAlignment="Left" Environment="{Binding Item.Environment}" />
+            <Button Grid.Column="4" Classes="st icon ghost small row-action" Margin="0,-4"
+                    Command="{Binding Item.EditCommand}"
+                    AutomationProperties.Name="{Binding Item.EditName}" ToolTip.Tip="Edit">
+              <ctl:Icon Data="{StaticResource IconEdit}" />
+            </Button>
+            <Button Grid.Column="5" Classes="st icon ghost small row-action" Margin="0,-4"
+                    Command="{Binding Item.RequestDeleteCommand}"
+                    AutomationProperties.Name="{Binding Item.DeleteName}" ToolTip.Tip="Delete">
+              <ctl:Icon Data="{StaticResource IconTrash}" />
+            </Button>
+          </Grid>
+        </DataTemplate>
+
+        <DataTemplate DataType="vm:DeleteConfirmRow">
+          <Border Margin="{Binding Indent}" Padding="18,2,0,4">
+            <WrapPanel ItemSpacing="6" LineSpacing="4">
+              <TextBlock Classes="ui-dense" VerticalAlignment="Center" Text="{Binding Item.DeletePrompt}" />
+              <Button Classes="st danger" Command="{Binding Item.ConfirmDeleteCommand}"
+                      AutomationProperties.Name="{Binding Item.DeleteName}" Content="Delete" />
+              <Button Classes="st ghost" Command="{Binding Item.CancelDeleteCommand}"
+                      AutomationProperties.Name="Cancel delete" Content="Cancel" />
+            </WrapPanel>
+          </Border>
+        </DataTemplate>
+
+        <DataTemplate DataType="vm:SchemaRow">
+          <Grid Margin="{Binding Indent}" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="5"
+                AutomationProperties.Name="{Binding AutomationName}">
+            <Button Grid.Column="0" Classes="st icon ghost chevron" Classes.open="{Binding IsExpanded}"
+                    Command="{Binding $parent[ListBox].((vm:ExplorerViewModel)DataContext).ToggleCommand}"
+                    CommandParameter="{Binding}" AutomationProperties.Name="Expand or collapse">
+              <ctl:Icon Data="{StaticResource IconChevron}" />
+            </Button>
+            <ctl:Icon Grid.Column="1" Foreground="{DynamicResource TextMutedBrush}" Data="{StaticResource IconSchema}" />
+            <TextBlock Grid.Column="2" Classes="ui-dense" TextTrimming="CharacterEllipsis">
+              <Run Text="{Binding NameBefore}" /><Run Classes="match" Text="{Binding NameMatch}" /><Run Text="{Binding NameAfter}" />
+            </TextBlock>
+            <Panel Grid.Column="3">
+              <TextBlock Classes="code-meta muted" Text="{Binding CountText}" IsVisible="{Binding !IsLocked}" />
+              <ctl:Icon Foreground="{DynamicResource TextMutedBrush}" Data="{StaticResource IconLock}"
+                        IsVisible="{Binding IsLocked}" ToolTip.Tip="No USAGE privilege on this schema" />
+            </Panel>
+          </Grid>
+        </DataTemplate>
+
+        <DataTemplate DataType="vm:TableRow">
+          <Grid Margin="{Binding Indent}" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="5"
+                AutomationProperties.Name="{Binding AutomationName}">
+            <Button Grid.Column="0" Classes="st icon ghost chevron" Classes.open="{Binding IsExpanded}"
+                    Command="{Binding $parent[ListBox].((vm:ExplorerViewModel)DataContext).ToggleCommand}"
+                    CommandParameter="{Binding}" AutomationProperties.Name="Expand or collapse">
+              <ctl:Icon Data="{StaticResource IconChevron}" />
+            </Button>
+            <ctl:Icon Grid.Column="1" Foreground="{DynamicResource SyntaxIdentifierBrush}" Data="{StaticResource IconTable}" />
+            <TextBlock Grid.Column="2" Classes="ui-dense" TextTrimming="CharacterEllipsis">
+              <Run Text="{Binding NameBefore}" /><Run Classes="match" Text="{Binding NameMatch}" /><Run Text="{Binding NameAfter}" />
+            </TextBlock>
+            <Panel Grid.Column="3">
+              <TextBlock Classes="code-meta muted" Text="{Binding EstimateText}" IsVisible="{Binding !IsView}"
+                         ToolTip.Tip="Estimated rows" />
+              <TextBlock Classes="code-meta muted" Text="view" IsVisible="{Binding IsView}" />
+            </Panel>
+          </Grid>
+        </DataTemplate>
+
+        <DataTemplate DataType="vm:ColumnRow">
+          <Grid Margin="{Binding Indent}" ColumnDefinitions="16,Auto,*,Auto,Auto,Auto" ColumnSpacing="5"
+                AutomationProperties.Name="{Binding AutomationName}">
+            <Panel Grid.Column="1">
+              <ctl:Icon Foreground="{DynamicResource StatusWarningBrush}" Data="{StaticResource IconKey}" IsVisible="{Binding IsPrimaryKey}" />
+              <ctl:Icon Foreground="{DynamicResource StatusInfoBrush}" Data="{StaticResource IconLink}" IsVisible="{Binding IsForeignKey}" />
+              <ctl:Icon Foreground="{DynamicResource TextMutedBrush}" Data="{StaticResource IconColumn}" IsVisible="{Binding IsPlain}" />
+            </Panel>
+            <TextBlock Grid.Column="2" Classes="ui-dense" TextTrimming="CharacterEllipsis">
+              <Run Text="{Binding NameBefore}" /><Run Classes="match" Text="{Binding NameMatch}" /><Run Text="{Binding NameAfter}" />
+            </TextBlock>
+            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="3">
+              <Border Classes="badge pk" IsVisible="{Binding IsPrimaryKey}"><TextBlock Text="PK" /></Border>
+              <Border Classes="badge fk" IsVisible="{Binding IsForeignKey}" ToolTip.Tip="{Binding ForeignKeyToolTip}"><TextBlock Text="FK" /></Border>
+              <Border Classes="badge" IsVisible="{Binding IsUnique}"><TextBlock Text="UQ" /></Border>
+            </StackPanel>
+            <TextBlock Grid.Column="4" Classes="code-meta type" Text="{Binding DataType}" TextTrimming="CharacterEllipsis" MaxWidth="120" />
+            <TextBlock Grid.Column="5" Classes="code-meta muted" Width="7" Text="?" IsVisible="{Binding IsNullable}" ToolTip.Tip="Nullable" />
+          </Grid>
+        </DataTemplate>
+
+        <DataTemplate DataType="vm:IndexFolderRow">
+          <Grid Margin="{Binding Indent}" ColumnDefinitions="16,Auto,*,Auto" ColumnSpacing="5"
+                AutomationProperties.Name="{Binding AutomationName}">
+            <Button Grid.Column="0" Classes="st icon ghost chevron" Classes.open="{Binding IsExpanded}"
+                    IsVisible="{Binding IsExpandable}"
+                    Command="{Binding $parent[ListBox].((vm:ExplorerViewModel)DataContext).ToggleCommand}"
+                    CommandParameter="{Binding}" AutomationProperties.Name="Expand or collapse">
+              <ctl:Icon Data="{StaticResource IconChevron}" />
+            </Button>
+            <ctl:Icon Grid.Column="1" Foreground="{DynamicResource TextMutedBrush}" Data="{StaticResource IconFolder}" />
+            <TextBlock Grid.Column="2" Classes="ui-dense muted" Text="Indexes" />
+            <TextBlock Grid.Column="3" Classes="code-meta muted" Text="{Binding Count}" />
+          </Grid>
+        </DataTemplate>
+
+        <DataTemplate DataType="vm:IndexRow">
+          <Grid Margin="{Binding Indent}" ColumnDefinitions="16,Auto,Auto,*,Auto" ColumnSpacing="5"
+                AutomationProperties.Name="{Binding AutomationName}" ToolTip.Tip="{Binding Definition}">
+            <ctl:Icon Grid.Column="1" Foreground="{DynamicResource TextMutedBrush}" Data="{StaticResource IconIndex}" />
+            <TextBlock Grid.Column="2" Classes="ui-dense" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Grid.Column="3" Classes="code-meta muted" Text="{Binding Definition}" TextTrimming="CharacterEllipsis" Margin="4,0,0,0" />
+            <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="3">
+              <Border Classes="badge pk" IsVisible="{Binding IsPrimary}"><TextBlock Text="PK" /></Border>
+              <Border Classes="badge" IsVisible="{Binding IsUnique}"><TextBlock Text="UQ" /></Border>
+              <Border Classes="badge warning" IsVisible="{Binding IsBuilding}" ToolTip.Tip="Asynchronous build in progress"><TextBlock Text="building" /></Border>
+            </StackPanel>
+          </Grid>
+        </DataTemplate>
+
+        <DataTemplate DataType="vm:ExplorerMessageRow">
+          <StackPanel Margin="{Binding Indent}" Orientation="Horizontal" Spacing="6" AutomationProperties.Name="{Binding AutomationName}">
+            <Border Width="16" />
+            <ctl:Spinner IsVisible="{Binding IsLoading}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+            <TextBlock Classes="ui-dense status" Text="{Binding Text}" />
+          </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="vm:ExplorerErrorRow">
+          <Grid Margin="{Binding Indent}" ColumnDefinitions="16,Auto,*" ColumnSpacing="5" RowDefinitions="Auto,Auto"
+                AutomationProperties.Name="{Binding AutomationName}">
+            <ctl:Icon Grid.Column="1" VerticalAlignment="Top" Margin="0,4,0,0"
+                      Foreground="{DynamicResource StatusErrorBrush}" Data="{StaticResource IconError}" />
+            <StackPanel Grid.Column="2" Spacing="2" Margin="0,3">
+              <TextBlock Classes="ui-dense" Foreground="{DynamicResource StatusErrorBrush}" TextWrapping="Wrap"
+                         Text="{Binding Summary}" />
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Button Classes="st ghost small" Content="{Binding DetailsLabel}"
+                        Command="{Binding $parent[ListBox].((vm:ExplorerViewModel)DataContext).ToggleDetailsCommand}" CommandParameter="{Binding}"
+                        AutomationProperties.Name="Error details" />
+                <Button Classes="st ghost small" Content="Retry"
+                        Command="{Binding $parent[ListBox].((vm:ExplorerViewModel)DataContext).RetryCommand}"
+                        CommandParameter="{Binding}" AutomationProperties.Name="Retry" />
+              </StackPanel>
+            </StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="2" Spacing="4" Margin="0,0,0,6" IsVisible="{Binding IsDetailsOpen}">
+              <SelectableTextBlock Text="{Binding Message}" TextWrapping="Wrap"
+                                   FontFamily="{StaticResource UiLabelFontFamily}" FontSize="{StaticResource UiLabelFontSize}"
+                                   Foreground="{DynamicResource TextMutedBrush}" />
+              <SelectableTextBlock Text="{Binding Hint}" TextWrapping="Wrap" IsVisible="{Binding HasHint}"
+                                   FontFamily="{StaticResource CodeMetaFontFamily}" FontSize="{StaticResource CodeMetaFontSize}"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+            </StackPanel>
+          </Grid>
+        </DataTemplate>
+
+      </ListBox.DataTemplates>
+    </ListBox>
+  </DockPanel>
+</UserControl>

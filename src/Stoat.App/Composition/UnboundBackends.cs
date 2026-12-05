@@ -5,6 +5,7 @@ using Stoat.Core.Auth;
 using Stoat.Core.Aws;
 using Stoat.Core.Clusters;
 using Stoat.Core.Connections;
+using Stoat.Core.Schema;
 
 namespace Stoat.App.Composition;
 
@@ -24,7 +25,8 @@ public static partial class UnboundBackends
             connectionValidator: _ => new BasicConnectionValidator(),
             connectionTester: _ => new UnboundConnectionTester(),
             tokenSessions: _ => new UnboundTokenSessionFactory(),
-            ssoSignIn: _ => new UnboundSsoSignIn());
+            ssoSignIn: _ => new UnboundSsoSignIn(),
+            schemaIntrospectors: _ => new UnboundSchemaIntrospectorFactory());
 
     private static AuthException NotBound(string what) =>
         new(AuthFailureKind.Unknown, Code, $"{what} is not bound in this build.");
@@ -148,5 +150,29 @@ public static partial class UnboundBackends
     private sealed class UnboundSsoSignIn : ISsoSignIn
     {
         public Task SignInAsync(string profileName, CancellationToken cancellationToken) => Task.FromException(NotBound("SSO sign-in"));
+    }
+
+    private sealed class UnboundSchemaIntrospectorFactory : ISchemaIntrospectorFactory
+    {
+        public ISchemaIntrospector Create(ITokenSession session) => new UnboundSchemaIntrospector(session.Connection);
+    }
+
+    private sealed class UnboundSchemaIntrospector(ConnectionProfile connection) : ISchemaIntrospector
+    {
+        public ConnectionProfile Connection { get; } = connection;
+
+        public Task<IReadOnlyList<SchemaSummary>> ListSchemasAsync(CancellationToken cancellationToken) =>
+            Task.FromException<IReadOnlyList<SchemaSummary>>(NotBoundCatalogue());
+
+        public Task<IReadOnlyList<TableSummary>> ListTablesAsync(string? schema, CancellationToken cancellationToken) =>
+            Task.FromException<IReadOnlyList<TableSummary>>(NotBoundCatalogue());
+
+        public Task<SchemaDetail> GetSchemaDetailAsync(string schema, CancellationToken cancellationToken) =>
+            Task.FromException<SchemaDetail>(NotBoundCatalogue());
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        private static IntrospectionException NotBoundCatalogue() =>
+            new(null, "Schema introspection is not bound in this build.", null, null);
     }
 }

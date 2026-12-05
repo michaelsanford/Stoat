@@ -10,6 +10,7 @@ using Stoat.Data.Auth;
 using Stoat.Data.Aws;
 using Stoat.Data.Clusters;
 using Stoat.Data.Connections;
+using Stoat.Data.Schema;
 
 namespace Stoat.App.Composition;
 
@@ -64,7 +65,8 @@ public static class Backends
             ssoSignIn: sp => new SdkSsoSignIn(
                 sp.GetRequiredService<IAwsCredentialResolver>(),
                 sp.GetRequiredService<ISsoSignInPrompt>(),
-                sp.GetRequiredService<ILogger<SdkSsoSignIn>>()));
+                sp.GetRequiredService<ILogger<SdkSsoSignIn>>()),
+            schemaIntrospectors: sp => new DsqlSchemaIntrospectorFactory(sp.GetRequiredService<ILoggerFactory>()));
     }
 
     /// <summary>Validates with the Core rules, checking the profile against the profiles currently on disk.</summary>

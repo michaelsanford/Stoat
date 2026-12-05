@@ -5,6 +5,7 @@ using Avalonia.Media.Imaging;
 using Stoat.App.Services;
 using Stoat.App.Tests.Fakes;
 using Stoat.App.Themes;
+using Stoat.App.ViewModels;
 using Stoat.Core.Auth;
 using Stoat.Core.Connections;
 using static Stoat.App.Tests.UiTestHelpers;
@@ -157,6 +158,45 @@ public sealed class ScreenshotTests
             Pump(form.ClusterLoadTask);
             PumpUntil(() => true);
             Capture(window, $"ClusterArn-form-{theme.Id}");
+        }
+    }
+
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ThemeIds))]
+    public void Object_tree_renders(string themeId)
+    {
+        var theme = StoatThemes.FindOrDefault(themeId);
+        var (window, harness) = ExplorerViewTests.ShowTree(theme);
+        using (harness)
+        {
+            ExplorerViewTests.OpenOrders(harness);
+            var vm = harness.Main.Explorer;
+            vm.Expand(vm.Rows.OfType<IndexFolderRow>().Single());
+            vm.Expand(vm.Rows.OfType<SchemaRow>().First(s => s.Name == "audit"));
+            PumpUntil(() => vm.Rows.OfType<ExplorerErrorRow>().Any());
+            vm.Activate(vm.Rows.OfType<TableRow>().Single(t => t.Name == "orders"));
+            vm.Selected = vm.Rows.OfType<ColumnRow>().First();
+            PumpUntil(() => true);
+            Capture(window, $"ObjectTree-{theme.Id}");
+        }
+    }
+
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ReferenceThemeIds))]
+    public void Object_tree_filter_renders(string themeId)
+    {
+        var theme = StoatThemes.FindOrDefault(themeId);
+        var (window, harness) = ExplorerViewTests.ShowTree(theme);
+        using (harness)
+        {
+            var vm = harness.Main.Explorer;
+            vm.Expand(vm.Rows[0]);
+            PumpUntil(() => vm.Rows.OfType<SchemaRow>().Any());
+            vm.FilterText = "cust";
+            PumpUntil(() => vm.Rows.OfType<ColumnRow>().Any() && !vm.Rows.OfType<ExplorerMessageRow>().Any());
+            Capture(window, $"ObjectTree-filter-{theme.Id}");
         }
     }
 

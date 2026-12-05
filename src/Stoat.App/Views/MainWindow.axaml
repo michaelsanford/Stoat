@@ -60,14 +60,17 @@
                       ToolTip.Tip="{x:Static vm:MainWindowViewModel.NewConnectionToolTip}">
                 <ctl:Icon Width="14" Height="14" Data="{StaticResource IconPlus}" />
               </Button>
-              <Button Grid.Column="2" Classes="st icon ghost" IsEnabled="False"
+              <Button x:Name="RefreshSchemaButton" Grid.Column="2" Classes="st icon ghost"
+                      Command="{Binding Explorer.RefreshCommand}"
+                      IsEnabled="{Binding Connections.Active, Converter={x:Static ObjectConverters.IsNotNull}}"
                       AutomationProperties.Name="Refresh schema" ToolTip.Tip="Refresh schema">
                 <ctl:Icon Width="14" Height="14" Data="{StaticResource IconRefresh}" />
               </Button>
             </Grid>
 
             <Border DockPanel.Dock="Top" Padding="8,0,8,6" IsVisible="{Binding !ShowZeroConfig}">
-              <TextBox x:Name="FilterBox" Classes="filter" IsEnabled="False"
+              <TextBox x:Name="FilterBox" Classes="filter"
+                       Text="{Binding Explorer.FilterText}"
                        PlaceholderText="Filter objects"
                        AutomationProperties.Name="Filter objects">
                 <TextBox.InnerLeftContent>
@@ -87,58 +90,12 @@
                   <v:ProfileListView x:Name="InlineProfiles" DataContext="{Binding Profiles}" />
                 </DockPanel>
 
-                <!-- Saved connections. -->
+                <!-- Saved connections and their catalogues. -->
                 <DockPanel x:Name="ConnectionsPane" IsVisible="{Binding Connections.HasItems}">
-                  <TextBlock DockPanel.Dock="Top" Classes="caption" Margin="12,8,12,4" Text="CONNECTIONS" />
                   <TextBlock DockPanel.Dock="Bottom" Classes="hint" Margin="12,4" Foreground="{DynamicResource StatusErrorBrush}"
                              IsVisible="{Binding Connections.Error, Converter={x:Static ObjectConverters.IsNotNull}}"
                              Text="{Binding Connections.Error}" />
-                  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                    <ItemsControl x:Name="ConnectionList" ItemsSource="{Binding Connections.Items}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:ConnectionItemViewModel">
-                          <StackPanel>
-                            <Grid ColumnDefinitions="*,Auto" Background="Transparent">
-                              <Button Grid.Column="0" Classes="st conn" Classes.active="{Binding IsActive}"
-                                      Command="{Binding ActivateCommand}"
-                                      AutomationProperties.Name="{Binding AutomationName}">
-                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Space2}" RowDefinitions="Auto,Auto">
-                                  <ctl:StatusDot Grid.Row="0" Grid.Column="0" Kind="{Binding Status}" />
-                                  <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                                    <TextBlock Classes="ui-dense" Classes.emphasis="{Binding IsActive}" Text="{Binding Name}"
-                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                    <ctl:EnvBadge Environment="{Binding Environment}" />
-                                  </StackPanel>
-                                  <TextBlock Grid.Row="1" Grid.Column="1" Classes="code-meta muted" Text="{Binding ClusterId}"
-                                             TextTrimming="CharacterEllipsis" />
-                                </Grid>
-                              </Button>
-                              <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,6,0" VerticalAlignment="Center">
-                                <Button Classes="st icon ghost small" Command="{Binding EditCommand}"
-                                        AutomationProperties.Name="{Binding EditName}" ToolTip.Tip="Edit">
-                                  <ctl:Icon Width="14" Height="14" Data="{StaticResource IconEdit}" />
-                                </Button>
-                                <Button Classes="st icon ghost small" Command="{Binding RequestDeleteCommand}"
-                                        AutomationProperties.Name="{Binding DeleteName}" ToolTip.Tip="Delete">
-                                  <ctl:Icon Width="14" Height="14" Data="{StaticResource IconTrash}" />
-                                </Button>
-                              </StackPanel>
-                            </Grid>
-                            <!-- Inline delete confirmation: repeats the verb, never a dialog. -->
-                            <Border IsVisible="{Binding IsConfirmingDelete}" Padding="28,2,8,6">
-                              <WrapPanel ItemSpacing="6" LineSpacing="4">
-                                <TextBlock Classes="ui-dense" VerticalAlignment="Center" Text="{Binding DeletePrompt}" />
-                                <Button Classes="st danger" Command="{Binding ConfirmDeleteCommand}"
-                                        AutomationProperties.Name="{Binding DeleteName}" Content="Delete" />
-                                <Button Classes="st ghost" Command="{Binding CancelDeleteCommand}"
-                                        AutomationProperties.Name="Cancel delete" Content="Cancel" />
-                              </WrapPanel>
-                            </Border>
-                          </StackPanel>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </ScrollViewer>
+                  <v:ExplorerView x:Name="ObjectTree" DataContext="{Binding Explorer}" />
                 </DockPanel>
               </Panel>
             </Border>
@@ -166,7 +123,38 @@
         <!-- Editor tab strip -->
         <Border x:Name="EditorTabs" Grid.Row="0" Classes="strip" Height="{StaticResource TabH}">
           <StackPanel Orientation="Horizontal">
-            <ItemsControl x:Name="EditorTabItems" />
+            <ItemsControl x:Name="EditorTabItems" ItemsSource="{Binding Queries.Tabs}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:QueryTabViewModel">
+                  <!-- The 2px top edge carries the environment colour of the tab's connection. -->
+                  <Border Classes="query-tab" Classes.selected="{Binding IsSelected}"
+                          Classes.prod="{Binding IsProd}" Classes.staging="{Binding IsStaging}" Classes.dev="{Binding IsDev}"
+                          ToolTip.Tip="{Binding ToolTip}">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                      <Button Grid.Column="0" Classes="st tab-title"
+                              Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Queries.SelectCommand}"
+                              CommandParameter="{Binding}" AutomationProperties.Name="{Binding ToolTip}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <ctl:Icon Width="14" Height="14" Data="{StaticResource IconTable}"
+                                    Foreground="{DynamicResource SyntaxIdentifierBrush}" />
+                          <TextBlock Classes="ui-dense" VerticalAlignment="Center" Text="{Binding Title}" />
+                        </StackPanel>
+                      </Button>
+                      <Button Grid.Column="1" Classes="st icon ghost small"
+                              Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Queries.CloseCommand}"
+                              CommandParameter="{Binding}" AutomationProperties.Name="{Binding CloseName}" ToolTip.Tip="Close">
+                        <ctl:Icon Width="12" Height="12" Data="{StaticResource IconClose}" />
+                      </Button>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <Button Classes="st tab-add" IsEnabled="False"
                     AutomationProperties.Name="New tab" ToolTip.Tip="New tab">
               <ctl:Icon Width="14" Height="14" Data="{StaticResource IconPlus}" />
@@ -215,7 +203,14 @@
         </Border>
 
         <!-- Editor canvas -->
-        <Border x:Name="EditorCanvas" Grid.Row="2" Background="{DynamicResource SurfaceCanvasBrush}" />
+        <Border x:Name="EditorCanvas" Grid.Row="2" Background="{DynamicResource SurfaceCanvasBrush}">
+          <ScrollViewer IsVisible="{Binding Queries.HasTabs}">
+            <SelectableTextBlock x:Name="EditorText" Margin="16,10"
+                                 FontFamily="{StaticResource CodeEditorFontFamily}" FontSize="{StaticResource CodeEditorFontSize}"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                 Text="{Binding Queries.Selected.Sql}" />
+          </ScrollViewer>
+        </Border>
 
         <GridSplitter x:Name="ResultsDivider" Grid.Row="3" Classes="divider horizontal"
                       AutomationProperties.Name="Resize results" />

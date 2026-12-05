@@ -7,6 +7,7 @@ using Stoat.App.Input;
 using Stoat.App.Services;
 using Stoat.Core.Auth;
 using Stoat.Core.Connections;
+using Stoat.Core.Schema;
 
 namespace Stoat.App.ViewModels;
 
@@ -20,7 +21,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
 {
     private readonly ConnectionFormFactory _forms;
     private readonly ITokenSessionFactory _sessions;
+    private readonly SchemaCatalogs _catalogs;
+    private readonly ISchemaIntrospectorFactory _introspectors;
     private ITokenSession? _session;
+    private SchemaCatalog? _attached;
 
     public MainWindowViewModel(
         ThemeService themes,
@@ -28,7 +32,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ConnectionsViewModel connections,
         AuthStatusViewModel auth,
         ConnectionFormFactory forms,
-        ITokenSessionFactory sessions)
+        ITokenSessionFactory sessions,
+        ExplorerViewModel explorer,
+        QueryTabsViewModel queries,
+        SchemaCatalogs catalogs,
+        ISchemaIntrospectorFactory introspectors)
     {
         ArgumentNullException.ThrowIfNull(themes);
         ArgumentNullException.ThrowIfNull(profiles);
@@ -36,12 +44,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(auth);
         ArgumentNullException.ThrowIfNull(forms);
         ArgumentNullException.ThrowIfNull(sessions);
+        ArgumentNullException.ThrowIfNull(explorer);
+        ArgumentNullException.ThrowIfNull(queries);
+        ArgumentNullException.ThrowIfNull(catalogs);
+        ArgumentNullException.ThrowIfNull(introspectors);
         Themes = themes;
         Profiles = profiles;
         Connections = connections;
         Auth = auth;
         _forms = forms;
         _sessions = sessions;
+        Explorer = explorer;
+        Queries = queries;
+        _catalogs = catalogs;
+        _introspectors = introspectors;
 
         Themes.PropertyChanged += OnThemesChanged;
         Profiles.ClusterChosen += OnClusterChosen;
@@ -51,7 +67,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Connections.EditRequested += (_, c) => _ = OpenFormAsync(c, null);
         Connections.PropertyChanged += OnConnectionsChanged;
         Auth.PropertyChanged += OnAuthChanged;
-        Auth.SignedIn += (_, _) => Profiles.RetryClusters();
+        Auth.SignedIn += (_, _) =>
+        {
+            Profiles.RetryClusters();
+            Explorer.RetryFailed();
+        };
+        Explorer.OpenTableRequested += (_, e) => Queries.OpenTable(e.Connection, e.Table);
     }
 
     /// <summary>Raised when the explorer trigger is used while the explorer itself lists the profiles.</summary>
@@ -64,6 +85,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public ConnectionsViewModel Connections { get; }
 
     public AuthStatusViewModel Auth { get; }
+
+    /// <summary>The object tree: connections, schemas, tables, columns and indexes.</summary>
+    public ExplorerViewModel Explorer { get; }
+
+    /// <summary>The editor tabs.</summary>
+    public QueryTabsViewModel Queries { get; }
 
     /// <summary>Name of the active theme, shown on the status bar button that cycles themes.</summary>
     public string ThemeName => Themes.Current.Name;
@@ -194,6 +221,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public async Task ShutdownAsync()
     {
         Auth.Attach(null);
+        _attached?.Attach(null);
+        _attached = null;
         if (_session is { } s)
         {
             _session = null;
@@ -301,6 +330,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _session = connection is null ? null : _sessions.Create(connection);
         Auth.Attach(_session);
         ActivationError = null;
+
+        // The active connection's catalogue reads through this session; the previous one keeps its cache only.
+        _attached?.Attach(null);
+        _attached = null;
+        if (connection is not null && _session is not null)
+        {
+            _attached = _catalogs.Get(connection);
+            _attached.Attach(_introspectors.Create(_session));
+        }
+
+        Explorer.ActiveConnectionChanged();
         if (old is not null)
         {
             _ = DisposeQuietlyAsync(old);
