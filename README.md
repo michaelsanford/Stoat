@@ -4,7 +4,12 @@ Stoat is a native, cross-platform desktop browser for [AWS Aurora DSQL](https://
 
 ## Status
 
-In progress: milestone M0, skeleton and themes. M0 covers the solution layout, CI on all three platforms, the design-token generator, and an empty three-pane application shell with four themes (Campbell, Campbell Light, Monokai and One Half Dark) switchable at runtime. Stoat does not connect to a cluster yet. The milestone plan is in [docs/SPEC.md](docs/SPEC.md) and the UI stack decision in [docs/adr/0001-ui-stack.md](docs/adr/0001-ui-stack.md).
+In progress: milestone M1, AWS context and connections. Done so far:
+
+- **M0, skeleton and themes:** CI on all three platforms, the design-token generator, and a three-pane shell with four themes (Campbell, Campbell Light, Monokai and One Half Dark) switchable at runtime.
+- **M1, AWS context and connections:** profiles read from `~/.aws/config` and `~/.aws/credentials` and watched for changes, a profile switcher with auth-type badges, DSQL cluster listing per profile and region, saved connections with a validated form and Test connection, and DSQL auth tokens generated per connection and refreshed silently, with an inline banner for expiry and SSO sign-in.
+
+Stoat can connect to a cluster but cannot browse schemas or run queries yet (M2 to M4). The milestone plan is in [docs/SPEC.md](docs/SPEC.md) and the UI stack decision in [docs/adr/0001-ui-stack.md](docs/adr/0001-ui-stack.md).
 
 ## Prerequisites
 
@@ -44,6 +49,14 @@ dotnet publish src/Stoat.App -c Release -r linux-x64 --self-contained -o publish
 
 Supported runtime identifiers: `win-x64`, `win-arm64`, `osx-arm64`, `osx-x64`, `linux-x64` and `linux-arm64`.
 
+### Integration tests
+
+Tests against a real DSQL cluster run only when `STOAT_IT_CLUSTER` is set to `<profile>:<region>:<clusterId>`; otherwise they are reported as skipped. They use your AWS profile through the SDK credential chain. The read-only check attempts a `CREATE TABLE` that should be refused; if it succeeds, the table is dropped and the test fails.
+
+```sh
+STOAT_IT_CLUSTER=my-profile:ca-central-1:abcdefghijklmnopqrstuvwxyz dotnet test --project tests/Stoat.Data.Tests
+```
+
 ## Format and lint
 
 Code style is defined in [.editorconfig](.editorconfig). Analysers run as part of every build (`AnalysisLevel` latest-recommended, `EnforceCodeStyleInBuild`) and warnings are errors.
@@ -59,7 +72,8 @@ dotnet format Stoat.slnx                       # fix
 | --- | --- |
 | `src/Stoat.App` | Avalonia desktop application: windows, views, view models and theme resources |
 | `src/Stoat.App/Themes/Generated` | Theme resource dictionaries generated from the design tokens (do not edit) |
-| `src/Stoat.Core` | Platform-neutral logic with no UI dependency |
+| `src/Stoat.Core` | Platform-neutral logic with no UI dependency: AWS config parsing, connections, token lifecycle, settings, logging |
+| `src/Stoat.Data` | AWS SDK and Npgsql implementations: credentials, DSQL auth tokens, cluster listing, connections |
 | `tools/Stoat.TokenGen` | Build-time generator that turns the design tokens into Avalonia resources |
 | `tests/` | xUnit v3 test projects, including Avalonia headless UI tests |
 | `docs/` | Specification, architecture decision records and the dependency register |
@@ -95,7 +109,7 @@ Every third-party action is pinned to a full commit SHA.
 - DSQL authentication tokens are generated per connection and kept in memory only. Access keys, session tokens and auth tokens are never written to disk, logs or crash reports.
 - Connections to DSQL always use TLS with full certificate verification (`sslmode=verify-full`). There is no option to turn it off.
 - Connections marked PROD open read-only by default and require typed confirmation before running DML or DDL.
-- Logs are structured and local; SQL text and result data are not logged at info level, and anything resembling a credential is redacted.
+- Logs are structured JSON lines kept locally (`%LOCALAPPDATA%\Stoat\Logs`, `~/Library/Logs/Stoat`, or `$XDG_STATE_HOME/stoat/logs`); SQL text and result data are not logged at info level, and anything resembling a credential is redacted.
 
 ## Dependencies and licences
 
