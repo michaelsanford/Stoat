@@ -57,6 +57,14 @@ Tests against a real DSQL cluster run only when `STOAT_IT_CLUSTER` is set to `<p
 STOAT_IT_CLUSTER=my-profile:ca-central-1:abcdefghijklmnopqrstuvwxyz dotnet test --project tests/Stoat.Data.Tests
 ```
 
+In PowerShell:
+
+```powershell
+$env:STOAT_IT_CLUSTER = 'my-profile:ca-central-1:abcdefghijklmnopqrstuvwxyz'
+dotnet test --project tests/Stoat.Data.Tests
+Remove-Item Env:STOAT_IT_CLUSTER
+```
+
 ## Format and lint
 
 Code style is defined in [.editorconfig](.editorconfig). Analysers run as part of every build (`AnalysisLevel` latest-recommended, `EnforceCodeStyleInBuild`) and warnings are errors.
