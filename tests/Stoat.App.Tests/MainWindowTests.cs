@@ -22,11 +22,12 @@ public sealed class MainWindowTests
         try
         {
             Assert.Equal(theme.Variant, window.ActualThemeVariant);
-            foreach (var name in new[] { "Explorer", "EditorTabs", "EditorToolbar", "EditorCanvas", "ResultsTabs", "ResultsEmpty", "StatusBar", "ExplorerDivider", "ResultsDivider" })
+            foreach (var name in new[] { "Explorer", "EditorTabs", "EditorToolbar", "EditorCanvas", "ResultsTabs", "ResultsPane", "StatusBar", "ExplorerDivider", "ResultsDivider" })
             {
                 Assert.True(Find<Control>(window, name).IsEffectivelyVisible, $"{name} is not visible");
             }
 
+            Assert.True(Find<Control>(Find<Control>(window, "ResultsPane"), "ResultsEmpty").IsEffectivelyVisible, "ResultsEmpty is not visible");
             Assert.Equal(TokenColour(theme, "SurfaceCanvasBrush"), BrushColour(Find<Panel>(window, "EditorCanvas").Background));
             Assert.Equal(TokenColour(theme, "SurfacePanelBrush"), BrushColour(Find<Border>(window, "Explorer").Background));
             Assert.Equal(TokenColour(theme, "SurfacePanelBrush"), BrushColour(Find<Border>(window, "StatusBar").Background));

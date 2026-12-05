@@ -169,7 +169,7 @@
           </StackPanel>
         </Border>
 
-        <!-- Editor toolbar -->
+        <!-- Editor toolbar: Run, Explain, Format, Cancel, the connection and live telemetry. -->
         <Border x:Name="EditorToolbar" Grid.Row="1" Classes="strip" Padding="8,5">
           <DockPanel Height="{StaticResource ControlH}">
             <Button DockPanel.Dock="Right" Classes="st icon ghost"
@@ -178,18 +178,36 @@
                     ToolTip.Tip="{x:Static vm:MainWindowViewModel.PaletteToolTip}">
               <ctl:Icon Width="14" Height="14" Data="{StaticResource IconSearch}" />
             </Button>
-            <TextBlock DockPanel.Dock="Right" Classes="ui-dense muted" VerticalAlignment="Center" Margin="0,0,6,0" Text="Not run" />
-            <ctl:EnvBadge x:Name="ToolbarEnv" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,8,0"
-                          Environment="{Binding Queries.Selected.Environment}" />
+            <StackPanel x:Name="Telemetry" DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" Margin="0,0,8,0"
+                        VerticalAlignment="Center"
+                        Classes.tone-info="{Binding Execution.IsRunning}"
+                        Classes.tone-ok="{Binding Execution.IsTelemetryOk}"
+                        Classes.tone-warning="{Binding Execution.IsTelemetryWarning}"
+                        Classes.tone-error="{Binding Execution.IsTelemetryError}">
+              <ctl:Spinner IsVisible="{Binding Execution.IsRunning}" VerticalAlignment="Center" />
+              <ctl:Icon Width="14" Height="14" IsVisible="{Binding Execution.IsTelemetryOk}" Data="{StaticResource IconOk}" />
+              <ctl:Icon Width="14" Height="14" IsVisible="{Binding Execution.IsTelemetryWarning}" Data="{StaticResource IconWarn}" />
+              <ctl:Icon Width="14" Height="14" IsVisible="{Binding Execution.IsTelemetryError}" Data="{StaticResource IconError}" />
+              <TextBlock x:Name="TelemetryText" Classes="ui-dense" VerticalAlignment="Center"
+                         Classes.muted="{Binding Execution.IsTelemetryIdle}"
+                         Text="{Binding Execution.TelemetryText}" />
+              <StackPanel x:Name="SlowNote" Orientation="Horizontal" Spacing="4" Classes="tone-warning"
+                          IsVisible="{Binding Execution.ShowSlow}" Margin="6,0,0,0">
+                <ctl:Icon Width="14" Height="14" Data="{StaticResource IconWarn}" />
+                <TextBlock Classes="ui-dense" VerticalAlignment="Center" Text="{Binding Execution.Current.SlowText}" />
+              </StackPanel>
+            </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="6">
-              <Button Classes="st primary" IsEnabled="False" AutomationProperties.Name="Run">
+              <Button x:Name="RunButton" Classes="st primary" Command="{Binding Execution.RunCommand}"
+                      AutomationProperties.Name="Run" ToolTip.Tip="{x:Static vm:MainWindowViewModel.RunToolTip}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <ctl:Icon Width="14" Height="14" IsFilled="True" Data="{StaticResource IconPlay}" />
                   <TextBlock VerticalAlignment="Center" Text="Run" />
                   <ctl:KeyCap Text="{x:Static vm:MainWindowViewModel.RunKeys}" />
                 </StackPanel>
               </Button>
-              <Button Classes="st" IsEnabled="False" AutomationProperties.Name="Explain">
+              <Button x:Name="ExplainButton" Classes="st" Command="{Binding Execution.ExplainCommand}"
+                      AutomationProperties.Name="Explain" ToolTip.Tip="{x:Static vm:MainWindowViewModel.ExplainToolTip}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <ctl:Icon Width="14" Height="14" Data="{StaticResource IconExplain}" />
                   <TextBlock VerticalAlignment="Center" Text="Explain" />
@@ -204,12 +222,23 @@
                   <ctl:KeyCap Text="{x:Static vm:MainWindowViewModel.FormatKeys}" />
                 </StackPanel>
               </Button>
-              <Button Classes="st" IsEnabled="False" AutomationProperties.Name="Cancel query">
+              <Button x:Name="CancelButton" Classes="st" Command="{Binding Execution.CancelCommand}"
+                      AutomationProperties.Name="Cancel query" ToolTip.Tip="Cancel the running query (Esc)">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <ctl:Icon Width="14" Height="14" IsFilled="True" Data="{StaticResource IconStop}" />
                   <TextBlock VerticalAlignment="Center" Text="Cancel" />
+                  <ctl:KeyCap Text="Esc" />
                 </StackPanel>
               </Button>
+              <Border Width="1" Height="16" Margin="2,0" VerticalAlignment="Center" Background="{DynamicResource BorderSubtleBrush}" />
+              <ctl:EnvBadge x:Name="ToolbarEnv" VerticalAlignment="Center"
+                            Environment="{Binding Execution.ContextEnvironment}"
+                            IsVisible="{Binding Execution.ContextEnvironment, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              <TextBlock x:Name="ToolbarContext" Classes="ui-dense muted" VerticalAlignment="Center"
+                         Text="{Binding Execution.ContextText}" />
+              <ctl:Icon Width="12" Height="12" VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}"
+                        IsVisible="{Binding Execution.IsReadOnlyContext}" Data="{StaticResource IconLock}"
+                        ToolTip.Tip="Read-only session" />
             </StackPanel>
           </DockPanel>
         </Border>
@@ -236,6 +265,43 @@
               <ctl:Icon Data="{StaticResource IconError}" Foreground="{DynamicResource StatusErrorBrush}" />
               <TextBlock x:Name="SaveError" Text="{Binding Queries.SaveError}" />
             </StackPanel>
+          </Border>
+          <Border x:Name="WriteGuard" DockPanel.Dock="Top" Classes="banner docked-bottom err"
+                  IsVisible="{Binding Execution.HasGuard}">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                <TextBox x:Name="GuardInput" Classes="st mono" Width="170"
+                         Text="{Binding Execution.Guard.Typed}"
+                         PlaceholderText="{Binding Execution.Guard.Expected}"
+                         AutomationProperties.Name="{Binding Execution.Guard.Prompt}" />
+                <Button x:Name="GuardConfirm" Classes="st danger" Command="{Binding Execution.Guard.ConfirmCommand}"
+                        Content="{Binding Execution.Guard.ConfirmLabel}" />
+                <Button x:Name="GuardCancel" Classes="st ghost" Command="{Binding Execution.Guard.DismissCommand}" Content="Cancel" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <StackPanel Classes="lead" Orientation="Horizontal" Spacing="6">
+                  <ctl:Icon Data="{StaticResource IconWarn}" />
+                  <TextBlock x:Name="GuardLead" Text="{Binding Execution.Guard.Lead}" />
+                </StackPanel>
+                <TextBlock x:Name="GuardTitle" Classes="muted" Text="{Binding Execution.Guard.Title}" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+            </DockPanel>
+          </Border>
+          <Border x:Name="RunNotice" DockPanel.Dock="Top" Classes="banner docked-bottom"
+                  IsVisible="{Binding Execution.HasNotice}">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                <Button x:Name="NoticeEdit" Classes="st" Command="{Binding Execution.EditConnectionCommand}"
+                        IsVisible="{Binding Execution.NoticeOffersEdit}" Content="Edit connection" />
+                <Button Classes="st icon ghost" Command="{Binding Execution.DismissNoticeCommand}" AutomationProperties.Name="Dismiss">
+                  <ctl:Icon Width="12" Height="12" Data="{StaticResource IconClose}" />
+                </Button>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <ctl:Icon Data="{StaticResource IconInfo}" Foreground="{DynamicResource StatusInfoBrush}" />
+                <TextBlock x:Name="NoticeText" Text="{Binding Execution.Notice}" TextWrapping="Wrap" />
+              </StackPanel>
+            </DockPanel>
           </Border>
           <Panel>
             <v:SqlEditorView x:Name="SqlEditor" DataContext="{Binding Queries}" IsVisible="{Binding HasTabs}" />
@@ -264,32 +330,7 @@
               <TabStripItem Content="History" />
             </TabStrip>
           </Border>
-          <Panel>
-            <StackPanel x:Name="ResultsEmpty" IsVisible="{Binding IsResultsTab}"
-                        HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24" Spacing="10">
-              <TextBlock Classes="ui-title emphasis" HorizontalAlignment="Center" Text="No results yet" />
-              <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto"
-                    ColumnSpacing="{StaticResource Space4}" RowSpacing="6">
-                <Grid.Styles>
-                  <Style Selector="ctl|KeyCap">
-                    <Setter Property="HorizontalAlignment" Value="Stretch" />
-                  </Style>
-                </Grid.Styles>
-                <ctl:KeyCap Grid.Row="0" Grid.Column="0" Text="{x:Static vm:MainWindowViewModel.RunKeys}" />
-                <TextBlock Grid.Row="0" Grid.Column="1" Classes="ui-dense muted" Text="Run statement at cursor" />
-                <ctl:KeyCap Grid.Row="1" Grid.Column="0" Text="{x:Static vm:MainWindowViewModel.ExplainKeys}" />
-                <TextBlock Grid.Row="1" Grid.Column="1" Classes="ui-dense muted" Text="Explain" />
-                <ctl:KeyCap Grid.Row="2" Grid.Column="0" Text="{x:Static vm:MainWindowViewModel.CompleteKeys}" />
-                <TextBlock Grid.Row="2" Grid.Column="1" Classes="ui-dense muted" Text="Complete" />
-                <ctl:KeyCap Grid.Row="3" Grid.Column="0" Text="{x:Static vm:MainWindowViewModel.PaletteKeys}" />
-                <TextBlock Grid.Row="3" Grid.Column="1" Classes="ui-dense muted" Text="Command palette" />
-              </Grid>
-            </StackPanel>
-            <TextBlock IsVisible="{Binding IsMessagesTab}" Classes="ui-dense muted" Margin="12,8" Text="No messages." />
-            <TextBlock IsVisible="{Binding IsPlanTab}" Classes="ui-dense muted" Margin="24"
-                       HorizontalAlignment="Center" Text="Press Explain to see the plan." />
-            <TextBlock IsVisible="{Binding IsHistoryTab}" Classes="ui-dense muted" Margin="12,8" Text="No queries run yet." />
-          </Panel>
+          <v:ResultsPaneView x:Name="ResultsPane" />
         </DockPanel>
       </Grid>
 

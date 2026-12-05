@@ -1,0 +1,382 @@
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Stoat.Core.Execution;
+using Stoat.Core.Sql;
+
+namespace Stoat.App.ViewModels;
+
+public enum RunState
+{
+    Running,
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+
+/// <summary>What the Results tab shows for a run.</summary>
+public enum ResultsMode
+{
+    /// <summary>Not run yet.</summary>
+    Idle,
+
+    /// <summary>Waiting for the server; Cancel is offered.</summary>
+    Running,
+
+    /// <summary>A row set with at least one row.</summary>
+    Data,
+
+    /// <summary>A row set with no rows.</summary>
+    Empty,
+
+    /// <summary>A statement without a row set: DML or DDL.</summary>
+    Command,
+
+    /// <summary>The run failed or was cancelled before any result; the Messages tab says why.</summary>
+    Nothing,
+}
+
+/// <summary>A line of the error excerpt: the failing line carries the caret.</summary>
+public sealed record ExcerptLine(int Number, string Text, bool IsError, int CaretColumn, int CaretLength)
+{
+    public string NumberText => Number.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Spaces up to the caret, then carets under the span; empty for context lines.</summary>
+    public string CaretText => IsError ? new string(' ', Math.Max(0, CaretColumn - 1)) + new string('^', Math.Max(1, CaretLength)) : string.Empty;
+}
+
+/// <summary>One statement's outcome in the Messages tab.</summary>
+public sealed record OutcomeLine(string Text, bool IsNotice);
+
+/// <summary>An action button under an error.</summary>
+public sealed record FixButton(ErrorFix Fix, bool IsPrimary)
+{
+    public string Label => Fix.Label;
+}
+
+/// <summary>
+/// One run of one or more statements from a tab: its live elapsed time, then its result sets, outcome lines, error
+/// with advice and excerpt, and plan text. Statement offsets refer to <see cref="Source"/>, the tab's text when it ran.
+/// </summary>
+public sealed partial class QueryRunViewModel : ObservableObject
+{
+    public static readonly TimeSpan SlowAfter = TimeSpan.FromSeconds(2);
+
+    private static readonly CultureInfo Canada = CultureInfo.GetCultureInfo("en-CA");
+
+    public QueryRunViewModel(QueryMode mode, string source, IReadOnlyList<SqlStatement> statements, long startedTimestamp)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(statements);
+        Mode = mode;
+        Source = source;
+        Statements = statements;
+        StartedTimestamp = startedTimestamp;
+        Request = new QueryRequest([.. statements.Select(s => s.Text(source))], mode);
+    }
+
+    public QueryMode Mode { get; }
+
+    public string Source { get; }
+
+    public IReadOnlyList<SqlStatement> Statements { get; }
+
+    public QueryRequest Request { get; }
+
+    public long StartedTimestamp { get; }
+
+    /// <summary>The statements as one text, for history.</summary>
+    public string SqlText => string.Join(";\n", Request.Statements);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRunning), nameof(TelemetryText), nameof(IsSlow), nameof(ResultsMode), nameof(HasFailed), nameof(IsCancelled), nameof(IsDone))]
+    public partial RunState State { get; private set; } = RunState.Running;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TelemetryText), nameof(IsSlow), nameof(ElapsedText))]
+    public partial TimeSpan Elapsed { get; set; }
+
+    public bool IsRunning => State == RunState.Running;
+
+    public bool IsDone => State != RunState.Running;
+
+    public bool HasFailed => State == RunState.Failed;
+
+    public bool IsCancelled => State == RunState.Cancelled;
+
+    /// <summary>Still running after <see cref="SlowAfter"/>.</summary>
+    public bool IsSlow => IsRunning && Elapsed >= SlowAfter;
+
+    /// <summary>"1.2 s" while running; "340 ms" after.</summary>
+    public string ElapsedText => IsRunning ? Seconds(Elapsed) : ResultSetViewModel.Milliseconds(Elapsed);
+
+    /// <summary>The toolbar's telemetry: "Running 1.2 s", "SELECT · 4 rows · 340 ms", "Error · 120 ms", "Cancelled · 50 ms".</summary>
+    public string TelemetryText => State switch
+    {
+        RunState.Running => "Running " + Seconds(Elapsed),
+        RunState.Cancelled => "Cancelled · " + ResultSetViewModel.Milliseconds(Elapsed),
+        RunState.Failed => (IsConflict ? "Conflict · " : "Error · ") + ResultSetViewModel.Milliseconds(Elapsed),
+        _ => SuccessSummary() + " · " + ResultSetViewModel.Milliseconds(Elapsed),
+    };
+
+    /// <summary>The slow-query note shown inline after two seconds.</summary>
+    public string SlowText => Mode == QueryMode.Explain
+        ? "Still running. EXPLAIN ANALYZE runs the statement in full."
+        : "Still running. Press Esc to cancel.";
+
+    public IReadOnlyList<StatementResult> Completed { get; private set; } = [];
+
+    /// <summary>Row sets, in statement order.</summary>
+    public IReadOnlyList<ResultSetViewModel> ResultSets { get; private set; } = [];
+
+    public bool HasManyResultSets => ResultSets.Count > 1;
+
+    /// <summary>The row set the grid shows: the last one, until the user picks another.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ResultsMode))]
+    public partial ResultSetViewModel? SelectedResultSet { get; set; }
+
+    /// <summary>The last statement without a row set, for the Command state.</summary>
+    public StatementResult? LastCommand { get; private set; }
+
+    public ResultsMode ResultsMode => State switch
+    {
+        RunState.Running => ResultsMode.Running,
+        _ when SelectedResultSet is { } set => set.RowCount > 0 ? ResultsMode.Data : ResultsMode.Empty,
+        _ when LastCommand is not null => ResultsMode.Command,
+        _ => ResultsMode.Nothing,
+    };
+
+    /// <summary>"UPDATE 214".</summary>
+    public string CommandTitle => LastCommand?.CommandTag ?? string.Empty;
+
+    /// <summary>"214 rows changed in 340 ms." or "Done in 12 ms."</summary>
+    public string CommandDetail => LastCommand switch
+    {
+        null => string.Empty,
+        { RowsAffected: { } n } c => $"{Rows(n)} changed in {ResultSetViewModel.Milliseconds(c.Elapsed)}.",
+        var c => $"Done in {ResultSetViewModel.Milliseconds(c.Elapsed)}.",
+    };
+
+    /// <summary>"The statement succeeded and returned no rows." with the time.</summary>
+    public string EmptyDetail => SelectedResultSet is { } set
+        ? $"The statement succeeded and returned no rows in {ResultSetViewModel.Milliseconds(set.Result.Elapsed)}."
+        : string.Empty;
+
+    /// <summary>Per-statement outcomes and server notices, for the Messages tab.</summary>
+    public IReadOnlyList<OutcomeLine> Outcomes { get; private set; } = [];
+
+    public QueryError? Error { get; private set; }
+
+    public ErrorAdvice? Advice { get; private set; }
+
+    /// <summary>The failing statement, when the error came from one.</summary>
+    public SqlStatement? ErrorStatement { get; private set; }
+
+    public bool HasError => Error is not null;
+
+    public bool IsConflict => Error?.Kind == QueryErrorKind.Conflict || Advice?.IsWarning == true;
+
+    /// <summary>"Error" or "Conflict".</summary>
+    public string ErrorTitle => IsConflict ? "Conflict" : "Error";
+
+    public string ErrorMessage => Error?.Message ?? string.Empty;
+
+    /// <summary>"SQLSTATE 42703 · line 3, column 8".</summary>
+    public string ErrorMeta
+    {
+        get
+        {
+            if (Error is null)
+            {
+                return string.Empty;
+            }
+
+            var parts = new List<string>();
+            if (Error.SqlState is { } state)
+            {
+                parts.Add("SQLSTATE " + state);
+            }
+
+            if (ErrorLine is { } line && ErrorColumn is { } column)
+            {
+                parts.Add($"line {line}, column {column}");
+            }
+
+            if (Statements.Count > 1)
+            {
+                parts.Add($"statement {Error.StatementIndex + 1} of {Statements.Count}");
+            }
+
+            return string.Join(" · ", parts);
+        }
+    }
+
+    public string? ErrorDetail => Error?.Detail;
+
+    public bool HasErrorDetail => !string.IsNullOrWhiteSpace(Error?.Detail);
+
+    public string Hint => Advice?.Hint ?? string.Empty;
+
+    /// <summary>1-based line in the tab's text the error points at.</summary>
+    public int? ErrorLine { get; private set; }
+
+    public int? ErrorColumn { get; private set; }
+
+    /// <summary>Offset in <see cref="Source"/> of the error position.</summary>
+    public int? ErrorOffset { get; private set; }
+
+    public int ErrorLength => Advice?.CaretLength ?? 1;
+
+    /// <summary>The failing line with a caret, and its neighbours.</summary>
+    public IReadOnlyList<ExcerptLine> Excerpt { get; private set; } = [];
+
+    public bool HasExcerpt => Excerpt.Count > 0;
+
+    public IReadOnlyList<FixButton> Fixes { get; private set; } = [];
+
+    /// <summary>The plan, one line per row, for Explain runs.</summary>
+    public string? PlanText { get; private set; }
+
+    public bool HasPlan => PlanText is not null;
+
+    /// <summary>Records the batch's outcome.</summary>
+    public void Complete(
+        QueryBatchResult result,
+        TimeSpan elapsed,
+        Func<QueryError, string, ErrorAdvice> advise,
+        Func<StatementResult, ResultSetViewModel> resultSet)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(advise);
+        ArgumentNullException.ThrowIfNull(resultSet);
+        Completed = result.Completed;
+        if (Mode == QueryMode.Explain)
+        {
+            PlanText = string.Join('\n', result.Completed.SelectMany(r => r.Rows).Select(row => row.Length > 0 ? row[0]?.ToString() ?? string.Empty : string.Empty));
+        }
+        else
+        {
+            ResultSets = [.. result.Completed.Where(r => r.HasRows).Select(resultSet)];
+            LastCommand = result.Completed.LastOrDefault(r => !r.HasRows);
+        }
+
+        var outcomes = new List<OutcomeLine>();
+        foreach (var r in result.Completed)
+        {
+            var prefix = Statements.Count > 1 ? $"Statement {r.StatementIndex + 1}: " : string.Empty;
+            var what = r.HasRows ? $"{Rows(r.Rows.Count)}{(r.Truncated ? " (more not read)" : string.Empty)}"
+                : r.RowsAffected is { } n ? $"{r.CommandTag}, {Rows(n)} changed"
+                : r.CommandTag;
+            outcomes.Add(new OutcomeLine($"{prefix}{what} in {ResultSetViewModel.Milliseconds(r.Elapsed)}.", false));
+            outcomes.AddRange(r.Notices.Select(n => new OutcomeLine($"{n.Severity} {n.SqlState}: {n.Message}", true)));
+        }
+
+        Outcomes = outcomes;
+        if (result.Error is { } error)
+        {
+            SetError(error, advise);
+        }
+
+        SelectedResultSet = ResultSets.Count > 0 ? ResultSets[^1] : null;
+        Elapsed = elapsed;
+        State = result.Error is null ? RunState.Succeeded : RunState.Failed;
+        RaiseOutcome();
+    }
+
+    /// <summary>The run failed before the server answered (no token, for one).</summary>
+    public void Fail(string message, TimeSpan elapsed, Func<QueryError, string, ErrorAdvice> advise)
+    {
+        SetError(new QueryError(0, null, message, null, null, null, QueryErrorKind.Connection), advise);
+        Elapsed = elapsed;
+        State = RunState.Failed;
+        RaiseOutcome();
+    }
+
+    public void Cancel(TimeSpan elapsed)
+    {
+        Outcomes = [new OutcomeLine($"Cancelled after {ResultSetViewModel.Milliseconds(elapsed)}. Nothing from the cancelled statement was kept.", false)];
+        Elapsed = elapsed;
+        State = RunState.Cancelled;
+        RaiseOutcome();
+    }
+
+    /// <summary>Total rows returned or changed, for history.</summary>
+    public long? RowTotal => Completed.Count == 0 ? null : Completed.Sum(r => r.HasRows ? r.Rows.Count : r.RowsAffected ?? 0);
+
+    internal static string Seconds(TimeSpan elapsed) =>
+        (Math.Floor(elapsed.TotalSeconds * 10) / 10).ToString("0.0", Canada) + " s";
+
+    internal static string Rows(long n) => n.ToString("N0", Canada) + (n == 1 ? " row" : " rows");
+
+    private string SuccessSummary()
+    {
+        if (Mode == QueryMode.Explain)
+        {
+            return "EXPLAIN ANALYZE";
+        }
+
+        var last = Completed.Count > 0 ? Completed[^1] : null;
+        if (last is null)
+        {
+            return "Done";
+        }
+
+        var verb = Statements[Math.Min(last.StatementIndex, Statements.Count - 1)].Verb;
+        var count = last.HasRows ? Rows(last.Rows.Count) : last.RowsAffected is { } n ? Rows(n) : null;
+        var batch = Statements.Count > 1 ? $"{Statements.Count} statements · " : string.Empty;
+        return batch + (count is null ? last.CommandTag : $"{verb} · {count}");
+    }
+
+    private void SetError(QueryError error, Func<QueryError, string, ErrorAdvice> advise)
+    {
+        Error = error;
+        var statement = error.SqlState is null || error.StatementIndex >= Statements.Count ? (SqlStatement?)null : Statements[error.StatementIndex];
+        ErrorStatement = statement;
+        var text = statement?.Text(Source) ?? (error.StatementIndex < Request.Statements.Count ? Request.Statements[error.StatementIndex] : string.Empty);
+        Advice = advise(error, text);
+        var fixes = Advice.Fixes.Select((f, i) => new FixButton(f, i == 0)).ToList();
+        Fixes = fixes;
+
+        if (statement is { } s && error.Position is { } position)
+        {
+            var offset = s.Start + Math.Clamp(position - 1, 0, s.Length);
+            ErrorOffset = offset;
+            (ErrorLine, ErrorColumn) = LineAndColumn(Source, offset);
+            Excerpt = BuildExcerpt(Source, ErrorLine.Value, ErrorColumn.Value, Advice.CaretLength);
+        }
+    }
+
+    private static (int Line, int Column) LineAndColumn(string text, int offset)
+    {
+        var line = 1;
+        var lineStart = 0;
+        for (var i = 0; i < offset && i < text.Length; i++)
+        {
+            if (text[i] == '\n')
+            {
+                line++;
+                lineStart = i + 1;
+            }
+        }
+
+        return (line, offset - lineStart + 1);
+    }
+
+    private static List<ExcerptLine> BuildExcerpt(string text, int line, int column, int caretLength)
+    {
+        var lines = text.Split('\n');
+        var excerpt = new List<ExcerptLine>();
+        for (var n = Math.Max(1, line - 1); n <= Math.Min(lines.Length, line + 1); n++)
+        {
+            var content = lines[n - 1].TrimEnd('\r').Replace('\t', ' ');
+            excerpt.Add(n == line ? new ExcerptLine(n, content, true, column, caretLength) : new ExcerptLine(n, content, false, 0, 0));
+        }
+
+        return excerpt;
+    }
+
+    private void RaiseOutcome()
+    {
+        OnPropertyChanged(string.Empty);
+    }
+}

@@ -6,6 +6,7 @@ using Stoat.Core.Auth;
 using Stoat.Core.Aws;
 using Stoat.Core.Clusters;
 using Stoat.Core.Connections;
+using Stoat.Core.History;
 using Stoat.Core.Settings;
 
 namespace Stoat.App.Tests.Fakes;
@@ -57,7 +58,8 @@ internal sealed class TestHarness : IDisposable
             .AddSingleton<TimeProvider>(Time)
             .AddSingleton<IBrowserLauncher>(Browser)
             .AddSingleton<ITextClipboard>(Clipboard)
-            .AddSingleton<ISqlFileSaver>(Saver);
+            .AddSingleton<ISqlFileSaver>(Saver)
+            .AddSingleton<IExportSaver>(Exports);
         if (dispatcher is not null)
         {
             services.AddSingleton(dispatcher);
@@ -78,7 +80,9 @@ internal sealed class TestHarness : IDisposable
                 connectionTester: _ => Tester,
                 tokenSessions: _ => Sessions,
                 ssoSignIn: sp => new FakeSsoSignIn(() => sp.GetRequiredService<ISsoSignInPrompt>()),
-                schemaIntrospectors: _ => Introspectors);
+                schemaIntrospectors: _ => Introspectors,
+                queryExecutors: _ => Executors,
+                queryHistory: _ => History);
         _provider = services.BuildServiceProvider();
     }
 
@@ -95,6 +99,12 @@ internal sealed class TestHarness : IDisposable
     public FakeTokenSessionFactory Sessions { get; } = new();
 
     public FakeIntrospectorFactory Introspectors { get; } = new();
+
+    public FakeQueryExecutorFactory Executors { get; } = new();
+
+    public InMemoryQueryHistoryStore History { get; } = new();
+
+    public FakeExportSaver Exports { get; } = new();
 
     public ManualTimeProvider Time { get; } = new(Sample.Now);
 

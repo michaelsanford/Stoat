@@ -1,0 +1,283 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Stoat.App.ViewModels"
+             xmlns:ctl="using:Stoat.App.Controls"
+             xmlns:v="using:Stoat.App.Views"
+             x:Class="Stoat.App.Views.ResultsPaneView"
+             x:DataType="vm:MainWindowViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.grid-footer">
+      <Setter Property="Height" Value="{StaticResource BarH}" />
+      <Setter Property="Background" Value="{DynamicResource SurfacePanelBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+      <Setter Property="BorderThickness" Value="0,1,0,0" />
+      <Setter Property="Padding" Value="8,0" />
+    </Style>
+    <Style Selector="Border.grid-footer TextBlock">
+      <Setter Property="FontSize" Value="{StaticResource CodeMetaFontSize}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.grid-footer Button.st">
+      <Setter Property="Height" Value="18" />
+      <Setter Property="MinHeight" Value="18" />
+      <Setter Property="FontSize" Value="{StaticResource CodeMetaFontSize}" />
+      <Setter Property="Padding" Value="6,0" />
+    </Style>
+    <Style Selector="Border.excerpt">
+      <Setter Property="Background" Value="{DynamicResource SurfacePanelBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="0,6" />
+    </Style>
+    <Style Selector="Border.excerpt TextBlock">
+      <Setter Property="FontFamily" Value="{StaticResource CodeGridFontFamily}" />
+      <Setter Property="FontSize" Value="{StaticResource CodeGridFontSize}" />
+      <Setter Property="LineHeight" Value="18" />
+    </Style>
+    <Style Selector="Button.history-row">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="12,4" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+  </UserControl.Styles>
+
+  <Panel>
+    <!-- Results -->
+    <Panel x:Name="ResultsBody" IsVisible="{Binding IsResultsTab}">
+      <StackPanel x:Name="ResultsEmpty" IsVisible="{Binding Execution.IsIdle}"
+                  HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24" Spacing="10">
+        <TextBlock Classes="ui-title emphasis" HorizontalAlignment="Center" Text="No results yet" />
+        <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto"
+              ColumnSpacing="{StaticResource Space4}" RowSpacing="6">
+          <Grid.Styles>
+            <Style Selector="ctl|KeyCap">
+              <Setter Property="HorizontalAlignment" Value="Stretch" />
+            </Style>
+          </Grid.Styles>
+          <ctl:KeyCap Grid.Row="0" Grid.Column="0" Text="{x:Static vm:MainWindowViewModel.RunKeys}" />
+          <TextBlock Grid.Row="0" Grid.Column="1" Classes="ui-dense muted" Text="Run statement at cursor" />
+          <ctl:KeyCap Grid.Row="1" Grid.Column="0" Text="{x:Static vm:MainWindowViewModel.ExplainKeys}" />
+          <TextBlock Grid.Row="1" Grid.Column="1" Classes="ui-dense muted" Text="Explain" />
+          <ctl:KeyCap Grid.Row="2" Grid.Column="0" Text="{x:Static vm:MainWindowViewModel.CompleteKeys}" />
+          <TextBlock Grid.Row="2" Grid.Column="1" Classes="ui-dense muted" Text="Complete" />
+          <ctl:KeyCap Grid.Row="3" Grid.Column="0" Text="{x:Static vm:MainWindowViewModel.PaletteKeys}" />
+          <TextBlock Grid.Row="3" Grid.Column="1" Classes="ui-dense muted" Text="Command palette" />
+        </Grid>
+      </StackPanel>
+
+      <StackPanel x:Name="ResultsRunning" IsVisible="{Binding Execution.ShowRunning}"
+                  HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24" Spacing="10">
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+          <ctl:Spinner VerticalAlignment="Center" />
+          <TextBlock Classes="ui-dense" VerticalAlignment="Center" Text="{Binding Execution.TelemetryText}" />
+        </StackPanel>
+        <Button x:Name="ResultsCancel" Classes="st" HorizontalAlignment="Center" Command="{Binding Execution.CancelCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <ctl:Icon Width="14" Height="14" IsFilled="True" Data="{StaticResource IconStop}" />
+            <TextBlock VerticalAlignment="Center" Text="Cancel" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+
+      <StackPanel x:Name="ResultsZero" IsVisible="{Binding Execution.ShowEmpty}"
+                  HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24" Spacing="6">
+        <TextBlock Classes="ui-title emphasis" HorizontalAlignment="Center" Text="0 rows" />
+        <TextBlock Classes="ui-dense muted" HorizontalAlignment="Center" Text="{Binding Execution.Current.EmptyDetail}" />
+      </StackPanel>
+
+      <StackPanel x:Name="ResultsCommand" IsVisible="{Binding Execution.ShowCommand}"
+                  HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24" Spacing="6">
+        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" Classes="tone-ok">
+          <ctl:Icon Width="14" Height="14" Data="{StaticResource IconOk}" />
+          <TextBlock x:Name="CommandTitle" Classes="ui-dense" FontWeight="SemiBold" Text="{Binding Execution.Current.CommandTitle}" />
+        </StackPanel>
+        <TextBlock Classes="ui-dense muted" HorizontalAlignment="Center" Text="{Binding Execution.Current.CommandDetail}" />
+      </StackPanel>
+
+      <StackPanel x:Name="ResultsNothing" IsVisible="{Binding Execution.ShowNothing}"
+                  HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24" Spacing="6">
+        <TextBlock Classes="ui-dense muted" HorizontalAlignment="Center" Text="No results. The Messages tab says why." />
+      </StackPanel>
+
+      <DockPanel x:Name="ResultsData" IsVisible="{Binding Execution.ShowData}">
+        <ItemsControl x:Name="ResultSetPicker" DockPanel.Dock="Top" IsVisible="{Binding Execution.Current.HasManyResultSets}"
+                      ItemsSource="{Binding Execution.Current.ResultSets}" Margin="8,4">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" Spacing="4" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ResultSetViewModel">
+              <Button Classes="st ghost" Content="{Binding Title}" Click="OnPickResultSet" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Border x:Name="GridFooter" DockPanel.Dock="Bottom" Classes="grid-footer" DataContext="{Binding Execution.ResultSet}"
+                x:DataType="vm:ResultSetViewModel">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="Rows" />
+              <ComboBox x:Name="PageSizeBox" Classes="st" Height="18" MinHeight="18" FontSize="{StaticResource CodeMetaFontSize}" Padding="4,0"
+                        ItemsSource="{x:Static vm:ResultSetViewModel.PageSizes}" SelectedItem="{Binding PageSize}"
+                        AutomationProperties.Name="Rows per page" />
+              <Button Classes="st icon ghost small" Command="{Binding PreviousPageCommand}" AutomationProperties.Name="Previous page" Content="‹" />
+              <TextBlock x:Name="PageText" Text="{Binding PageText}" />
+              <Button Classes="st icon ghost small" Command="{Binding NextPageCommand}" AutomationProperties.Name="Next page" Content="›" />
+              <Border Width="1" Height="12" VerticalAlignment="Center" Background="{DynamicResource BorderSubtleBrush}" />
+              <Button x:Name="ExportCsv" Classes="st ghost" Command="{Binding ExportCsvCommand}" AutomationProperties.Name="Export as CSV" Content="CSV" />
+              <Button x:Name="ExportJson" Classes="st ghost" Command="{Binding ExportJsonCommand}" AutomationProperties.Name="Export as JSON" Content="JSON" />
+              <Button x:Name="ExportMarkdown" Classes="st ghost" Command="{Binding ExportMarkdownCommand}" AutomationProperties.Name="Export as Markdown" Content="MD" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock x:Name="RowCountText" Text="{Binding CountText}" />
+              <TextBlock x:Name="SelectionText" Text="{Binding SelectionText}" />
+              <TextBlock x:Name="ExportStatus" Text="{Binding ExportStatus}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+          </DockPanel>
+        </Border>
+        <ScrollViewer x:Name="GridScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                      Background="{DynamicResource SurfaceCanvasBrush}">
+          <ctl:ResultsGrid x:Name="Grid" ResultSet="{Binding Execution.ResultSet}" AutomationProperties.Name="Results grid" />
+        </ScrollViewer>
+      </DockPanel>
+    </Panel>
+
+    <!-- Messages -->
+    <Panel x:Name="MessagesBody" IsVisible="{Binding IsMessagesTab}">
+      <TextBlock Classes="ui-dense muted" Margin="12,8" Text="No messages."
+                 IsVisible="{Binding Execution.Current, Converter={x:Static ObjectConverters.IsNull}}" />
+      <ScrollViewer x:Name="MessagesScroll" IsVisible="{Binding $self.DataContext, Converter={x:Static ObjectConverters.IsNotNull}}"
+                    DataContext="{Binding Execution.Current}" x:DataType="vm:QueryRunViewModel">
+        <StackPanel>
+          <!-- Error panel -->
+          <StackPanel x:Name="ErrorPanel" IsVisible="{Binding HasError}">
+            <Border BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="12,8">
+              <DockPanel>
+                <TextBlock x:Name="ErrorMeta" DockPanel.Dock="Right" Classes="code-meta muted" VerticalAlignment="Center"
+                           FontFamily="{StaticResource CodeMetaFontFamily}" Text="{Binding ErrorMeta}" Margin="8,0,0,0" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <StackPanel Orientation="Horizontal" Spacing="6" Classes.tone-warning="{Binding IsConflict}" Classes.tone-error="{Binding !IsConflict}">
+                    <ctl:Icon Width="14" Height="14" IsVisible="{Binding IsConflict}" Data="{StaticResource IconWarn}" />
+                    <ctl:Icon Width="14" Height="14" IsVisible="{Binding !IsConflict}" Data="{StaticResource IconError}" />
+                    <TextBlock x:Name="ErrorTitle" Classes="ui-dense" FontWeight="SemiBold" Text="{Binding ErrorTitle}" />
+                  </StackPanel>
+                  <SelectableTextBlock x:Name="ErrorMessage" Classes="ui-dense" Foreground="{DynamicResource TextEmphasisBrush}"
+                                       TextWrapping="Wrap" Text="{Binding ErrorMessage}" />
+                </StackPanel>
+              </DockPanel>
+            </Border>
+            <StackPanel Margin="12,8" Spacing="8">
+              <Border x:Name="Excerpt" Classes="excerpt" IsVisible="{Binding HasExcerpt}">
+                <ItemsControl ItemsSource="{Binding Excerpt}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ExcerptLine">
+                      <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Width="40" Padding="0,0,10,0" TextAlignment="Right" Foreground="{DynamicResource TextMutedBrush}" Text="{Binding NumberText}" />
+                          <TextBlock Text="{Binding Text}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" IsVisible="{Binding IsError}">
+                          <TextBlock Width="40" />
+                          <TextBlock Foreground="{DynamicResource StatusErrorBrush}" FontWeight="SemiBold" Text="{Binding CaretText}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Border>
+              <SelectableTextBlock x:Name="ErrorDetail" Classes="ui-dense muted" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasErrorDetail}" Text="{Binding ErrorDetail}" />
+              <TextBlock x:Name="ErrorHint" Classes="ui-dense" TextWrapping="Wrap" Text="{Binding Hint}" />
+              <ItemsControl x:Name="ErrorFixes" ItemsSource="{Binding Fixes}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel ItemSpacing="6" LineSpacing="6" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:FixButton">
+                    <Button Classes="st" Classes.primary="{Binding IsPrimary}" Content="{Binding Label}"
+                            Command="{Binding $parent[v:ResultsPaneView].((vm:MainWindowViewModel)DataContext).Execution.ApplyFixCommand}"
+                            CommandParameter="{Binding}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </StackPanel>
+
+          <!-- Statement outcomes and notices -->
+          <ItemsControl x:Name="Outcomes" ItemsSource="{Binding Outcomes}" Margin="12,8">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:OutcomeLine">
+                <SelectableTextBlock Classes="ui-dense" Classes.muted="{Binding !IsNotice}" TextWrapping="Wrap" Margin="0,2"
+                                     Foreground="{DynamicResource TextPrimaryBrush}" Text="{Binding Text}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="ui-dense muted" Margin="12,8" IsVisible="{Binding IsRunning}" Text="Running…" />
+        </StackPanel>
+      </ScrollViewer>
+    </Panel>
+
+    <!-- Plan -->
+    <Panel x:Name="PlanBody" IsVisible="{Binding IsPlanTab}">
+      <StackPanel IsVisible="{Binding !Execution.Current.HasPlan}" HorizontalAlignment="Center" Margin="24" Spacing="8">
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center"
+                    IsVisible="{Binding Execution.ShowRunning}">
+          <ctl:Spinner VerticalAlignment="Center" />
+          <TextBlock Classes="ui-dense" Text="{Binding Execution.TelemetryText}" />
+        </StackPanel>
+        <TextBlock Classes="ui-dense muted" HorizontalAlignment="Center" IsVisible="{Binding !Execution.ShowRunning}"
+                   Text="Press Explain to see the plan. EXPLAIN ANALYZE runs the statement, then rolls it back." />
+      </StackPanel>
+      <ScrollViewer IsVisible="{Binding Execution.Current.HasPlan}" HorizontalScrollBarVisibility="Auto">
+        <SelectableTextBlock x:Name="PlanText" Margin="12,8" FontFamily="{StaticResource CodeGridFontFamily}"
+                             FontSize="{StaticResource CodeGridFontSize}" LineHeight="18"
+                             Text="{Binding Execution.Current.PlanText}" />
+      </ScrollViewer>
+    </Panel>
+
+    <!-- History -->
+    <DockPanel x:Name="HistoryBody" IsVisible="{Binding IsHistoryTab}">
+      <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="12,4">
+        <DockPanel>
+          <Button x:Name="ClearHistory" DockPanel.Dock="Right" Classes="st ghost" Command="{Binding Execution.ClearHistoryCommand}"
+                  IsEnabled="{Binding Execution.HasHistory}" Content="Clear" />
+          <TextBlock Classes="ui-dense muted" VerticalAlignment="Center" Text="{Binding Execution.HistoryCaption}" />
+        </DockPanel>
+      </Border>
+      <Panel>
+        <TextBlock x:Name="HistoryEmpty" Classes="ui-dense muted" Margin="12,8" IsVisible="{Binding !Execution.HasHistory}"
+                   Text="No queries run yet." />
+        <ScrollViewer IsVisible="{Binding Execution.HasHistory}">
+          <ItemsControl x:Name="HistoryList" ItemsSource="{Binding Execution.History}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:HistoryItemViewModel">
+                <Button Classes="history-row" AutomationProperties.Name="{Binding AutomationName}"
+                        ToolTip.Tip="Open in a new tab"
+                        Command="{Binding $parent[v:ResultsPaneView].((vm:MainWindowViewModel)DataContext).Execution.OpenHistoryCommand}"
+                        CommandParameter="{Binding}">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Classes="ui-dense muted" Margin="12,0,0,0" Text="{Binding When}" />
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" Margin="12,0,0,0"
+                                Classes.tone-error="{Binding Failed}" Classes.tone-warning="{Binding Cancelled}">
+                      <TextBlock Classes="ui-dense" Classes.muted="{Binding !Failed}" Text="{Binding Summary}" />
+                    </StackPanel>
+                    <TextBlock FontFamily="{StaticResource CodeGridFontFamily}" FontSize="{StaticResource CodeGridFontSize}"
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="{Binding Preview}" />
+                  </DockPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Panel>
+    </DockPanel>
+  </Panel>
+</UserControl>

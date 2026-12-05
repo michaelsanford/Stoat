@@ -48,6 +48,7 @@ public partial class MainWindow : Window
             _vm.PropertyChanged -= OnViewModelChanged;
             _vm.FocusProfilesRequested -= OnFocusProfilesRequested;
             _vm.Palette.PropertyChanged -= OnPaletteChanged;
+            _vm.Execution.PropertyChanged -= OnExecutionChanged;
             _vm.FocusExplorerFilterRequested -= OnFocusFilterRequested;
             _vm.FocusExplorerRequested -= OnFocusExplorerRequested;
         }
@@ -62,6 +63,7 @@ public partial class MainWindow : Window
         _vm.PropertyChanged += OnViewModelChanged;
         _vm.FocusProfilesRequested += OnFocusProfilesRequested;
         _vm.Palette.PropertyChanged += OnPaletteChanged;
+        _vm.Execution.PropertyChanged += OnExecutionChanged;
         _vm.FocusExplorerFilterRequested += OnFocusFilterRequested;
         _vm.FocusExplorerRequested += OnFocusExplorerRequested;
 
@@ -80,9 +82,18 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Ctrl+Tab and Ctrl+Shift+Tab cycle tabs; they must be caught before focus navigation takes Tab.</summary>
+    /// <summary>
+    /// Ctrl+Tab and Ctrl+Shift+Tab cycle tabs; they must be caught before focus navigation takes Tab. Ctrl+Enter runs,
+    /// Ctrl+Shift+E explains and Esc cancels, caught before the editor turns them into text or closes a popover.
+    /// </summary>
     private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_vm is not null && !_vm.IsDialogOpen && !_vm.Palette.IsOpen && HandleRunKeys(_vm, e))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (_vm is null || _vm.IsDialogOpen || _vm.Palette.IsOpen || e.Key != Key.Tab
             || !e.KeyModifiers.HasFlag(KeyModifiers.Control) || _vm.Queries.Tabs.Count == 0)
         {
@@ -91,6 +102,42 @@ public partial class MainWindow : Window
 
         _vm.Queries.SelectNext(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1);
         e.Handled = true;
+    }
+
+    private static bool HandleRunKeys(MainWindowViewModel vm, KeyEventArgs e)
+    {
+        var command = Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
+        var execution = vm.Execution;
+        switch (e.Key)
+        {
+            case Key.Enter when e.KeyModifiers == command && !execution.HasGuard:
+                vm.Queries.Completion.Close();
+                execution.RunCommand.Execute(null);
+                return true;
+            case Key.E when e.KeyModifiers == (command | KeyModifiers.Shift) && !execution.HasGuard:
+                vm.Queries.Completion.Close();
+                execution.ExplainCommand.Execute(null);
+                return true;
+            case Key.Escape when e.KeyModifiers == KeyModifiers.None && execution.HasGuard:
+                execution.Guard!.DismissCommand.Execute(null);
+                return true;
+            case Key.Escape when e.KeyModifiers == KeyModifiers.None && execution.CanCancel && !vm.Queries.Completion.IsOpen:
+                execution.CancelCommand.Execute(null);
+                return true;
+            case Key.Enter when e.KeyModifiers == KeyModifiers.None && execution.Guard is { CanConfirm: true } guard:
+                guard.ConfirmCommand.Execute(null);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void OnExecutionChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ExecutionViewModel.HasGuard) && _vm?.Execution.HasGuard == true)
+        {
+            Dispatcher.UIThread.Post(() => GuardInput.Focus(), DispatcherPriority.Input);
+        }
     }
 
     private void OnPaletteChanged(object? sender, PropertyChangedEventArgs e)

@@ -8,6 +8,8 @@ using Stoat.Core.Auth;
 using Stoat.Core.Aws;
 using Stoat.Core.Clusters;
 using Stoat.Core.Connections;
+using Stoat.Core.Execution;
+using Stoat.Core.History;
 using Stoat.Core.Schema;
 using Stoat.Core.Settings;
 
@@ -31,7 +33,9 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
         services.TryAddSingleton<ITextClipboard, AvaloniaTextClipboard>();
         services.TryAddSingleton<IBrowserLauncher, AvaloniaBrowserLauncher>();
-        services.TryAddSingleton<ISqlFileSaver, AvaloniaSqlFileSaver>();
+        services.TryAddSingleton<AvaloniaSqlFileSaver>();
+        services.TryAddSingleton<ISqlFileSaver>(sp => sp.GetRequiredService<AvaloniaSqlFileSaver>());
+        services.TryAddSingleton<IExportSaver>(sp => sp.GetRequiredService<AvaloniaSqlFileSaver>());
 
         // Applies themes to the running application, so resolve it only after the framework has started.
         services.TryAddSingleton(sp => new SettingsService(sp.GetRequiredService<ISettingsStore>()));
@@ -50,6 +54,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<CompletionViewModel>();
         services.AddSingleton<QueryTabsViewModel>();
         services.AddSingleton<CommandPaletteViewModel>();
+        services.AddSingleton<ExecutionViewModel>();
         services.AddSingleton<MainWindowViewModel>();
         return services;
     }
@@ -68,7 +73,9 @@ public static class ServiceCollectionExtensions
         Func<IServiceProvider, IConnectionTester> connectionTester,
         Func<IServiceProvider, ITokenSessionFactory> tokenSessions,
         Func<IServiceProvider, ISsoSignIn> ssoSignIn,
-        Func<IServiceProvider, ISchemaIntrospectorFactory> schemaIntrospectors)
+        Func<IServiceProvider, ISchemaIntrospectorFactory> schemaIntrospectors,
+        Func<IServiceProvider, IQueryExecutorFactory> queryExecutors,
+        Func<IServiceProvider, IQueryHistoryStore> queryHistory)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(awsConfig);
@@ -79,6 +86,8 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(tokenSessions);
         ArgumentNullException.ThrowIfNull(ssoSignIn);
         ArgumentNullException.ThrowIfNull(schemaIntrospectors);
+        ArgumentNullException.ThrowIfNull(queryExecutors);
+        ArgumentNullException.ThrowIfNull(queryHistory);
         services.AddSingleton(awsConfig);
         services.AddSingleton(clusterCatalog);
         services.AddSingleton(connectionStore);
@@ -87,6 +96,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(tokenSessions);
         services.AddSingleton(ssoSignIn);
         services.AddSingleton(schemaIntrospectors);
+        services.AddSingleton(queryExecutors);
+        services.AddSingleton(queryHistory);
         return services;
     }
 }

@@ -7,6 +7,7 @@ using Stoat.App.Input;
 using Stoat.App.Services;
 using Stoat.Core.Auth;
 using Stoat.Core.Connections;
+using Stoat.Core.Execution;
 using Stoat.Core.Schema;
 
 namespace Stoat.App.ViewModels;
@@ -25,7 +26,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private readonly ISchemaIntrospectorFactory _introspectors;
     private readonly IUiDispatcher _dispatcher;
     private int _paletteRefreshPosted;
+    private readonly IQueryExecutorFactory _executors;
     private ITokenSession? _session;
+    private QueryHost? _host;
     private SchemaCatalog? _attached;
 
     public MainWindowViewModel(
@@ -40,6 +43,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SchemaCatalogs catalogs,
         ISchemaIntrospectorFactory introspectors,
         CommandPaletteViewModel palette,
+        ExecutionViewModel execution,
+        IQueryExecutorFactory executors,
         IUiDispatcher dispatcher)
     {
         ArgumentNullException.ThrowIfNull(themes);
@@ -53,6 +58,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(catalogs);
         ArgumentNullException.ThrowIfNull(introspectors);
         ArgumentNullException.ThrowIfNull(palette);
+        ArgumentNullException.ThrowIfNull(execution);
+        ArgumentNullException.ThrowIfNull(executors);
         ArgumentNullException.ThrowIfNull(dispatcher);
         Themes = themes;
         Profiles = profiles;
@@ -65,6 +72,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _catalogs = catalogs;
         _introspectors = introspectors;
         Palette = palette;
+        Execution = execution;
+        _executors = executors;
         _dispatcher = dispatcher;
 
         Themes.PropertyChanged += OnThemesChanged;
@@ -82,6 +91,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
         };
         Explorer.OpenTableRequested += (_, e) => Queries.OpenTable(e.Connection, e.Table);
         Queries.PropertyChanged += OnQueriesChanged;
+        Execution.ResultsTabRequested += (_, tab) => ResultsTabIndex = (int)tab;
+        Execution.EditConnectionRequested += (_, c) =>
+        {
+            if (Connections.Items.FirstOrDefault(i => i.Connection.Id == c.Id) is { } item)
+            {
+                DialogTask = OpenFormAsync(item.Connection, null);
+            }
+        };
+        Execution.ShowTableRequested += (_, table) =>
+        {
+            Explorer.FilterText = table.Contains('.', StringComparison.Ordinal) ? table[(table.LastIndexOf('.') + 1)..] : table;
+            FocusExplorerRequested?.Invoke(this, EventArgs.Empty);
+        };
         Palette.Configure(BuildCommands(), PaletteObjects, OpenPaletteObject);
         Palette.Opened += (_, _) => LoadForPalette();
         _catalogs.Changed += (_, _) =>
@@ -117,6 +139,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>The command palette.</summary>
     public CommandPaletteViewModel Palette { get; }
 
+    /// <summary>Run, Explain and Cancel, the results and the history.</summary>
+    public ExecutionViewModel Execution { get; }
+
     /// <summary>Raised to move focus to the explorer's filter box (Ctrl+Shift+F).</summary>
     public event EventHandler? FocusExplorerFilterRequested;
 
@@ -148,6 +173,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public static string RunKeys { get; } = KeyCaps.Command("Enter");
 
     public static string ExplainKeys { get; } = KeyCaps.Command("Shift+E");
+
+    public static string RunToolTip { get; } = $"Run the selection, or the statement at the cursor ({RunKeys})";
+
+    public static string ExplainToolTip { get; } = $"EXPLAIN ANALYZE the statement at the cursor, rolled back ({ExplainKeys})";
 
     public static string CompleteKeys { get; } = KeyCaps.Control("Space");
 
@@ -413,10 +442,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Auth.Attach(null);
         _attached?.Attach(null);
         _attached = null;
-        if (_session is { } s)
+        Execution.SetHost(null);
+        Execution.Dispose();
+        _session = null;
+        if (_host is { } host)
         {
-            _session = null;
-            await s.DisposeAsync().ConfigureAwait(false);
+            _host = null;
+            await host.RetireAsync().ConfigureAwait(false);
         }
     }
 
@@ -516,8 +548,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private void StartSession(ConnectionProfile? connection)
     {
-        var old = _session;
+        var old = _host;
         _session = connection is null ? null : _sessions.Create(connection);
+        _host = _session is null ? null : new QueryHost(_session, _executors.Create(_session));
+        Execution.SetHost(_host);
         Auth.Attach(_session);
         ActivationError = null;
 
@@ -533,7 +567,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Explorer.ActiveConnectionChanged();
         if (old is not null)
         {
-            _ = DisposeQuietlyAsync(old);
+            // Queries still running on the old connection finish first.
+            _ = RetireQuietlyAsync(old);
         }
 
         if (_session is { } session)
@@ -564,11 +599,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
-    private static async Task DisposeQuietlyAsync(ITokenSession session)
+    private static async Task RetireQuietlyAsync(QueryHost host)
     {
         try
         {
-            await Task.Run(async () => await session.DisposeAsync());
+            await Task.Run(host.RetireAsync);
         }
         catch (ObjectDisposedException)
         {

@@ -4,12 +4,14 @@ using Stoat.App.Services;
 using Stoat.Core.Auth;
 using Stoat.Core.Aws;
 using Stoat.Core.Connections;
+using Stoat.Core.History;
 using Stoat.Core.Logging;
 using Stoat.Core.Settings;
 using Stoat.Data.Auth;
 using Stoat.Data.Aws;
 using Stoat.Data.Clusters;
 using Stoat.Data.Connections;
+using Stoat.Data.Execution;
 using Stoat.Data.Schema;
 
 namespace Stoat.App.Composition;
@@ -66,7 +68,9 @@ public static class Backends
                 sp.GetRequiredService<IAwsCredentialResolver>(),
                 sp.GetRequiredService<ISsoSignInPrompt>(),
                 sp.GetRequiredService<ILogger<SdkSsoSignIn>>()),
-            schemaIntrospectors: sp => new DsqlSchemaIntrospectorFactory(sp.GetRequiredService<ILoggerFactory>()));
+            schemaIntrospectors: sp => new DsqlSchemaIntrospectorFactory(sp.GetRequiredService<ILoggerFactory>()),
+            queryExecutors: sp => new DsqlQueryExecutorFactory(sp.GetRequiredService<ILoggerFactory>()),
+            queryHistory: _ => new JsonLinesQueryHistoryStore(AppPaths.HistoryDirectory));
     }
 
     /// <summary>Validates with the Core rules, checking the profile against the profiles currently on disk.</summary>

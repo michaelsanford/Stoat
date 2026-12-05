@@ -247,6 +247,85 @@ public sealed class ScreenshotTests
     [MemberData(nameof(ReferenceThemeIds))]
     public void Command_palette_objects_render(string themeId) => RenderPalette(themeId, "@ord", "CommandPalette-objects");
 
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ThemeIds))]
+    public void Results_grid_renders(string themeId) => RenderRun(themeId, "Results-grid", h =>
+    {
+        h.Executors.Respond = _ => FakeQueryExecutorFactory.Rows(ResultsViewTests.OrderColumns, ResultsViewTests.OrderRows(137));
+        return "SELECT id, status, total, paid, placed_at, meta, note\nFROM sales.orders\nORDER BY placed_at;";
+    }, main =>
+    {
+        var set = main.Execution.ResultSet!;
+        set.Select(1, 5);
+        set.ToggleInspector();
+        set.Select(3, 2);
+    });
+
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ReferenceThemeIds))]
+    public void Error_panel_renders(string themeId) => RenderRun(themeId, "Error-panel", h =>
+    {
+        h.Executors.Respond = _ => FakeQueryExecutorFactory.Fails(
+            new Stoat.Core.Execution.QueryError(0, "42703", "column o.totl does not exist", null, null, 8, Stoat.Core.Execution.QueryErrorKind.UndefinedObject));
+        return "SELECT o.totl, c.email\nFROM sales.orders o JOIN sales.customers c ON c.id = o.customer_id;";
+    });
+
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ReferenceThemeIds))]
+    public void Conflict_renders(string themeId) => RenderRun(themeId, "Conflict", h =>
+    {
+        h.Executors.Respond = _ => FakeQueryExecutorFactory.Fails(
+            new Stoat.Core.Execution.QueryError(0, "40001", "change conflicts with another transaction, please retry: (OC000)", null, null, null, Stoat.Core.Execution.QueryErrorKind.Conflict));
+        return "UPDATE sales.orders SET status = 'shipped' WHERE id = 7;";
+    });
+
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ReferenceThemeIds))]
+    public void Dml_result_renders(string themeId) => RenderRun(themeId, "Results-dml", h =>
+    {
+        h.Executors.Respond = _ => new Stoat.Core.Execution.QueryBatchResult(
+            [new Stoat.Core.Execution.StatementResult(0, [], [], "UPDATE 214", 214, false, TimeSpan.FromMilliseconds(188), [])], null);
+        return "UPDATE sales.orders SET status = 'cancelled'\nWHERE status = 'pending' AND placed_at < now() - interval '30 days';";
+    });
+
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ReferenceThemeIds))]
+    public void Prod_write_guard_renders(string themeId)
+    {
+        var theme = StoatThemes.FindOrDefault(themeId);
+        var (window, harness) = ResultsViewTests.ShowProdReadWrite(theme);
+        using (harness)
+        {
+            ResultsViewTests.OpenTab(window, harness, "UPDATE sales.orders SET status = 'cancelled'\nWHERE status = 'pending' AND placed_at < now() - interval '30 days';");
+            harness.Main.Execution.RunCommand.Execute(null);
+            harness.Main.Execution.Guard!.Typed = "orders-pr";
+            PumpUntil(() => true);
+            Capture(window, $"Prod-guard-{theme.Id}");
+        }
+    }
+
+    /// <summary>Runs the tab's SQL against a scripted result in orders-dev, then captures the window.</summary>
+    private static void RenderRun(string themeId, string name, Func<TestHarness, string> arrange, Action<MainWindowViewModel>? after = null)
+    {
+        var theme = StoatThemes.FindOrDefault(themeId);
+        var (window, harness) = ExplorerViewTests.ShowTree(theme);
+        using (harness)
+        {
+            var sql = arrange(harness);
+            ResultsViewTests.OpenTab(window, harness, sql);
+            harness.Main.Execution.RunCommand.Execute(null);
+            PumpUntil(() => harness.Main.Execution.Current?.IsDone == true);
+            after?.Invoke(harness.Main);
+            PumpUntil(() => true);
+            Capture(window, $"{name}-{theme.Id}");
+        }
+    }
+
     private static void RenderPalette(string themeId, string query, string name)
     {
         var theme = StoatThemes.FindOrDefault(themeId);

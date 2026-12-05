@@ -862,6 +862,9 @@
   <Style Selector="StackPanel.tone-warning">
     <Setter Property="(TextElement.Foreground)" Value="{DynamicResource StatusWarningBrush}" />
   </Style>
+  <Style Selector="StackPanel.tone-ok">
+    <Setter Property="(TextElement.Foreground)" Value="{DynamicResource StatusConnectedBrush}" />
+  </Style>
   <Style Selector="StackPanel.tone-info">
     <Setter Property="(TextElement.Foreground)" Value="{DynamicResource StatusInfoBrush}" />
   </Style>

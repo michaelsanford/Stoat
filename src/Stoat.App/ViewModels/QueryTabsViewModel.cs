@@ -93,6 +93,32 @@ public sealed partial class QueryTabViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CursorText))]
     public partial int CaretColumn { get; set; } = 1;
 
+    /// <summary>The caret's offset in the document (set by the editor), for running the statement at the caret.</summary>
+    public int CaretOffset { get; set; }
+
+    /// <summary>The selection (set by the editor); a non-empty selection is what Run runs.</summary>
+    public int SelectionStart { get; set; }
+
+    public int SelectionLength { get; set; }
+
+    /// <summary>The latest run: running, or its results until the next run.</summary>
+    [ObservableProperty]
+    public partial QueryRunViewModel? Run { get; set; }
+
+    /// <summary>Raised to select a range in this tab's editor and focus it (go to an error).</summary>
+    public event EventHandler<(int Start, int Length)>? SelectRequested;
+
+    /// <summary>Selects <paramref name="length"/> characters at <paramref name="start"/> in the editor and focuses it.</summary>
+    public void Select(int start, int length)
+    {
+        start = Math.Clamp(start, 0, Document.TextLength);
+        length = Math.Clamp(length, 0, Document.TextLength - start);
+        CaretOffset = start;
+        SelectionStart = start;
+        SelectionLength = length;
+        SelectRequested?.Invoke(this, (start, length));
+    }
+
     /// <summary>"Ln 3, Col 14".</summary>
     public string CursorText => $"Ln {CaretLine}, Col {CaretColumn}";
 

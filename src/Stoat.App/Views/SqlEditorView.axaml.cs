@@ -48,6 +48,7 @@ public partial class SqlEditorView : UserControl
         area.AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
         area.TextEntered += OnTextEntered;
         area.Caret.PositionChanged += OnCaretChanged;
+        area.SelectionChanged += OnSelectionChanged;
         area.TextView.ScrollOffsetChanged += (_, _) => PlacePopup();
         area.LostFocus += (_, _) => _tabs?.Completion.Close();
         CompletionList.AddHandler(PointerPressedEvent, OnCompletionPressed, RoutingStrategies.Tunnel);
@@ -108,6 +109,7 @@ public partial class SqlEditorView : UserControl
             _tab.InsertTextRequested -= OnInsertText;
             _tab.FocusRequested -= OnFocusRequested;
             _tab.FormatRequested -= OnFormatRequested;
+            _tab.SelectRequested -= OnSelectRequested;
         }
 
         _tab = tab;
@@ -126,6 +128,7 @@ public partial class SqlEditorView : UserControl
         tab.InsertTextRequested += OnInsertText;
         tab.FocusRequested += OnFocusRequested;
         tab.FormatRequested += OnFormatRequested;
+        tab.SelectRequested += OnSelectRequested;
 
         var line = Math.Clamp(tab.CaretLine, 1, document.LineCount);
         var column = Math.Clamp(tab.CaretColumn, 1, document.GetLineByNumber(line).Length + 1);
@@ -162,6 +165,25 @@ public partial class SqlEditorView : UserControl
     private void OnInsertText(object? sender, string text)
     {
         Editor.TextArea.Selection.ReplaceSelectionWithText(text);
+    }
+
+    private void OnSelectionChanged(object? sender, EventArgs e)
+    {
+        if (_tab is not null)
+        {
+            _tab.SelectionStart = Editor.SelectionStart;
+            _tab.SelectionLength = Editor.SelectionLength;
+        }
+    }
+
+    private void OnSelectRequested(object? sender, (int Start, int Length) range)
+    {
+        var start = Math.Clamp(range.Start, 0, Editor.Document.TextLength);
+        var length = Math.Clamp(range.Length, 0, Editor.Document.TextLength - start);
+        Editor.Select(start, length);
+        Editor.CaretOffset = start + length;
+        Editor.TextArea.Caret.BringCaretToView();
+        Dispatcher.UIThread.Post(() => Editor.TextArea.Focus(), DispatcherPriority.Input);
     }
 
     private void OnFocusRequested(object? sender, EventArgs e) =>
@@ -249,6 +271,7 @@ public partial class SqlEditorView : UserControl
             var caret = Editor.TextArea.Caret;
             _tab.CaretLine = caret.Line;
             _tab.CaretColumn = caret.Column;
+            _tab.CaretOffset = caret.Offset;
         }
 
         // Typing and moving both land here: refresh an open popover once the edit has settled.

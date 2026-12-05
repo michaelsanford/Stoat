@@ -1,0 +1,808 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Stoat.App.Services;
+using Stoat.Core.Auth;
+using Stoat.Core.Connections;
+using Stoat.Core.Execution;
+using Stoat.Core.History;
+using Stoat.Core.Schema;
+using Stoat.Core.Sql;
+
+namespace Stoat.App.ViewModels;
+
+/// <summary>Results-pane tabs.</summary>
+public enum ResultsTab
+{
+    Results = 0,
+    Messages = 1,
+    Plan = 2,
+    History = 3,
+}
+
+/// <summary>The inline guard before a write on a protected connection: the connection name typed exactly.</summary>
+public sealed partial class WriteGuardViewModel : ObservableObject
+{
+    public WriteGuardViewModel(QueryTabViewModel tab, QueryMode mode, IReadOnlyList<SqlStatement> statements, string source, ConnectionProfile connection)
+    {
+        Tab = tab;
+        Mode = mode;
+        Statements = statements;
+        Source = source;
+        Connection = connection;
+        Verb = statements.FirstOrDefault(s => s.IsWrite).Verb is { Length: > 0 } v ? v : "statement";
+    }
+
+    public QueryTabViewModel Tab { get; }
+
+    public QueryMode Mode { get; }
+
+    public IReadOnlyList<SqlStatement> Statements { get; }
+
+    public string Source { get; }
+
+    public ConnectionProfile Connection { get; }
+
+    /// <summary>The write's verb, e.g. UPDATE or CREATE INDEX ASYNC.</summary>
+    public string Verb { get; }
+
+    public string Expected => Connection.Name;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanConfirm))]
+    [NotifyCanExecuteChangedFor(nameof(ConfirmCommand))]
+    public partial string Typed { get; set; } = string.Empty;
+
+    public bool CanConfirm => string.Equals(Typed, Expected, StringComparison.Ordinal);
+
+    /// <summary>"Run UPDATE".</summary>
+    public string ConfirmLabel => Mode == QueryMode.Explain ? $"Explain {Verb}" : $"Run {Verb}";
+
+    public string Title => Mode == QueryMode.Explain
+        ? $"EXPLAIN ANALYZE runs this {Verb} on {Connection.Name}, then rolls it back. Type the connection name to run."
+        : $"This {Verb} writes to {Connection.Name}. Type the connection name to run.";
+
+    public string Prompt => $"Type {Connection.Name} to confirm.";
+
+    /// <summary>"Write on PROD", or "Confirm write" on another protected connection.</summary>
+    public string Lead => Connection.Environment == EnvironmentKind.Prod ? "Write on PROD" : "Confirm write";
+
+    public string BatchNote => Statements.Count(s => s.IsWrite) is var n and > 1 ? $"{n} statements in this run change data or schema." : string.Empty;
+
+    public bool HasBatchNote => BatchNote.Length > 0;
+
+    /// <summary>Raised by Confirm once the name matches.</summary>
+    public event EventHandler? Confirmed;
+
+    public event EventHandler? Dismissed;
+
+    [RelayCommand(CanExecute = nameof(CanConfirm))]
+    public void Confirm() => Confirmed?.Invoke(this, EventArgs.Empty);
+
+    [RelayCommand]
+    public void Dismiss() => Dismissed?.Invoke(this, EventArgs.Empty);
+}
+
+/// <summary>A history entry in the History tab.</summary>
+public sealed class HistoryItemViewModel(QueryHistoryEntry entry)
+{
+    public QueryHistoryEntry Entry { get; } = entry;
+
+    /// <summary>The SQL on one line, shortened.</summary>
+    public string Preview
+    {
+        get
+        {
+            var flat = string.Join(' ', Entry.Sql.Split((char[])['\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            return flat.Length > 160 ? flat[..159] + "…" : flat;
+        }
+    }
+
+    /// <summary>"2026-12-05 14:03".</summary>
+    public string When => Entry.At.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>"4 rows · 340 ms", "Error 42703 · 120 ms", "Cancelled · 50 ms".</summary>
+    public string Summary => Entry.Outcome switch
+    {
+        QueryOutcome.Cancelled => "Cancelled · " + ResultSetViewModel.Milliseconds(Entry.Elapsed),
+        QueryOutcome.Failed => $"Error{(Entry.SqlState is { } s ? " " + s : string.Empty)} · {ResultSetViewModel.Milliseconds(Entry.Elapsed)}",
+        _ => (Entry.Rows is { } n ? QueryRunViewModel.Rows(n) + " · " : string.Empty) + ResultSetViewModel.Milliseconds(Entry.Elapsed),
+    };
+
+    public bool Failed => Entry.Outcome == QueryOutcome.Failed;
+
+    public bool Cancelled => Entry.Outcome == QueryOutcome.Cancelled;
+
+    public string AutomationName => $"{Preview}, {When}, {Summary}";
+}
+
+/// <summary>
+/// Runs the selected tab's SQL: the selection, or the statement at the caret. Refuses writes on read-only connections,
+/// asks for the connection name before writes on protected ones, keeps the elapsed time live, and records each run in
+/// the connection's history. Runs happen on the thread pool and are cancellable; results are posted to the UI thread.
+/// </summary>
+public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
+{
+    public static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(100);
+
+    private readonly QueryTabsViewModel _tabs;
+    private readonly ConnectionsViewModel _connections;
+    private readonly SchemaCatalogs _catalogs;
+    private readonly IQueryHistoryStore _history;
+    private readonly IExportSaver _exports;
+    private readonly ITextClipboard _clipboard;
+    private readonly IBrowserLauncher _browser;
+    private readonly TimeProvider _time;
+    private readonly IUiDispatcher _ui;
+    private readonly Dictionary<QueryTabViewModel, CancellationTokenSource> _running = [];
+    private ITimer? _ticker;
+    private QueryHost? _host;
+    private QueryTabViewModel? _watched;
+    private QueryRunViewModel? _watchedRun;
+    private int _historyLoad;
+
+    public ExecutionViewModel(
+        QueryTabsViewModel tabs,
+        ConnectionsViewModel connections,
+        SchemaCatalogs catalogs,
+        IQueryHistoryStore history,
+        IExportSaver exports,
+        ITextClipboard clipboard,
+        IBrowserLauncher browser,
+        TimeProvider time,
+        IUiDispatcher ui)
+    {
+        ArgumentNullException.ThrowIfNull(tabs);
+        ArgumentNullException.ThrowIfNull(connections);
+        ArgumentNullException.ThrowIfNull(catalogs);
+        ArgumentNullException.ThrowIfNull(history);
+        ArgumentNullException.ThrowIfNull(exports);
+        ArgumentNullException.ThrowIfNull(clipboard);
+        ArgumentNullException.ThrowIfNull(browser);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(ui);
+        _tabs = tabs;
+        _connections = connections;
+        _catalogs = catalogs;
+        _history = history;
+        _exports = exports;
+        _clipboard = clipboard;
+        _browser = browser;
+        _time = time;
+        _ui = ui;
+        _tabs.PropertyChanged += OnTabsChanged;
+        _connections.PropertyChanged += OnConnectionsChanged;
+    }
+
+    /// <summary>Asks the shell to show a results tab.</summary>
+    public event EventHandler<ResultsTab>? ResultsTabRequested;
+
+    /// <summary>Asks the shell to open the connection's settings.</summary>
+    public event EventHandler<ConnectionProfile>? EditConnectionRequested;
+
+    /// <summary>Asks the shell to reveal a table (<c>schema.table</c>) in the explorer.</summary>
+    public event EventHandler<string>? ShowTableRequested;
+
+    /// <summary>The selected tab's run, which the toolbar and results pane show.</summary>
+    public QueryRunViewModel? Current => _tabs.Selected?.Run;
+
+    public bool IsRunning => Current?.IsRunning == true;
+
+    public bool CanRun => _tabs.Selected is { } tab && !IsRunning && Guard is null && tab.Document.TextLength > 0;
+
+    public bool CanCancel => IsRunning;
+
+    /// <summary>"Not run yet", or the current run's telemetry.</summary>
+    public string TelemetryText => Current?.TelemetryText ?? "Not run yet";
+
+    public bool ShowSlow => Current?.IsSlow == true;
+
+    public bool IsTelemetryIdle => Current is null;
+
+    public bool IsTelemetryOk => Current?.State == RunState.Succeeded;
+
+    public bool IsTelemetryWarning => Current is { } c && (c.IsCancelled || (c.HasFailed && c.IsConflict));
+
+    public bool IsTelemetryError => Current is { HasFailed: true, IsConflict: false };
+
+    public ResultsMode ResultsMode => Current?.ResultsMode ?? ResultsMode.Idle;
+
+    public bool IsIdle => ResultsMode == ResultsMode.Idle;
+
+    public bool ShowRunning => ResultsMode == ResultsMode.Running;
+
+    public bool ShowData => ResultsMode == ResultsMode.Data;
+
+    public bool ShowEmpty => ResultsMode == ResultsMode.Empty;
+
+    public bool ShowCommand => ResultsMode == ResultsMode.Command;
+
+    public bool ShowNothing => ResultsMode == ResultsMode.Nothing;
+
+    /// <summary>The grid's row set.</summary>
+    public ResultSetViewModel? ResultSet => Current?.SelectedResultSet;
+
+    /// <summary>The toolbar's environment badge: "orders-prod · admin".</summary>
+    public string ContextText => _tabs.Selected?.Connection is { } c ? $"{c.Name} · {c.DbUser}" : "No connection";
+
+    public EnvironmentKind? ContextEnvironment => _tabs.Selected?.Connection?.Environment;
+
+    public bool IsReadOnlyContext => _tabs.Selected?.Connection?.ReadOnly == true;
+
+    /// <summary>The write guard while it is waiting for the name.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRun), nameof(HasGuard))]
+    [NotifyCanExecuteChangedFor(nameof(RunCommand), nameof(ExplainCommand))]
+    public partial WriteGuardViewModel? Guard { get; private set; }
+
+    public bool HasGuard => Guard is not null;
+
+    /// <summary>Why the last Run did nothing (read-only connection, nothing to run); cleared by the next run.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNotice))]
+    public partial string? Notice { get; private set; }
+
+    public bool HasNotice => Notice is not null;
+
+    /// <summary>The notice offers Edit connection (read-only refusals).</summary>
+    [ObservableProperty]
+    public partial bool NoticeOffersEdit { get; private set; }
+
+    /// <summary>The active connection's history, newest first.</summary>
+    public ObservableCollection<HistoryItemViewModel> History { get; } = [];
+
+    public bool HasHistory => History.Count > 0;
+
+    public string HistoryCaption => _connections.Active is { } a ? $"History · {a.Connection.Name}" : "History";
+
+    /// <summary>The task of the most recent run, for tests.</summary>
+    public Task LastRun { get; private set; } = Task.CompletedTask;
+
+    /// <summary>The task of the most recent history load, for tests.</summary>
+    public Task HistoryLoad { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Called by the shell when the active connection's session changes.</summary>
+    public void SetHost(QueryHost? host)
+    {
+        _host = host;
+        HistoryLoad = LoadHistoryAsync();
+    }
+
+    /// <summary>Ctrl+Enter: the selection, or the statement at the caret.</summary>
+    [RelayCommand(CanExecute = nameof(CanRun))]
+    public void Run() => Start(QueryMode.Run);
+
+    /// <summary>Ctrl+Shift+E: EXPLAIN ANALYZE of the statement at the caret (rolled back).</summary>
+    [RelayCommand(CanExecute = nameof(CanRun))]
+    public void Explain() => Start(QueryMode.Explain);
+
+    /// <summary>Esc while running.</summary>
+    [RelayCommand(CanExecute = nameof(CanCancel))]
+    public void Cancel()
+    {
+        if (_tabs.Selected is { } tab && _running.TryGetValue(tab, out var cts))
+        {
+            cts.Cancel();
+        }
+    }
+
+    [RelayCommand]
+    public void DismissNotice()
+    {
+        Notice = null;
+        NoticeOffersEdit = false;
+    }
+
+    [RelayCommand]
+    public void EditConnection()
+    {
+        DismissNotice();
+        if (_tabs.Selected?.Connection is { } c)
+        {
+            EditConnectionRequested?.Invoke(this, c);
+        }
+    }
+
+    /// <summary>A fix button under an error.</summary>
+    [RelayCommand]
+    public async Task ApplyFixAsync(FixButton? button)
+    {
+        if (button is null || _tabs.Selected is not { Run: { } run } tab)
+        {
+            return;
+        }
+
+        var fix = button.Fix;
+        switch (fix.Kind)
+        {
+            case FixKind.ReplaceText when run.ErrorStatement is { } statement:
+                if (!string.Equals(tab.Sql, run.Source, StringComparison.Ordinal))
+                {
+                    SetNotice("The text changed since this run, so the fix was not applied. Run it again to get a fresh fix.");
+                    return;
+                }
+
+                var start = statement.Start + Math.Clamp(fix.Start, 0, statement.Length);
+                var length = Math.Clamp(fix.Length, 0, statement.End - start);
+                tab.Document.Replace(start, length, fix.Replacement);
+                tab.Select(start, fix.Replacement.Length);
+                break;
+            case FixKind.GoToLine:
+                GoToError(tab, run);
+                break;
+            case FixKind.Retry:
+                Execute(tab, run.Mode, run.Statements, run.Source);
+                break;
+            case FixKind.EditConnection when tab.Connection is { } connection:
+                EditConnectionRequested?.Invoke(this, connection);
+                break;
+            case FixKind.ShowTable when fix.Target is { } table:
+                ShowTableRequested?.Invoke(this, table);
+                break;
+            case FixKind.Docs when Uri.TryCreate(fix.Target, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps:
+                await _browser.OpenAsync(uri);
+                break;
+            default:
+                break;
+        }
+    }
+
+    /// <summary>Opens a history entry in a new tab on the active connection.</summary>
+    [RelayCommand]
+    public void OpenHistory(HistoryItemViewModel? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        var tab = _tabs.NewTab(_connections.Active?.Connection);
+        tab.Sql = item.Entry.Sql;
+        tab.RequestFocus();
+    }
+
+    [RelayCommand]
+    public async Task ClearHistoryAsync()
+    {
+        if (_connections.Active?.Connection is not { } connection)
+        {
+            return;
+        }
+
+        History.Clear();
+        OnPropertyChanged(nameof(HasHistory));
+        await Task.Run(() => _history.ClearAsync(connection.Id, CancellationToken.None));
+    }
+
+    /// <summary>Moves the elapsed times on; the timer calls this every 100 ms while anything runs.</summary>
+    internal void Tick()
+    {
+        var now = _time.GetTimestamp();
+        foreach (var tab in _running.Keys)
+        {
+            if (tab.Run is { IsRunning: true } run)
+            {
+                run.Elapsed = _time.GetElapsedTime(run.StartedTimestamp, now);
+            }
+        }
+
+        RaiseRunState();
+    }
+
+    public void Dispose()
+    {
+        _ticker?.Dispose();
+        _ticker = null;
+        foreach (var cts in _running.Values)
+        {
+            cts.Cancel();
+        }
+
+        _tabs.PropertyChanged -= OnTabsChanged;
+        _connections.PropertyChanged -= OnConnectionsChanged;
+    }
+
+    private void Start(QueryMode mode)
+    {
+        if (_tabs.Selected is not { } tab || IsRunning || Guard is not null)
+        {
+            return;
+        }
+
+        DismissNotice();
+        var source = tab.Sql;
+        IReadOnlyList<SqlStatement> statements;
+        if (tab.SelectionLength > 0 && tab.SelectionStart + tab.SelectionLength <= source.Length)
+        {
+            var offset = tab.SelectionStart;
+            statements = [.. SqlStatements.Split(source.Substring(offset, tab.SelectionLength))
+                .Select(s => new SqlStatement(s.Start + offset, s.Length, s.Kind, s.Verb, s.IsWrite && s.Kind == StatementKind.Explain))];
+        }
+        else
+        {
+            statements = SqlStatements.At(source, tab.CaretOffset) is { } at ? [at] : [];
+        }
+
+        if (statements.Count == 0)
+        {
+            SetNotice("Nothing to run. Write a statement, or put the caret in one.");
+            return;
+        }
+
+        if (mode == QueryMode.Explain && statements.Count > 1)
+        {
+            SetNotice("Explain runs one statement. Select just one, or put the caret in it.");
+            return;
+        }
+
+        if (tab.Connection is null)
+        {
+            if (_connections.Active?.Connection is not { } active)
+            {
+                SetNotice("Choose a connection first.");
+                return;
+            }
+
+            // A tab opened with no connection runs on the active one from now on.
+            tab.Connection = active;
+        }
+
+        var connection = tab.Connection;
+        if (statements.Any(s => s.IsWrite))
+        {
+            var verb = statements.First(s => s.IsWrite).Verb;
+            if (connection.ReadOnly)
+            {
+                SetNotice(
+                    mode == QueryMode.Explain
+                        ? $"{connection.Name} is read-only, and EXPLAIN ANALYZE runs the {verb}. Edit the connection to allow writes."
+                        : $"{connection.Name} is read-only, so the {verb} was not run. Edit the connection to allow writes.",
+                    offerEdit: true);
+                return;
+            }
+
+            if (connection.Environment == EnvironmentKind.Prod || connection.ConfirmWrites)
+            {
+                var guard = new WriteGuardViewModel(tab, mode, statements, source, connection);
+                guard.Confirmed += (_, _) =>
+                {
+                    Guard = null;
+                    Execute(guard.Tab, guard.Mode, guard.Statements, guard.Source);
+                };
+                guard.Dismissed += (_, _) =>
+                {
+                    Guard = null;
+                    guard.Tab.RequestFocus();
+                };
+                Guard = guard;
+                return;
+            }
+        }
+
+        Execute(tab, mode, statements, source);
+    }
+
+    private void Execute(QueryTabViewModel tab, QueryMode mode, IReadOnlyList<SqlStatement> statements, string source)
+    {
+        if (_running.ContainsKey(tab))
+        {
+            return;
+        }
+
+        if (tab.Connection is not { } connection || _host is not { } host || host.Connection.Id != connection.Id)
+        {
+            SetNotice($"{tab.Connection?.Name ?? "This tab's connection"} is not connected. Choose it in the explorer, then run again.");
+            return;
+        }
+
+        var lease = host.Acquire();
+        if (lease is null)
+        {
+            SetNotice("The connection is changing. Run again in a moment.");
+            return;
+        }
+
+        var run = new QueryRunViewModel(mode, source, statements, _time.GetTimestamp());
+        var cts = new CancellationTokenSource();
+        _running[tab] = cts;
+        tab.Run = run;
+        tab.IsRunning = true;
+        tab.HasError = false;
+        tab.ErrorLine = null;
+        EnsureTicker();
+        ResultsTabRequested?.Invoke(this, mode == QueryMode.Explain ? ResultsTab.Plan : ResultsTab.Results);
+        RaiseRunState();
+        LastRun = RunAsync(tab, run, connection, lease, cts);
+    }
+
+    private async Task RunAsync(QueryTabViewModel tab, QueryRunViewModel run, ConnectionProfile connection, QueryHost.Lease lease, CancellationTokenSource cts)
+    {
+        QueryBatchResult? result = null;
+        Exception? failure = null;
+        try
+        {
+            var executor = lease.Executor;
+            result = await Task.Run(() => executor.ExecuteAsync(run.Request, cts.Token), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or AuthException or ObjectDisposedException)
+        {
+            failure = ex;
+        }
+        finally
+        {
+            lease.Dispose();
+        }
+
+        var elapsed = _time.GetElapsedTime(run.StartedTimestamp);
+        var done = new TaskCompletionSource();
+        _ui.Post(() =>
+        {
+            try
+            {
+                Finish(tab, run, connection, result, failure, elapsed);
+            }
+            finally
+            {
+                done.TrySetResult();
+            }
+        });
+        await done.Task.ConfigureAwait(false);
+    }
+
+    private void Finish(QueryTabViewModel tab, QueryRunViewModel run, ConnectionProfile connection, QueryBatchResult? result, Exception? failure, TimeSpan elapsed)
+    {
+        if (_running.Remove(tab, out var cts))
+        {
+            cts.Dispose();
+        }
+
+        var catalogue = _catalogs.Get(connection);
+        ErrorAdvice Advise(QueryError e, string text) => QueryErrorAdvisor.Advise(e, text, catalogue);
+        switch (failure)
+        {
+            case OperationCanceledException:
+                run.Cancel(elapsed);
+                break;
+            case AuthException auth:
+                run.Fail(auth.Message, elapsed, Advise);
+                break;
+            case ObjectDisposedException:
+                run.Fail("The connection closed while the statement was running.", elapsed, Advise);
+                break;
+            default:
+                run.Complete(result!, elapsed, Advise, r => new ResultSetViewModel(r, _exports, _clipboard, tab.Title));
+                break;
+        }
+
+        tab.IsRunning = false;
+        tab.HasError = run.HasFailed;
+        tab.ErrorLine = run.ErrorLine;
+        if (_running.Count == 0)
+        {
+            _ticker?.Dispose();
+            _ticker = null;
+        }
+
+        if (ReferenceEquals(tab, _tabs.Selected))
+        {
+            var target = run.HasFailed || run.IsCancelled ? ResultsTab.Messages
+                : run.Mode == QueryMode.Explain ? ResultsTab.Plan
+                : ResultsTab.Results;
+            ResultsTabRequested?.Invoke(this, target);
+        }
+
+        RaiseRunState();
+        Record(connection, run);
+    }
+
+    private void Record(ConnectionProfile connection, QueryRunViewModel run)
+    {
+        var entry = new QueryHistoryEntry(
+            connection.Id,
+            _time.GetUtcNow(),
+            run.SqlText,
+            run.State switch
+            {
+                RunState.Cancelled => QueryOutcome.Cancelled,
+                RunState.Failed => QueryOutcome.Failed,
+                _ => QueryOutcome.Succeeded,
+            },
+            run.Elapsed,
+            run.RowTotal,
+            run.Error?.SqlState);
+        if (_connections.Active?.Connection.Id == connection.Id)
+        {
+            History.Insert(0, new HistoryItemViewModel(QueryHistory.Prepare(entry)));
+            while (History.Count > QueryHistory.MaxEntries)
+            {
+                History.RemoveAt(History.Count - 1);
+            }
+
+            OnPropertyChanged(nameof(HasHistory));
+        }
+
+        _ = AppendQuietlyAsync(entry);
+    }
+
+    private async Task AppendQuietlyAsync(QueryHistoryEntry entry)
+    {
+        try
+        {
+            await Task.Run(() => _history.AppendAsync(entry, CancellationToken.None)).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // History is a convenience: a full disk must not fail the run.
+        }
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        var load = Interlocked.Increment(ref _historyLoad);
+        var connection = _connections.Active?.Connection;
+        IReadOnlyList<QueryHistoryEntry> entries = [];
+        if (connection is not null)
+        {
+            try
+            {
+                entries = await Task.Run(() => _history.LoadAsync(connection.Id, CancellationToken.None)).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                entries = [];
+            }
+        }
+
+        var done = new TaskCompletionSource();
+        _ui.Post(() =>
+        {
+            if (Volatile.Read(ref _historyLoad) == load)
+            {
+                History.Clear();
+                foreach (var e in entries)
+                {
+                    History.Add(new HistoryItemViewModel(e));
+                }
+
+                OnPropertyChanged(nameof(HasHistory));
+                OnPropertyChanged(nameof(HistoryCaption));
+            }
+
+            done.TrySetResult();
+        });
+        await done.Task.ConfigureAwait(false);
+    }
+
+    private static void GoToError(QueryTabViewModel tab, QueryRunViewModel run)
+    {
+        if (run.ErrorOffset is { } offset && string.Equals(tab.Sql, run.Source, StringComparison.Ordinal))
+        {
+            tab.Select(offset, run.ErrorLength);
+        }
+        else if (run.ErrorLine is { } line && line <= tab.Document.LineCount)
+        {
+            var l = tab.Document.GetLineByNumber(line);
+            tab.Select(l.Offset + Math.Min((run.ErrorColumn ?? 1) - 1, l.Length), 0);
+        }
+        else
+        {
+            tab.RequestFocus();
+        }
+    }
+
+    private void SetNotice(string text, bool offerEdit = false)
+    {
+        Notice = text;
+        NoticeOffersEdit = offerEdit;
+    }
+
+    private void EnsureTicker()
+    {
+        _ticker ??= _time.CreateTimer(_ => _ui.Post(Tick), null, TickInterval, TickInterval);
+    }
+
+    private void OnTabsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(QueryTabsViewModel.Selected))
+        {
+            return;
+        }
+
+        if (_watched is not null)
+        {
+            _watched.PropertyChanged -= OnSelectedTabChanged;
+        }
+
+        _watched = _tabs.Selected;
+        if (_watched is not null)
+        {
+            _watched.PropertyChanged += OnSelectedTabChanged;
+        }
+
+        // The guard belongs to the tab it was raised in.
+        Guard = null;
+        DismissNotice();
+        RaiseRunState();
+        OnPropertyChanged(nameof(ContextText));
+        OnPropertyChanged(nameof(ContextEnvironment));
+        OnPropertyChanged(nameof(IsReadOnlyContext));
+    }
+
+    private void OnSelectedTabChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(QueryTabViewModel.Run) or nameof(QueryTabViewModel.IsRunning):
+                RaiseRunState();
+                break;
+            case nameof(QueryTabViewModel.Sql):
+                OnPropertyChanged(nameof(CanRun));
+                RunCommand.NotifyCanExecuteChanged();
+                ExplainCommand.NotifyCanExecuteChanged();
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void OnConnectionsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ConnectionsViewModel.Active))
+        {
+            OnPropertyChanged(nameof(HistoryCaption));
+            OnPropertyChanged(nameof(ContextText));
+            OnPropertyChanged(nameof(ContextEnvironment));
+            OnPropertyChanged(nameof(IsReadOnlyContext));
+        }
+    }
+
+    private void OnRunChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(QueryRunViewModel.SelectedResultSet) or nameof(QueryRunViewModel.ResultsMode) or "")
+        {
+            OnPropertyChanged(nameof(ResultSet));
+            OnPropertyChanged(nameof(ResultsMode));
+        }
+    }
+
+    private void RaiseRunState()
+    {
+        if (!ReferenceEquals(_watchedRun, Current))
+        {
+            if (_watchedRun is not null)
+            {
+                _watchedRun.PropertyChanged -= OnRunChanged;
+            }
+
+            _watchedRun = Current;
+            if (_watchedRun is not null)
+            {
+                _watchedRun.PropertyChanged += OnRunChanged;
+            }
+        }
+
+        OnPropertyChanged(nameof(Current));
+        OnPropertyChanged(nameof(IsRunning));
+        OnPropertyChanged(nameof(CanRun));
+        OnPropertyChanged(nameof(CanCancel));
+        OnPropertyChanged(nameof(TelemetryText));
+        OnPropertyChanged(nameof(ShowSlow));
+        OnPropertyChanged(nameof(IsTelemetryIdle));
+        OnPropertyChanged(nameof(IsTelemetryOk));
+        OnPropertyChanged(nameof(IsTelemetryWarning));
+        OnPropertyChanged(nameof(IsTelemetryError));
+        OnPropertyChanged(nameof(ResultsMode));
+        OnPropertyChanged(nameof(IsIdle));
+        OnPropertyChanged(nameof(ShowRunning));
+        OnPropertyChanged(nameof(ShowData));
+        OnPropertyChanged(nameof(ShowEmpty));
+        OnPropertyChanged(nameof(ShowCommand));
+        OnPropertyChanged(nameof(ShowNothing));
+        OnPropertyChanged(nameof(ResultSet));
+        RunCommand.NotifyCanExecuteChanged();
+        ExplainCommand.NotifyCanExecuteChanged();
+        CancelCommand.NotifyCanExecuteChanged();
+    }
+}

@@ -5,6 +5,8 @@ using Stoat.Core.Auth;
 using Stoat.Core.Aws;
 using Stoat.Core.Clusters;
 using Stoat.Core.Connections;
+using Stoat.Core.Execution;
+using Stoat.Core.History;
 using Stoat.Core.Schema;
 
 namespace Stoat.App.Composition;
@@ -26,7 +28,9 @@ public static partial class UnboundBackends
             connectionTester: _ => new UnboundConnectionTester(),
             tokenSessions: _ => new UnboundTokenSessionFactory(),
             ssoSignIn: _ => new UnboundSsoSignIn(),
-            schemaIntrospectors: _ => new UnboundSchemaIntrospectorFactory());
+            schemaIntrospectors: _ => new UnboundSchemaIntrospectorFactory(),
+            queryExecutors: _ => new UnboundQueryExecutorFactory(),
+            queryHistory: _ => new InMemoryQueryHistoryStore());
 
     private static AuthException NotBound(string what) =>
         new(AuthFailureKind.Unknown, Code, $"{what} is not bound in this build.");
@@ -174,5 +178,22 @@ public static partial class UnboundBackends
 
         private static IntrospectionException NotBoundCatalogue() =>
             new(null, "Schema introspection is not bound in this build.", null, null);
+    }
+
+    private sealed class UnboundQueryExecutorFactory : IQueryExecutorFactory
+    {
+        public IQueryExecutor Create(ITokenSession session) => new UnboundQueryExecutor(session.Connection);
+    }
+
+    private sealed class UnboundQueryExecutor(ConnectionProfile connection) : IQueryExecutor
+    {
+        public ConnectionProfile Connection { get; } = connection;
+
+        public Task<QueryBatchResult> ExecuteAsync(QueryRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(new QueryBatchResult(
+                [],
+                new QueryError(0, null, "Running queries is not bound in this build.", null, null, null, QueryErrorKind.Connection)));
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }
