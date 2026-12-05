@@ -1,0 +1,59 @@
+namespace Stoat.Core.Settings;
+
+/// <summary>Platform folders where Stoat keeps per-user state. Connection metadata and settings only, never secrets.</summary>
+public static class AppPaths
+{
+    /// <summary>Folder name used on Windows and macOS.</summary>
+    public const string AppName = "Stoat";
+
+    /// <summary>Folder name used on Linux, following XDG convention.</summary>
+    public const string XdgAppName = "stoat";
+
+    /// <summary>The per-user configuration folder for the current platform. Not created by this call.</summary>
+    public static string ConfigDirectory => Resolve(
+        CurrentPlatform,
+        Environment.GetEnvironmentVariable,
+        Environment.GetFolderPath);
+
+    internal static HostPlatform CurrentPlatform =>
+        OperatingSystem.IsWindows() ? HostPlatform.Windows
+        : OperatingSystem.IsMacOS() ? HostPlatform.MacOS
+        : HostPlatform.Linux;
+
+    /// <summary>Resolves the configuration folder for a platform; the lookups are injectable for tests.</summary>
+    internal static string Resolve(
+        HostPlatform platform,
+        Func<string, string?> getEnvironmentVariable,
+        Func<Environment.SpecialFolder, string> getFolderPath)
+    {
+        ArgumentNullException.ThrowIfNull(getEnvironmentVariable);
+        ArgumentNullException.ThrowIfNull(getFolderPath);
+        var home = getFolderPath(Environment.SpecialFolder.UserProfile);
+        switch (platform)
+        {
+            case HostPlatform.Windows:
+                var appData = getEnvironmentVariable("APPDATA");
+                if (string.IsNullOrWhiteSpace(appData))
+                {
+                    appData = getFolderPath(Environment.SpecialFolder.ApplicationData);
+                }
+
+                return Path.Combine(appData, AppName);
+            case HostPlatform.MacOS:
+                return Path.Combine(home, "Library", "Application Support", AppName);
+            default:
+                // The XDG base directory spec says relative values must be ignored.
+                var xdg = getEnvironmentVariable("XDG_CONFIG_HOME");
+                var root = !string.IsNullOrWhiteSpace(xdg) && Path.IsPathRooted(xdg) ? xdg : Path.Combine(home, ".config");
+                return Path.Combine(root, XdgAppName);
+        }
+    }
+}
+
+/// <summary>Desktop platforms with distinct folder conventions.</summary>
+internal enum HostPlatform
+{
+    Windows,
+    MacOS,
+    Linux,
+}

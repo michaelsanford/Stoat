@@ -1,0 +1,65 @@
+using Stoat.Core.Settings;
+
+namespace Stoat.Core.Tests;
+
+public sealed class AppPathsTests
+{
+    private static readonly string Home = Path.Combine(Path.GetTempPath(), "home");
+
+    private static string Folder(Environment.SpecialFolder folder) => folder switch
+    {
+        Environment.SpecialFolder.UserProfile => Home,
+        Environment.SpecialFolder.ApplicationData => Path.Combine(Home, "AppData", "Roaming"),
+        _ => throw new ArgumentOutOfRangeException(nameof(folder)),
+    };
+
+    private static Func<string, string?> Env(params (string Key, string Value)[] vars) =>
+        key => vars.FirstOrDefault(v => v.Key == key).Value;
+
+    [Fact]
+    public void Windows_uses_appdata()
+    {
+        var appData = Path.Combine(Home, "Roaming");
+        var path = AppPaths.Resolve(HostPlatform.Windows, Env(("APPDATA", appData)), Folder);
+        Assert.Equal(Path.Combine(appData, "Stoat"), path);
+    }
+
+    [Fact]
+    public void Windows_without_appdata_variable_uses_known_folder()
+    {
+        var path = AppPaths.Resolve(HostPlatform.Windows, Env(), Folder);
+        Assert.Equal(Path.Combine(Home, "AppData", "Roaming", "Stoat"), path);
+    }
+
+    [Fact]
+    public void MacOS_uses_application_support()
+    {
+        var path = AppPaths.Resolve(HostPlatform.MacOS, Env(), Folder);
+        Assert.Equal(Path.Combine(Home, "Library", "Application Support", "Stoat"), path);
+    }
+
+    [Fact]
+    public void Linux_uses_xdg_config_home_when_absolute()
+    {
+        var xdg = Path.Combine(Home, "xdg");
+        var path = AppPaths.Resolve(HostPlatform.Linux, Env(("XDG_CONFIG_HOME", xdg)), Folder);
+        Assert.Equal(Path.Combine(xdg, "stoat"), path);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("relative/config")]
+    public void Linux_falls_back_to_dot_config(string? xdg)
+    {
+        var path = AppPaths.Resolve(HostPlatform.Linux, xdg is null ? Env() : Env(("XDG_CONFIG_HOME", xdg)), Folder);
+        Assert.Equal(Path.Combine(Home, ".config", "stoat"), path);
+    }
+
+    [Fact]
+    public void Current_platform_folder_ends_with_app_name()
+    {
+        var name = Path.GetFileName(AppPaths.ConfigDirectory);
+        Assert.Equal(OperatingSystem.IsLinux() ? "stoat" : "Stoat", name);
+    }
+}
