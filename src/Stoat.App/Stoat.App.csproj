@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Stoat.App</RootNamespace>
+    <AssemblyName>Stoat.App</AssemblyName>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Stoat.Core\Stoat.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+    <InternalsVisibleTo Include="Stoat.App.Tests" />
+  </ItemGroup>
+
+  <!--
+    Theme resources are generated from design/tokens.json by tools/Stoat.TokenGen and committed under
+    Themes/Generated, because design/ is a local reference that is not in the repository. The generator runs
+    whenever the token file is present and newer than the outputs; elsewhere (CI) the committed files are used.
+  -->
+  <PropertyGroup>
+    <StoatTokensFile>$(RepoRoot)design/tokens.json</StoatTokensFile>
+    <StoatTokenGenProject>$(RepoRoot)tools/Stoat.TokenGen/Stoat.TokenGen.csproj</StoatTokenGenProject>
+    <StoatThemesOutDir>$(MSBuildProjectDirectory)/Themes/Generated</StoatThemesOutDir>
+  </PropertyGroup>
+
+  <Target Name="StoatBuildTokenGen" BeforeTargets="CoreCompile" Condition="Exists('$(StoatTokensFile)')">
+    <MSBuild Projects="$(StoatTokenGenProject)" Targets="Build"
+             Properties="Configuration=$(Configuration)"
+             RemoveProperties="RuntimeIdentifier;SelfContained;PublishSingleFile;PublishTrimmed;PublishReadyToRun">
+      <Output TaskParameter="TargetOutputs" ItemName="_StoatTokenGenAssembly" />
+    </MSBuild>
+  </Target>
+
+  <Target Name="StoatGenerateThemes" AfterTargets="StoatBuildTokenGen" BeforeTargets="CoreCompile"
+          Condition="Exists('$(StoatTokensFile)')"
+          Inputs="$(StoatTokensFile);@(_StoatTokenGenAssembly)"
+          Outputs="$(StoatThemesOutDir)/Tokens.axaml">
+    <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; &quot;@(_StoatTokenGenAssembly)&quot; &quot;$(StoatTokensFile)&quot; &quot;$(StoatThemesOutDir)&quot; --assembly $(AssemblyName) --namespace $(RootNamespace).Themes --folder Themes/Generated --embed &quot;JetBrains Mono=avares://$(AssemblyName)/Assets/Fonts#JetBrains Mono&quot;" />
+    <Touch Files="$(StoatThemesOutDir)/Tokens.axaml" />
+  </Target>
+</Project>

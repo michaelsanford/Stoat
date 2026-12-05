@@ -1,0 +1,58 @@
+<!-- Generated from design/tokens.json by tools/Stoat.TokenGen. Do not edit. -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Spacing -->
+  <x:Double x:Key="Space1">4</x:Double>
+  <x:Double x:Key="Space2">8</x:Double>
+  <x:Double x:Key="Space3">12</x:Double>
+  <x:Double x:Key="Space4">16</x:Double>
+  <x:Double x:Key="Space6">24</x:Double>
+  <!-- Sizes -->
+  <x:Double x:Key="RowTree">22</x:Double>
+  <x:Double x:Key="RowGrid">24</x:Double>
+  <x:Double x:Key="ControlH">26</x:Double>
+  <x:Double x:Key="TabH">32</x:Double>
+  <x:Double x:Key="BarH">24</x:Double>
+  <!-- Radii -->
+  <CornerRadius x:Key="RadiusNone">0</CornerRadius>
+  <CornerRadius x:Key="RadiusSm">2</CornerRadius>
+  <CornerRadius x:Key="RadiusMd">4</CornerRadius>
+  <!-- Families -->
+  <FontFamily x:Key="FontSans">Segoe UI Variable Text, Segoe UI, SF Pro Text, Ubuntu</FontFamily>
+  <FontFamily x:Key="FontMono">avares://Stoat.App/Assets/Fonts#JetBrains Mono, Cascadia Code, Cascadia Mono, SF Mono, Menlo, Consolas</FontFamily>
+  <!-- Type styles -->
+  <FontFamily x:Key="UiTitleFontFamily">Segoe UI Variable Text, Segoe UI, SF Pro Text, Ubuntu</FontFamily>
+  <x:Double x:Key="UiTitleFontSize">14</x:Double>
+  <x:Double x:Key="UiTitleLineHeight">20</x:Double>
+  <FontWeight x:Key="UiTitleFontWeight">600</FontWeight>
+  <x:Double x:Key="UiTitleLetterSpacing">0</x:Double>
+  <FontFamily x:Key="UiBodyFontFamily">Segoe UI Variable Text, Segoe UI, SF Pro Text, Ubuntu</FontFamily>
+  <x:Double x:Key="UiBodyFontSize">13</x:Double>
+  <x:Double x:Key="UiBodyLineHeight">18</x:Double>
+  <FontWeight x:Key="UiBodyFontWeight">400</FontWeight>
+  <x:Double x:Key="UiBodyLetterSpacing">0</x:Double>
+  <FontFamily x:Key="UiDenseFontFamily">Segoe UI Variable Text, Segoe UI, SF Pro Text, Ubuntu</FontFamily>
+  <x:Double x:Key="UiDenseFontSize">12</x:Double>
+  <x:Double x:Key="UiDenseLineHeight">16</x:Double>
+  <FontWeight x:Key="UiDenseFontWeight">400</FontWeight>
+  <x:Double x:Key="UiDenseLetterSpacing">0</x:Double>
+  <FontFamily x:Key="UiLabelFontFamily">Segoe UI Variable Text, Segoe UI, SF Pro Text, Ubuntu</FontFamily>
+  <x:Double x:Key="UiLabelFontSize">11</x:Double>
+  <x:Double x:Key="UiLabelLineHeight">14</x:Double>
+  <FontWeight x:Key="UiLabelFontWeight">600</FontWeight>
+  <x:Double x:Key="UiLabelLetterSpacing">0.66</x:Double>
+  <FontFamily x:Key="CodeEditorFontFamily">avares://Stoat.App/Assets/Fonts#JetBrains Mono, Cascadia Code, Cascadia Mono, SF Mono, Menlo, Consolas</FontFamily>
+  <x:Double x:Key="CodeEditorFontSize">13</x:Double>
+  <x:Double x:Key="CodeEditorLineHeight">18.85</x:Double>
+  <FontWeight x:Key="CodeEditorFontWeight">400</FontWeight>
+  <x:Double x:Key="CodeEditorLetterSpacing">0</x:Double>
+  <FontFamily x:Key="CodeGridFontFamily">avares://Stoat.App/Assets/Fonts#JetBrains Mono, Cascadia Code, Cascadia Mono, SF Mono, Menlo, Consolas</FontFamily>
+  <x:Double x:Key="CodeGridFontSize">12</x:Double>
+  <x:Double x:Key="CodeGridLineHeight">16</x:Double>
+  <FontWeight x:Key="CodeGridFontWeight">400</FontWeight>
+  <x:Double x:Key="CodeGridLetterSpacing">0</x:Double>
+  <FontFamily x:Key="CodeMetaFontFamily">avares://Stoat.App/Assets/Fonts#JetBrains Mono, Cascadia Code, Cascadia Mono, SF Mono, Menlo, Consolas</FontFamily>
+  <x:Double x:Key="CodeMetaFontSize">11</x:Double>
+  <x:Double x:Key="CodeMetaLineHeight">14</x:Double>
+  <FontWeight x:Key="CodeMetaFontWeight">400</FontWeight>
+  <x:Double x:Key="CodeMetaLetterSpacing">0</x:Double>
+</ResourceDictionary>

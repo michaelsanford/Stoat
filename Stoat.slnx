@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Stoat.App/Stoat.App.csproj" />
     <Project Path="src/Stoat.Core/Stoat.Core.csproj" />
   </Folder>
   <Folder Name="/tools/">

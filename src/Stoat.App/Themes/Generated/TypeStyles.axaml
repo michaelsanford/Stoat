@@ -1,0 +1,52 @@
+<!-- Generated from design/tokens.json by tools/Stoat.TokenGen. Do not edit. -->
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="TextBlock.ui-title">
+    <Setter Property="FontFamily" Value="{StaticResource UiTitleFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource UiTitleFontSize}" />
+    <Setter Property="LineHeight" Value="{StaticResource UiTitleLineHeight}" />
+    <Setter Property="FontWeight" Value="{StaticResource UiTitleFontWeight}" />
+    <Setter Property="LetterSpacing" Value="{StaticResource UiTitleLetterSpacing}" />
+  </Style>
+  <Style Selector="TextBlock.ui-body">
+    <Setter Property="FontFamily" Value="{StaticResource UiBodyFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource UiBodyFontSize}" />
+    <Setter Property="LineHeight" Value="{StaticResource UiBodyLineHeight}" />
+    <Setter Property="FontWeight" Value="{StaticResource UiBodyFontWeight}" />
+    <Setter Property="LetterSpacing" Value="{StaticResource UiBodyLetterSpacing}" />
+  </Style>
+  <Style Selector="TextBlock.ui-dense">
+    <Setter Property="FontFamily" Value="{StaticResource UiDenseFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource UiDenseFontSize}" />
+    <Setter Property="LineHeight" Value="{StaticResource UiDenseLineHeight}" />
+    <Setter Property="FontWeight" Value="{StaticResource UiDenseFontWeight}" />
+    <Setter Property="LetterSpacing" Value="{StaticResource UiDenseLetterSpacing}" />
+  </Style>
+  <Style Selector="TextBlock.ui-label">
+    <Setter Property="FontFamily" Value="{StaticResource UiLabelFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource UiLabelFontSize}" />
+    <Setter Property="LineHeight" Value="{StaticResource UiLabelLineHeight}" />
+    <Setter Property="FontWeight" Value="{StaticResource UiLabelFontWeight}" />
+    <Setter Property="LetterSpacing" Value="{StaticResource UiLabelLetterSpacing}" />
+  </Style>
+  <Style Selector="TextBlock.code-editor">
+    <Setter Property="FontFamily" Value="{StaticResource CodeEditorFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource CodeEditorFontSize}" />
+    <Setter Property="LineHeight" Value="{StaticResource CodeEditorLineHeight}" />
+    <Setter Property="FontWeight" Value="{StaticResource CodeEditorFontWeight}" />
+    <Setter Property="LetterSpacing" Value="{StaticResource CodeEditorLetterSpacing}" />
+  </Style>
+  <Style Selector="TextBlock.code-grid">
+    <Setter Property="FontFamily" Value="{StaticResource CodeGridFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource CodeGridFontSize}" />
+    <Setter Property="LineHeight" Value="{StaticResource CodeGridLineHeight}" />
+    <Setter Property="FontWeight" Value="{StaticResource CodeGridFontWeight}" />
+    <Setter Property="LetterSpacing" Value="{StaticResource CodeGridLetterSpacing}" />
+  </Style>
+  <Style Selector="TextBlock.code-meta">
+    <Setter Property="FontFamily" Value="{StaticResource CodeMetaFontFamily}" />
+    <Setter Property="FontSize" Value="{StaticResource CodeMetaFontSize}" />
+    <Setter Property="LineHeight" Value="{StaticResource CodeMetaLineHeight}" />
+    <Setter Property="FontWeight" Value="{StaticResource CodeMetaFontWeight}" />
+    <Setter Property="LetterSpacing" Value="{StaticResource CodeMetaLetterSpacing}" />
+  </Style>
+</Styles>
