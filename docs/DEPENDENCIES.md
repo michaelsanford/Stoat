@@ -45,13 +45,9 @@ The full resolved graph is recorded in each project's `packages.lock.json`. As o
 | --- | --- | --- | --- | --- |
 | .NET SDK | 11.0.100 | MIT | Compiler, runtime and build tooling, pinned in `global.json` | https://github.com/dotnet/sdk |
 
-## Planned (M4, not yet added)
+## Considered and not added
 
-Verified now so the licence question is settled before they are needed. Recheck the version when each is added.
-
-| Package | Version | Licence (SPDX) | Purpose | Source |
-| --- | --- | --- | --- | --- |
-| Avalonia.Controls.DataGrid | 12.1.2 | MIT | Virtualised results grid (M4) | https://github.com/AvaloniaUI/Avalonia.Controls.DataGrid |
+Avalonia.Controls.DataGrid (12.1.2, MIT) was planned for the M4 results grid and not added: Stoat draws its own grid (`Controls/ResultsGrid`), which renders only the visible rows of a page, keeps the header and row numbers sticky, and styles each cell from its typed value with the theme's tokens.
 
 AvaloniaEdit.TextMate and TextMateSharp were considered for M3 and not added: Stoat highlights with its own SQL tokenizer, so the colours come straight from the tokens and the same lexer drives completion and formatting.
 
