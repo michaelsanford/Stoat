@@ -133,6 +133,9 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
     private CancellationTokenSource? _test;
     private string? _wantedClusterId;
     private readonly bool _initialising = true;
+
+    /// <summary>Set while <see cref="ApplyArn"/> fills several fields: it starts the one cluster listing itself.</summary>
+    private bool _applyingArn;
     private readonly IReadOnlyList<AwsProfile> _allProfiles;
     private ClusterArn? _arn;
 
@@ -627,8 +630,17 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
             ?? options.FirstOrDefault(o => o.MatchesAccount)
             ?? options.FirstOrDefault(o => o.Name == current)
             ?? (options.Count > 0 ? options[0] : null);
-        SelectedProfile = pick;
-        Region = arn.Region;
+        CancelClusterLoad();
+        _applyingArn = true;
+        try
+        {
+            SelectedProfile = pick;
+            Region = arn.Region;
+        }
+        finally
+        {
+            _applyingArn = false;
+        }
 
         // Shown as chosen now; the listing, when it arrives, selects the same cluster or keeps the identifier typed.
         _wantedClusterId = arn.ClusterId;
@@ -684,7 +696,10 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
         }
 
         ResetTest();
-        StartClusterLoad();
+        if (!_applyingArn)
+        {
+            StartClusterLoad();
+        }
     }
 
     partial void OnRegionChanged(string value)
@@ -698,7 +713,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
         ForgetCluster();
         UpdateEndpoint();
         ResetTest();
-        if (RegionShape().IsMatch(value.Trim()))
+        if (!_applyingArn && RegionShape().IsMatch(value.Trim()))
         {
             StartClusterLoad();
         }
