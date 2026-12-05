@@ -1,0 +1,156 @@
+using Microsoft.Extensions.Logging;
+using Npgsql;
+using Stoat.Core.Auth;
+using Stoat.Core.Connections;
+
+namespace Stoat.Data.Connections;
+
+/// <summary>How read-only is enforced for a <see cref="DsqlDataSource"/>.</summary>
+public enum ReadOnlyEnforcement
+{
+    /// <summary>The connection is not read-only; statements run as written.</summary>
+    NotRequested,
+
+    /// <summary>
+    /// Read-only was requested but no physical connection has been opened yet, so session support is unknown.
+    /// Callers must treat this like <see cref="PerTransaction"/>.
+    /// </summary>
+    Pending,
+
+    /// <summary>Every physical connection so far verified <c>transaction_read_only = on</c> at session level.</summary>
+    Session,
+
+    /// <summary>
+    /// Session-level read-only failed or did not verify on at least one physical connection. Callers must run every
+    /// statement inside <c>START TRANSACTION READ ONLY</c> ... <c>COMMIT</c>.
+    /// </summary>
+    PerTransaction,
+}
+
+/// <summary>
+/// A pooled Npgsql data source for one saved connection. Each new physical connection gets a fresh DSQL token from
+/// the connection's <see cref="ITokenSession"/>, is opened with <c>sslmode=verify-full</c>, and lives at most
+/// <see cref="DsqlDataSourceFactory.MaxConnectionLifetime"/> so DSQL's 60-minute cap never surprises a query: an old
+/// connection is replaced on its next use.
+/// </summary>
+/// <remarks>
+/// <para><b>Read-only.</b> When <see cref="ConnectionProfile.ReadOnly"/> is set, each new physical connection runs
+/// <c>SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY</c> (falling back to
+/// <c>SET default_transaction_read_only = on</c>) and verifies with <c>SHOW transaction_read_only</c>. DSQL support for
+/// the session-level form is not confirmed. If it fails or does not verify, <see cref="SessionReadOnlySupported"/>
+/// becomes false for the life of this data source and <see cref="RequiresReadOnlyTransactionWrapper"/> stays true:
+/// the executor must wrap each statement in <c>START TRANSACTION READ ONLY</c> ... <c>COMMIT</c>. Writes are never
+/// silently allowed: until a connection verifies, the wrapper is required.</para>
+/// <para>Pooled connections are returned without <c>DISCARD ALL</c> (<c>No Reset On Close</c>) so the verified session
+/// setting survives reuse. Callers must not change session characteristics.</para>
+/// <para>Only asynchronous opening is supported: a synchronous open would block on token generation.</para>
+/// </remarks>
+public sealed class DsqlDataSource : IAsyncDisposable, IDisposable
+{
+    private const int Unknown = 0;
+    private const int Supported = 1;
+    private const int Unsupported = 2;
+
+    private readonly ITokenSession _tokenSession;
+    private readonly ILogger _logger;
+    private readonly NpgsqlDataSource _inner;
+    private int _sessionReadOnly = Unknown;
+
+    internal DsqlDataSource(ITokenSession tokenSession, NpgsqlConnectionStringBuilder settings, ILogger logger)
+    {
+        _tokenSession = tokenSession;
+        _logger = logger;
+        Connection = tokenSession.Connection;
+
+        var builder = new NpgsqlDataSourceBuilder(settings.ConnectionString);
+        builder.UsePasswordProvider(
+            _ => throw new NotSupportedException("Open DSQL connections asynchronously; token generation must not block."),
+            GetPasswordAsync);
+        if (Connection.ReadOnly)
+        {
+            builder.UsePhysicalConnectionInitializer(
+                _ => throw new NotSupportedException("Open DSQL connections asynchronously."),
+                InitializeReadOnlyAsync);
+        }
+
+        _inner = builder.Build();
+    }
+
+    /// <summary>The saved connection this data source serves.</summary>
+    public ConnectionProfile Connection { get; }
+
+    /// <summary>The connection string, without any password. Safe to show in diagnostics.</summary>
+    public string ConnectionString => _inner.ConnectionString;
+
+    /// <summary>
+    /// Null until the first physical connection is opened with read-only requested; then true while every physical
+    /// connection verified session-level read-only, false once any did not (sticky).
+    /// Always null when <see cref="ConnectionProfile.ReadOnly"/> is false.
+    /// </summary>
+    public bool? SessionReadOnlySupported => Volatile.Read(ref _sessionReadOnly) switch
+    {
+        Supported => true,
+        Unsupported => false,
+        _ => null,
+    };
+
+    /// <summary>The current read-only enforcement mode.</summary>
+    public ReadOnlyEnforcement ReadOnlyEnforcement => !Connection.ReadOnly
+        ? ReadOnlyEnforcement.NotRequested
+        : SessionReadOnlySupported switch
+        {
+            true => ReadOnlyEnforcement.Session,
+            false => ReadOnlyEnforcement.PerTransaction,
+            null => ReadOnlyEnforcement.Pending,
+        };
+
+    /// <summary>
+    /// True when the executor must wrap each statement in <c>START TRANSACTION READ ONLY</c> ... <c>COMMIT</c>: read-only
+    /// is requested and session-level read-only is not (yet) verified.
+    /// </summary>
+    public bool RequiresReadOnlyTransactionWrapper => Connection.ReadOnly && SessionReadOnlySupported != true;
+
+    /// <summary>Opens a pooled connection. A new physical connection fetches a token and, when read-only, sets up the session.</summary>
+    /// <exception cref="AuthException">The token could not be generated (may be wrapped by Npgsql).</exception>
+    /// <exception cref="NpgsqlException">Connecting failed.</exception>
+    public ValueTask<NpgsqlConnection> OpenConnectionAsync(CancellationToken cancellationToken) =>
+        _inner.OpenConnectionAsync(cancellationToken);
+
+    /// <summary>Closes idle physical connections, for example after the token session changed credentials.</summary>
+    public void ClearPool() => _inner.Clear();
+
+    public ValueTask DisposeAsync() => _inner.DisposeAsync();
+
+    public void Dispose() => _inner.Dispose();
+
+    private async ValueTask<string> GetPasswordAsync(NpgsqlConnectionStringBuilder settings, CancellationToken cancellationToken)
+    {
+        var token = await _tokenSession.GetTokenAsync(cancellationToken).ConfigureAwait(false);
+        return token.Value;
+    }
+
+    private async Task InitializeReadOnlyAsync(NpgsqlConnection connection)
+    {
+        // Bounded by the command timeout; Npgsql gives the initializer no cancellation token.
+        var verified = await ReadOnlySession.TryEnableAsync(connection, CancellationToken.None).ConfigureAwait(false);
+        RecordSessionReadOnly(verified);
+    }
+
+    internal void RecordSessionReadOnly(bool verified)
+    {
+        if (verified)
+        {
+            if (Interlocked.CompareExchange(ref _sessionReadOnly, Supported, Unknown) == Unknown)
+            {
+                Log.SessionReadOnlyVerified(_logger, Connection.Id);
+            }
+
+            return;
+        }
+
+        if (Interlocked.Exchange(ref _sessionReadOnly, Unsupported) != Unsupported)
+        {
+            Log.SessionReadOnlyUnavailable(_logger, Connection.Id);
+        }
+    }
+}

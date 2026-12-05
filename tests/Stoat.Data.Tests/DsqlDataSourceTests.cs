@@ -1,0 +1,115 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
+using Stoat.Core.Connections;
+using Stoat.Data.Connections;
+
+namespace Stoat.Data.Tests;
+
+public sealed class DsqlDataSourceTests
+{
+    private static NpgsqlConnectionStringBuilder Parse(DsqlDataSource dataSource) => new(dataSource.ConnectionString);
+
+    private static DsqlDataSource Create(ConnectionProfile connection) =>
+        new DsqlDataSourceFactory(NullLoggerFactory.Instance).Create(new FakeTokenSession(connection));
+
+    public static TheoryData<ConnectionProfile> AllShapes => new()
+    {
+        Profiles.Create(),
+        Profiles.Create(DbRoleKind.Custom, "reporting"),
+        Profiles.Create(readOnly: true),
+        Profiles.Create(endpoint: "abc.dsql.eu-west-1.on.aws"),
+    };
+
+    [Theory]
+    [MemberData(nameof(AllShapes))]
+    public async Task ConnectionStringInvariants(ConnectionProfile connection)
+    {
+        await using var dataSource = Create(connection);
+        var settings = Parse(dataSource);
+
+        Assert.Equal(SslMode.VerifyFull, settings.SslMode);
+        Assert.True(string.IsNullOrEmpty(settings.Password));
+        Assert.DoesNotContain("session-token-value", dataSource.ConnectionString, StringComparison.Ordinal);
+        Assert.DoesNotContain("password", dataSource.ConnectionString, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(connection.Host, settings.Host);
+        Assert.Equal(5432, settings.Port);
+        Assert.Equal("postgres", settings.Database);
+        Assert.Equal(connection.DbUser, settings.Username);
+        Assert.True(settings.Pooling);
+        Assert.InRange(settings.ConnectionLifetime, 1, (int)TimeSpan.FromMinutes(60).TotalSeconds - 1);
+        Assert.True(settings.Timeout > 0);
+        Assert.True(settings.NoResetOnClose);
+        Assert.False(settings.IncludeErrorDetail);
+        Assert.False(settings.LogParameters);
+    }
+
+    [Theory]
+    [InlineData(DbRoleKind.Admin, null, "admin")]
+    [InlineData(DbRoleKind.Custom, "reporting", "reporting")]
+    public void UsernameFollowsRole(DbRoleKind role, string? custom, string expected)
+    {
+        Assert.Equal(expected, DsqlDataSourceFactory.CreateSettings(Profiles.Create(role, custom), pooling: true).Username);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void VerifyFullHoldsWithAndWithoutPooling(bool pooling)
+    {
+        var settings = DsqlDataSourceFactory.CreateSettings(Profiles.Create(), pooling);
+
+        Assert.Equal(SslMode.VerifyFull, settings.SslMode);
+        Assert.Equal(pooling, settings.Pooling);
+        Assert.Null(settings.Password);
+    }
+
+    [Fact]
+    public void CustomRoleWithoutNameIsRejected()
+    {
+        Assert.Throws<ArgumentException>(() => DsqlDataSourceFactory.CreateSettings(Profiles.Create(DbRoleKind.Custom), pooling: true));
+    }
+
+    [Fact]
+    public void LifetimeConstantIsUnderTheDsqlCap()
+    {
+        Assert.True(DsqlDataSourceFactory.MaxConnectionLifetime < TimeSpan.FromMinutes(60));
+    }
+
+    [Fact]
+    public async Task ReadWriteConnectionNeedsNoWrapper()
+    {
+        await using var dataSource = Create(Profiles.Create(readOnly: false));
+
+        Assert.Equal(ReadOnlyEnforcement.NotRequested, dataSource.ReadOnlyEnforcement);
+        Assert.Null(dataSource.SessionReadOnlySupported);
+        Assert.False(dataSource.RequiresReadOnlyTransactionWrapper);
+    }
+
+    [Fact]
+    public async Task ReadOnlyRequiresTheWrapperUntilVerified()
+    {
+        await using var dataSource = Create(Profiles.Create(readOnly: true));
+
+        Assert.Equal(ReadOnlyEnforcement.Pending, dataSource.ReadOnlyEnforcement);
+        Assert.True(dataSource.RequiresReadOnlyTransactionWrapper);
+
+        dataSource.RecordSessionReadOnly(verified: true);
+        Assert.Equal(ReadOnlyEnforcement.Session, dataSource.ReadOnlyEnforcement);
+        Assert.True(dataSource.SessionReadOnlySupported);
+        Assert.False(dataSource.RequiresReadOnlyTransactionWrapper);
+    }
+
+    [Fact]
+    public async Task OneFailedVerificationFallsBackToPerTransactionForGood()
+    {
+        await using var dataSource = Create(Profiles.Create(readOnly: true));
+
+        dataSource.RecordSessionReadOnly(verified: true);
+        dataSource.RecordSessionReadOnly(verified: false);
+        dataSource.RecordSessionReadOnly(verified: true);
+
+        Assert.Equal(ReadOnlyEnforcement.PerTransaction, dataSource.ReadOnlyEnforcement);
+        Assert.False(dataSource.SessionReadOnlySupported);
+        Assert.True(dataSource.RequiresReadOnlyTransactionWrapper);
+    }
+}
