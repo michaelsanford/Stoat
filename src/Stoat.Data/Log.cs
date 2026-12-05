@@ -80,4 +80,23 @@ internal static partial class Log
 
     [LoggerMessage(1405, LogLevel.Information, "Connection test failed for {ConnectionId} at {Stage}: {Code}")]
     public static partial void TestFailed(ILogger logger, Guid connectionId, ConnectionTestStage stage, string? code);
+
+    // Schema introspection. Schema names, counts, durations and SQLSTATEs only: never SQL text or row data.
+    [LoggerMessage(1501, LogLevel.Information, "Listed {Count} schemas for connection {ConnectionId} in {ElapsedMs} ms")]
+    public static partial void SchemasListed(ILogger logger, int count, Guid connectionId, long elapsedMs);
+
+    [LoggerMessage(1502, LogLevel.Information, "Listed {Count} tables in {Schema} for connection {ConnectionId} in {ElapsedMs} ms")]
+    public static partial void TablesListed(ILogger logger, int count, string schema, Guid connectionId, long elapsedMs);
+
+    [LoggerMessage(1503, LogLevel.Information, "Read {Tables} tables, {Columns} columns, {Indexes} indexes and {ForeignKeys} foreign-key columns in {Schema} for connection {ConnectionId} in {ElapsedMs} ms")]
+    public static partial void SchemaDetailRead(ILogger logger, int tables, int columns, int indexes, int foreignKeys, string schema, Guid connectionId, long elapsedMs);
+
+    [LoggerMessage(1504, LogLevel.Information, "Introspection {Operation} failed for connection {ConnectionId} (schema {Schema}): {Code}")]
+    public static partial void IntrospectionFailed(ILogger logger, string operation, Guid connectionId, string schema, string code);
+
+    [LoggerMessage(1505, LogLevel.Information, "Catalogue query {Query} not supported on connection {ConnectionId} ({SqlState}); using the simpler form")]
+    public static partial void CatalogQueryDegraded(ILogger logger, string query, Guid connectionId, string sqlState);
+
+    [LoggerMessage(1506, LogLevel.Information, "Foreign keys unavailable on connection {ConnectionId} ({SqlState}); continuing without them")]
+    public static partial void ForeignKeysUnavailable(ILogger logger, Guid connectionId, string sqlState);
 }
