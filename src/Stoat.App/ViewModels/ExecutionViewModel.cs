@@ -263,10 +263,14 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
     /// <summary>The task of the most recent history load, for tests.</summary>
     public Task HistoryLoad { get; private set; } = Task.CompletedTask;
 
-    /// <summary>Called by the shell when the active connection's session changes.</summary>
+    /// <summary>Called by the shell (on the UI thread) when the active connection's session changes.</summary>
     public void SetHost(QueryHost? host)
     {
         _host = host;
+
+        // The list empties now; runs that finish before the stored entries arrive stay at the top.
+        History.Clear();
+        OnPropertyChanged(nameof(HasHistory));
         HistoryLoad = LoadHistoryAsync();
     }
 
@@ -660,10 +664,14 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         {
             if (Volatile.Read(ref _historyLoad) == load)
             {
-                History.Clear();
+                // Runs recorded while loading are already in the list (and may be in the file too).
+                var shown = History.Select(h => h.Entry).ToHashSet();
                 foreach (var e in entries)
                 {
-                    History.Add(new HistoryItemViewModel(e));
+                    if (!shown.Contains(e) && History.Count < QueryHistory.MaxEntries)
+                    {
+                        History.Add(new HistoryItemViewModel(e));
+                    }
                 }
 
                 OnPropertyChanged(nameof(HasHistory));
