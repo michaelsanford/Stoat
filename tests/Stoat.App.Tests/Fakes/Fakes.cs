@@ -186,6 +186,9 @@ internal sealed class FakeTokenSession(ConnectionProfile connection) : ITokenSes
 
     public Exception? RefreshFailure { get; set; }
 
+    /// <summary>What <see cref="GetTokenAsync"/> throws; tests never get a real token.</summary>
+    public Exception TokenFailure { get; set; } = new AuthException(AuthFailureKind.Unknown, "Test", "No tokens in tests.");
+
     public event EventHandler<TokenStatus>? StatusChanged;
 
     public void Set(TokenStatus status)
@@ -197,7 +200,7 @@ internal sealed class FakeTokenSession(ConnectionProfile connection) : ITokenSes
     public Task<AuthToken> GetTokenAsync(CancellationToken cancellationToken)
     {
         GetTokenCount++;
-        return Task.FromException<AuthToken>(new AuthException(AuthFailureKind.Unknown, "Test", "No tokens in tests."));
+        return Task.FromException<AuthToken>(TokenFailure);
     }
 
     public Task RefreshNowAsync(CancellationToken cancellationToken)
@@ -217,11 +220,15 @@ internal sealed class FakeTokenSessionFactory : ITokenSessionFactory
 {
     public List<FakeTokenSession> Created { get; } = [];
 
+    /// <summary>Runs on each new session before it is returned.</summary>
+    public Action<FakeTokenSession>? Configure { get; set; }
+
     public FakeTokenSession? Last => Created.Count == 0 ? null : Created[^1];
 
     public ITokenSession Create(ConnectionProfile connection)
     {
         var s = new FakeTokenSession(connection);
+        Configure?.Invoke(s);
         Created.Add(s);
         return s;
     }

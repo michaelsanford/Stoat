@@ -44,10 +44,17 @@ public sealed partial class ProfileRow(AwsProfile profile) : SwitcherRow
     public string AutomationName =>
         $"{Name}, {(HasBadge ? Badge + " " : string.Empty)}profile, {RegionText}"
         + (HasAccount ? $", account {AccountId}" : string.Empty)
-        + (IsKeys ? $". {Display.KeysNudge}" : string.Empty);
+        + (IsKeys ? $". {Display.KeysNudge}" : string.Empty)
+        + (IsHidden ? ", hidden" : string.Empty);
 
     [ObservableProperty]
     public partial bool IsExpanded { get; set; }
+
+    /// <summary>Hidden by the user; listed only while hidden profiles are shown, muted.</summary>
+    public bool IsHidden { get; init; }
+
+    /// <summary>Tooltip and accessible name of the row's hide or show button.</summary>
+    public string HideActionName => IsHidden ? $"Show {Name} in the profile list" : $"Hide {Name} from the profile list";
 
     public override string Key => "p:" + Name;
 }
@@ -155,9 +162,13 @@ public enum SwitcherAction
 {
     NewConnection,
     Reload,
+    ToggleHidden,
 }
 
-/// <summary>"New connection" or "Re-read ~/.aws files". Always present, whatever the filter.</summary>
+/// <summary>
+/// "New connection" and "Re-read ~/.aws files", always present whatever the filter, and "Show hidden profiles" while
+/// any profile is hidden.
+/// </summary>
 public sealed class ActionRow(SwitcherAction action, string label, string? keys) : SwitcherRow
 {
     public SwitcherAction Action { get; } = action;
@@ -169,6 +180,10 @@ public sealed class ActionRow(SwitcherAction action, string label, string? keys)
     public bool HasKeys => Keys is not null;
 
     public bool IsReload => Action == SwitcherAction.Reload;
+
+    public bool IsToggleHidden => Action == SwitcherAction.ToggleHidden;
+
+    public bool IsNewConnection => Action == SwitcherAction.NewConnection;
 
     public override string Key => "a:" + Action;
 }

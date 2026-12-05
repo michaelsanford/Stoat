@@ -24,6 +24,8 @@
   <StreamGeometry x:Key="IconOk">M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0M5.5 8.2l1.8 1.8 3.2 -3.5</StreamGeometry>
   <StreamGeometry x:Key="IconInfo">M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0M8 7.5v3.5M8 5.2v0.2</StreamGeometry>
   <StreamGeometry x:Key="IconLock">M4.5 7h7a1 1 0 0 1 1 1v4.5a1 1 0 0 1 -1 1h-7a1 1 0 0 1 -1 -1v-4.5a1 1 0 0 1 1 -1zM5.5 7v-2a2.5 2.5 0 0 1 5 0v2</StreamGeometry>
+  <StreamGeometry x:Key="IconEye">M1.5 8c1.5 -3 3.8 -4.5 6.5 -4.5s5 1.5 6.5 4.5c-1.5 3 -3.8 4.5 -6.5 4.5s-5 -1.5 -6.5 -4.5zM6 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0</StreamGeometry>
+  <StreamGeometry x:Key="IconEyeOff">M1.5 8c1.5 -3 3.8 -4.5 6.5 -4.5s5 1.5 6.5 4.5c-1.5 3 -3.8 4.5 -6.5 4.5s-5 -1.5 -6.5 -4.5zM6 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M2.5 2.5l11 11</StreamGeometry>
   <StreamGeometry x:Key="IconUser">M5.5 5.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M3 13.5c0.5 -2.5 2.5 -4 5 -4s4.5 1.5 5 4</StreamGeometry>
   <StreamGeometry x:Key="IconGlobe">M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0M2.5 8h11M8 2.5c1.7 1.6 2.5 3.4 2.5 5.5s-0.8 3.9 -2.5 5.5c-1.7 -1.6 -2.5 -3.4 -2.5 -5.5s0.8 -3.9 2.5 -5.5z</StreamGeometry>
   <StreamGeometry x:Key="IconHistory">M2.5 8a5.5 5.5 0 1 0 1.6 -3.9M2.5 2.5v2.5h2.5M8 5v3l2 1.5</StreamGeometry>

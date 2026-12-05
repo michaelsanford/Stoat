@@ -18,7 +18,8 @@ public enum BannerKind
 
 /// <summary>
 /// Token state for the status bar and the bottom auth banner, driven by the active
-/// <see cref="ITokenSession.StatusChanged"/>. Never a dialog; never tears down tabs or results.
+/// <see cref="ITokenSession.StatusChanged"/>, plus AWS SSO sign-in for a profile whose clusters could not be listed
+/// (<see cref="RequestSignIn"/>). Never a dialog; never tears down tabs or results.
 /// </summary>
 public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
 {
@@ -32,6 +33,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
     private ITimer? _ticker;
     private CancellationTokenSource? _action;
     private TokenState? _dismissed;
+    private string? _pendingSignIn;
 
     public AuthStatusViewModel(TimeProvider time, IUiDispatcher dispatcher, ISsoSignIn sso, SsoSignInPromptViewModel prompt, ITextClipboard clipboard)
     {
@@ -46,6 +48,9 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         _clipboard = clipboard;
         Prompt = prompt;
     }
+
+    /// <summary>Raised on the UI thread with the profile name after an SSO sign-in succeeds.</summary>
+    public event EventHandler<string>? SignedIn;
 
     /// <summary>Device code and verification URL while SSO sign-in runs.</summary>
     public SsoSignInPromptViewModel Prompt { get; }
@@ -140,8 +145,15 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool ShowSignIn { get; private set; }
 
+    /// <summary>
+    /// The profile "Sign in with AWS SSO" signs in: the active connection's once its SSO session expired, otherwise the
+    /// profile from <see cref="RequestSignIn"/>.
+    /// </summary>
+    public string? SignInProfileName =>
+        State == TokenState.SsoExpired && Connection is { } c ? c.AwsProfile : _pendingSignIn ?? Connection?.AwsProfile;
+
     /// <summary>The CLI equivalent of "Sign in with AWS SSO".</summary>
-    public string CliCommand => Connection is { } c ? $"aws sso login --profile {c.AwsProfile}" : string.Empty;
+    public string CliCommand => SignInProfileName is { } p ? $"aws sso login --profile {p}" : string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanStartSignIn))]
@@ -175,9 +187,14 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
             _session.StatusChanged -= OnStatusChanged;
         }
 
-        CancelAction();
-        Prompt.Hide();
-        ActionError = null;
+        if (!IsSigningIn)
+        {
+            // A sign-in in progress is for a profile, not a connection: it carries on across the switch.
+            CancelAction();
+            Prompt.Hide();
+            ActionError = null;
+        }
+
         _dismissed = null;
         _session = session;
         OnPropertyChanged(nameof(Session));
@@ -211,7 +228,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         State = status.State;
         ExpiresAt = status.ExpiresAt;
         LastError = status.LastError;
-        if (status.State is not TokenState.SsoExpired)
+        if (status.State is not TokenState.SsoExpired && !IsSigningIn)
         {
             Prompt.Hide();
         }
@@ -225,26 +242,78 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
 
     /// <summary>"Refresh now" / "Reconnect": regenerates the token now.</summary>
     [RelayCommand]
-    public Task RefreshNow() => RunActionAsync(async (session, ct) => await session.RefreshNowAsync(ct));
+    public Task RefreshNow() =>
+        _session is { } session ? RunActionAsync(async ct => await session.RefreshNowAsync(ct)) : Task.CompletedTask;
 
-    /// <summary>"Sign in with AWS SSO": runs the SDK flow, then generates a fresh token.</summary>
-    [RelayCommand]
-    public async Task SignIn()
+    /// <summary>
+    /// Shows the SSO banner for <paramref name="profileName"/>, whose clusters could not be listed because its SSO
+    /// session has expired. With <paramref name="start"/> (the user just picked that profile) the sign-in starts at
+    /// once: the browser opens on the verification page, where the user approves it.
+    /// </summary>
+    public void RequestSignIn(string profileName, bool start)
     {
-        if (_session is null || IsSigningIn)
+        ArgumentException.ThrowIfNullOrWhiteSpace(profileName);
+        if (IsSigningIn)
         {
             return;
         }
 
+        _pendingSignIn = profileName;
+        ActionError = null;
+        OnPropertyChanged(nameof(SignInProfileName));
+        OnPropertyChanged(nameof(CliCommand));
+        Refresh();
+        if (start)
+        {
+            _ = SignIn();
+        }
+    }
+
+    /// <summary>Drops the banner from <see cref="RequestSignIn"/> once it no longer applies, unless sign-in is running.</summary>
+    public void ClearSignInRequest()
+    {
+        if (_pendingSignIn is null || IsSigningIn)
+        {
+            return;
+        }
+
+        _pendingSignIn = null;
+        ActionError = null;
+        OnPropertyChanged(nameof(SignInProfileName));
+        OnPropertyChanged(nameof(CliCommand));
+        Refresh();
+    }
+
+    /// <summary>
+    /// "Sign in with AWS SSO": runs the SDK flow for <see cref="SignInProfileName"/>, then generates a fresh token for
+    /// the active connection if its SSO session had expired.
+    /// </summary>
+    [RelayCommand]
+    public async Task SignIn()
+    {
+        if (SignInProfileName is not { } profile || IsSigningIn)
+        {
+            return;
+        }
+
+        var session = _session;
+        var refreshSession = session is not null && State == TokenState.SsoExpired;
+        var succeeded = false;
         IsSigningIn = true;
+        OnPropertyChanged(nameof(CanStartSignIn));
         try
         {
-            await RunActionAsync(async (session, ct) =>
+            await RunActionAsync(async ct =>
             {
                 try
                 {
-                    await _sso.SignInAsync(session.Connection.AwsProfile, ct);
-                    await session.RefreshNowAsync(ct);
+                    await _sso.SignInAsync(profile, ct);
+                    if (refreshSession)
+                    {
+                        await session!.RefreshNowAsync(ct);
+                    }
+
+                    succeeded = true;
                 }
                 finally
                 {
@@ -255,6 +324,26 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         finally
         {
             IsSigningIn = false;
+        }
+
+        if (succeeded)
+        {
+            SetOnUi(() =>
+            {
+                if (_pendingSignIn == profile)
+                {
+                    _pendingSignIn = null;
+                    OnPropertyChanged(nameof(SignInProfileName));
+                    OnPropertyChanged(nameof(CliCommand));
+                }
+
+                Refresh();
+                SignedIn?.Invoke(this, profile);
+            });
+        }
+        else
+        {
+            SetOnUi(Refresh);
         }
     }
 
@@ -350,24 +439,30 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
             Banner = BannerKind.None;
         }
 
-        ShowRefreshNow = State is TokenState.Expiring or TokenState.Expired;
+        // A profile picked in the switcher whose SSO session has expired: the same banner, for that profile.
+        var profileSignIn = State != TokenState.SsoExpired && _pendingSignIn is not null
+            && (Banner == BannerKind.None || IsSigningIn);
+        if (profileSignIn)
+        {
+            (Banner, BannerLead, BannerDetail) = (BannerKind.Error, "SSO session expired",
+                $"Profile {_pendingSignIn}: sign in with AWS SSO to list its clusters.");
+        }
+
+        ShowRefreshNow = !profileSignIn && State is TokenState.Expiring or TokenState.Expired;
         RefreshLabel = State == TokenState.Expired ? "Reconnect" : "Refresh now";
-        ShowDismiss = State == TokenState.Expiring;
-        ShowSignIn = State == TokenState.SsoExpired;
+        ShowDismiss = !profileSignIn && State == TokenState.Expiring;
+        ShowSignIn = State == TokenState.SsoExpired || profileSignIn;
         OnPropertyChanged(nameof(CanStartSignIn));
-        if (State != TokenState.SsoExpired)
+        OnPropertyChanged(nameof(SignInProfileName));
+        OnPropertyChanged(nameof(CliCommand));
+        if (!ShowSignIn)
         {
             CopyLabel = "Copy";
         }
     }
 
-    private async Task RunActionAsync(Func<ITokenSession, CancellationToken, Task> action)
+    private async Task RunActionAsync(Func<CancellationToken, Task> action)
     {
-        if (_session is not { } session)
-        {
-            return;
-        }
-
         CancelAction();
         var cts = new CancellationTokenSource();
         _action = cts;
@@ -375,7 +470,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         ActionError = null;
         try
         {
-            await Task.Run(() => action(session, cts.Token), cts.Token);
+            await Task.Run(() => action(cts.Token), cts.Token);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {

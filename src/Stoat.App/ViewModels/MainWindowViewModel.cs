@@ -12,7 +12,9 @@ namespace Stoat.App.ViewModels;
 
 /// <summary>
 /// The three-pane shell: AWS context and saved connections in the explorer, the connection dialog, and the
-/// token state in the status bar and auth banner. Auth problems never tear the shell down.
+/// token state in the status bar and auth banner. Auth problems never tear the shell down. When the user picks a
+/// profile or connection whose AWS SSO session has expired, sign-in starts by itself (the browser opens on the
+/// verification page); when a session expires in the background, the banner offers it instead.
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject
 {
@@ -45,10 +47,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Profiles.ClusterChosen += OnClusterChosen;
         Profiles.NewConnectionRequested += (_, _) => NewConnection();
         Profiles.PropertyChanged += OnContextSourceChanged;
+        Profiles.SignInNeeded += (_, e) => Auth.RequestSignIn(e.ProfileName, start: e.UserInitiated);
         Connections.EditRequested += (_, c) => _ = OpenFormAsync(c, null);
         Connections.PropertyChanged += OnConnectionsChanged;
         Auth.PropertyChanged += OnAuthChanged;
+        Auth.SignedIn += (_, _) => Profiles.RetryClusters();
     }
+
+    /// <summary>Raised when the explorer trigger is used while the explorer itself lists the profiles.</summary>
+    public event EventHandler? FocusProfilesRequested;
 
     public ThemeService Themes { get; }
 
@@ -102,6 +109,26 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public StatusDotKind ContextDot => Connections.Active?.Status ?? StatusDotKind.Idle;
 
     public string ContextAutomationName => $"AWS context: {ContextTitle}, {ContextDetail}. Choose a profile and cluster";
+
+    /// <summary>
+    /// The switcher popover. Never while the explorer already lists the profiles inline (no saved connections), where
+    /// it would repeat the same list.
+    /// </summary>
+    public bool IsSwitcherPopupOpen => Profiles.IsOpen && !ShowZeroConfig;
+
+    /// <summary>The explorer trigger: opens or closes the switcher, or moves to the inline list when that is showing.</summary>
+    [RelayCommand]
+    public void ToggleSwitcher()
+    {
+        if (ShowZeroConfig)
+        {
+            Profiles.Close();
+            FocusProfilesRequested?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        Profiles.Toggle();
+    }
 
     /// <summary>The task of the most recent dialog, for tests.</summary>
     public Task DialogTask { get; private set; } = Task.CompletedTask;
@@ -226,6 +253,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 break;
             case nameof(ConnectionsViewModel.IsEmpty):
                 OnPropertyChanged(nameof(ShowZeroConfig));
+                OnPropertyChanged(nameof(IsSwitcherPopupOpen));
                 break;
             default:
                 break;
@@ -234,9 +262,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private void OnContextSourceChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(ProfileSwitcherViewModel.SelectedCluster) or nameof(ProfileSwitcherViewModel.HasProfiles))
+        switch (e.PropertyName)
         {
-            RaiseContextChanged();
+            case nameof(ProfileSwitcherViewModel.SelectedCluster) or nameof(ProfileSwitcherViewModel.HasProfiles):
+                RaiseContextChanged();
+                break;
+            case nameof(ProfileSwitcherViewModel.IsOpen):
+                OnPropertyChanged(nameof(IsSwitcherPopupOpen));
+                break;
+            case nameof(ProfileSwitcherViewModel.SignInProfile) when Profiles.SignInProfile is null:
+                // Moved on to another profile, or the listing now works: the switcher's sign-in banner goes.
+                Auth.ClearSignInRequest();
+                break;
+            default:
+                break;
         }
     }
 
@@ -274,7 +313,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
-    private static async Task WarmUpAsync(ITokenSession session)
+    private async Task WarmUpAsync(ITokenSession session)
     {
         try
         {
@@ -283,6 +322,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         catch (AuthException ex)
         {
             Trace.TraceInformation("Token generation failed: {0}", ex.Code);
+            if (ex.Kind == AuthFailureKind.SsoExpired && ReferenceEquals(session, _session))
+            {
+                // The user just chose this connection: sign in rather than wait for them to find the button.
+                await Auth.SignIn();
+            }
         }
         catch (ObjectDisposedException)
         {
@@ -309,6 +353,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(ContextDot));
         OnPropertyChanged(nameof(ContextAutomationName));
         OnPropertyChanged(nameof(ShowZeroConfig));
+        OnPropertyChanged(nameof(IsSwitcherPopupOpen));
     }
 
     private void OnThemesChanged(object? sender, PropertyChangedEventArgs e)

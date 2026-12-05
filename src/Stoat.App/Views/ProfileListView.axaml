@@ -9,6 +9,16 @@
     with no saved connections, inline in the explorer. Focus stays in the filter box: Up/Down move the
     highlight, Enter activates it, Esc closes, typing filters.
   -->
+  <UserControl.Styles>
+    <!-- The hide/show button appears on hover, on the keyboard highlight and when focused; always on hidden rows. -->
+    <Style Selector="Button.row-action">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Border.item:pointerover Button.row-action, Border.item.highlighted Button.row-action, Button.row-action.pinned, Button.row-action:focus-visible">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+  </UserControl.Styles>
+
   <DockPanel>
     <Border DockPanel.Dock="Top" Padding="8" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
       <TextBox x:Name="ProfileFilter" Classes="filter"
@@ -43,14 +53,24 @@
             <Border Classes="item" Classes.highlighted="{Binding IsHighlighted}"
                     AutomationProperties.Name="{Binding AutomationName}"
                     ToolTip.Tip="{Binding BadgeToolTip}">
-              <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="{StaticResource Space2}">
+              <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="{StaticResource Space2}">
                 <ctl:Icon Grid.Column="0" Foreground="{DynamicResource TextMutedBrush}" Data="{StaticResource IconUser}" />
                 <TextBlock Grid.Column="1" Classes="ui-dense" Text="{Binding Name}"
-                           Classes.emphasis="{Binding IsExpanded}" TextTrimming="CharacterEllipsis" />
+                           Classes.emphasis="{Binding IsExpanded}" Classes.muted="{Binding IsHidden}" TextTrimming="CharacterEllipsis" />
                 <Border Grid.Column="2" Classes="badge" Classes.warning="{Binding IsKeys}" IsVisible="{Binding HasBadge}">
                   <TextBlock Text="{Binding Badge}" />
                 </Border>
                 <TextBlock Grid.Column="4" Classes="code-meta muted" Text="{Binding RegionText}" />
+                <Button Grid.Column="5" Classes="st icon ghost small row-action" Classes.pinned="{Binding IsHidden}"
+                        Margin="0,-4,-6,-4"
+                        Command="{Binding $parent[ItemsControl].((vm:ProfileSwitcherViewModel)DataContext).ToggleProfileHiddenCommand}"
+                        CommandParameter="{Binding}"
+                        AutomationProperties.Name="{Binding HideActionName}" ToolTip.Tip="{Binding HideActionName}">
+                  <Panel>
+                    <ctl:Icon Width="14" Height="14" Data="{StaticResource IconEyeOff}" IsVisible="{Binding !IsHidden}" />
+                    <ctl:Icon Width="14" Height="14" Data="{StaticResource IconEye}" IsVisible="{Binding IsHidden}" />
+                  </Panel>
+                </Button>
               </Grid>
             </Border>
           </DataTemplate>
@@ -79,13 +99,16 @@
 
           <DataTemplate DataType="vm:MessageRow">
             <Border Classes="item static" Classes.indent="{Binding IsIndented}">
-              <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}">
-                <ctl:Spinner IsVisible="{Binding IsLoading}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-                <ctl:Icon IsVisible="{Binding IsError}" Foreground="{DynamicResource StatusErrorBrush}" Data="{StaticResource IconError}" />
-                <ctl:Icon IsVisible="{Binding IsWarning}" Foreground="{DynamicResource StatusWarningBrush}" Data="{StaticResource IconWarn}" />
-                <TextBlock Classes="ui-dense" Text="{Binding Text}" TextWrapping="Wrap" Margin="0,5"
+              <!-- A Grid, not a horizontal StackPanel, so the text gets the row's width and wraps. -->
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Space2}">
+                <Panel Grid.Column="0" VerticalAlignment="Top" Margin="0,6,0,0">
+                  <ctl:Spinner IsVisible="{Binding IsLoading}" Foreground="{DynamicResource TextMutedBrush}" />
+                  <ctl:Icon IsVisible="{Binding IsError}" Foreground="{DynamicResource StatusErrorBrush}" Data="{StaticResource IconError}" />
+                  <ctl:Icon IsVisible="{Binding IsWarning}" Foreground="{DynamicResource StatusWarningBrush}" Data="{StaticResource IconWarn}" />
+                </Panel>
+                <TextBlock Grid.Column="1" Classes="ui-dense" Text="{Binding Text}" TextWrapping="Wrap" Margin="0,5"
                            Classes.muted="{Binding IsMuted}" />
-              </StackPanel>
+              </Grid>
             </Border>
           </DataTemplate>
 
@@ -107,7 +130,9 @@
                     AutomationProperties.Name="{Binding Label}">
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Space2}">
                 <ctl:Icon Grid.Column="0" Foreground="{DynamicResource TextMutedBrush}" Data="{StaticResource IconPlus}"
-                          IsVisible="{Binding !IsReload}" />
+                          IsVisible="{Binding IsNewConnection}" />
+                <ctl:Icon Grid.Column="0" Foreground="{DynamicResource TextMutedBrush}" Data="{StaticResource IconEye}"
+                          IsVisible="{Binding IsToggleHidden}" />
                 <ctl:Icon Grid.Column="0" Foreground="{DynamicResource TextMutedBrush}" Data="{StaticResource IconRefresh}"
                           IsVisible="{Binding IsReload}" />
                 <TextBlock Grid.Column="1" Classes="ui-dense" Text="{Binding Label}" />

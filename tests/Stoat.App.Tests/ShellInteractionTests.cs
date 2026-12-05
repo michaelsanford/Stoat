@@ -229,6 +229,82 @@ public sealed class ShellInteractionTests
     }
 
     [AvaloniaFact]
+    public void Zero_config_trigger_moves_to_the_inline_list_without_a_popover()
+    {
+        var (window, harness) = ShowHarness(StoatThemes.Default);
+        using (harness)
+        {
+            try
+            {
+                Find<Button>(window, "ContextButton").Command!.Execute(null);
+                var inline = Find<ProfileListView>(window, "InlineProfiles");
+                PumpUntil(() => window.FocusManager?.GetFocusedElement() is TextBox t && t.FindAncestorOfType<ProfileListView>() == inline);
+                Assert.False(Find<Border>(window, "ProfilePopup").IsVisible);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void Long_switcher_messages_wrap_inside_the_explorer()
+    {
+        var detail = "AccessDeniedException: User arn:aws:sts::111122223333:assumed-role/DSQLReadOnly/someone "
+            + "is not authorized to perform dsql:ListClusters on resource arn:aws:dsql:us-east-1:111122223333:cluster/*";
+        var (window, harness) = ShowHarness(StoatThemes.Default, h =>
+            h.Catalog.Failures["acme-prod/us-east-1"] = new AuthException(AuthFailureKind.AccessDenied, "AccessDeniedException", detail));
+        using (harness)
+        {
+            try
+            {
+                var vm = harness.Main;
+                vm.Profiles.SelectProfile(harness.Aws.Current.Find("acme-prod")!);
+                Pump(vm.Profiles.ClusterLoadTask);
+                Dispatcher.UIThread.RunJobs();
+
+                var inline = Find<ProfileListView>(window, "InlineProfiles");
+                var text = inline.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text?.StartsWith("AccessDeniedException", StringComparison.Ordinal) == true);
+                var explorer = Find<Border>(window, "Explorer");
+                var right = text.TranslatePoint(new Point(text.Bounds.Width, 0), explorer)!.Value.X;
+                Assert.True(right <= explorer.Bounds.Width, $"Message runs to {right}px in a {explorer.Bounds.Width}px explorer.");
+                Assert.True(text.Bounds.Height > 2 * text.FontSize * 1.2, "The message should wrap onto several lines.");
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void Profile_rows_have_a_named_hide_button_that_hides_the_profile()
+    {
+        var (window, harness) = ShowHarness(StoatThemes.Default);
+        using (harness)
+        {
+            try
+            {
+                var inline = Find<ProfileListView>(window, "InlineProfiles");
+                var hide = inline.GetVisualDescendants().OfType<Button>()
+                    .Single(b => AutomationProperties.GetName(b) == "Hide batch from the profile list");
+                hide.Command!.Execute(hide.CommandParameter);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.DoesNotContain("batch", harness.Main.Profiles.Rows.OfType<ProfileRow>().Select(r => r.Name));
+                Assert.Contains(
+                    inline.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text),
+                    t => t == "Show hidden profiles (1)");
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    }
+
+    [AvaloniaFact]
     public void Every_button_has_an_automation_name()
     {
         var (window, harness) = ShowHarness(StoatThemes.Default, h => h.Store.Saved.Add(Sample.Connection("orders-prod", EnvironmentKind.Prod)));

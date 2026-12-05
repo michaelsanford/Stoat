@@ -41,6 +41,7 @@ public partial class MainWindow : Window
         {
             _vm.Profiles.PropertyChanged -= OnProfilesChanged;
             _vm.PropertyChanged -= OnViewModelChanged;
+            _vm.FocusProfilesRequested -= OnFocusProfilesRequested;
         }
 
         _vm = DataContext as MainWindowViewModel;
@@ -51,6 +52,7 @@ public partial class MainWindow : Window
 
         _vm.Profiles.PropertyChanged += OnProfilesChanged;
         _vm.PropertyChanged += OnViewModelChanged;
+        _vm.FocusProfilesRequested += OnFocusProfilesRequested;
 
         // Ctrl on Windows and Linux, Cmd on macOS.
         var modifiers = Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
@@ -62,9 +64,12 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnFocusProfilesRequested(object? sender, EventArgs e) =>
+        Dispatcher.UIThread.Post(InlineProfiles.FocusFilter, DispatcherPriority.Input);
+
     private void OnProfilesChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(ProfileSwitcherViewModel.IsOpen) && _vm?.Profiles.IsOpen == true)
+        if (e.PropertyName == nameof(ProfileSwitcherViewModel.IsOpen) && _vm?.IsSwitcherPopupOpen == true)
         {
             Dispatcher.UIThread.Post(PopupProfiles.FocusFilter, DispatcherPriority.Input);
         }
@@ -81,7 +86,7 @@ public partial class MainWindow : Window
 
     private void OnPreviewPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (_vm?.Profiles.IsOpen != true || e.Source is not Visual source)
+        if (_vm?.IsSwitcherPopupOpen != true || e.Source is not Visual source)
         {
             return;
         }

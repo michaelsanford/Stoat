@@ -120,6 +120,27 @@ public sealed class ScreenshotTests
         });
     }
 
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ReferenceThemeIds))]
+    public void Zero_config_sso_sign_in_renders(string themeId)
+    {
+        var theme = StoatThemes.FindOrDefault(themeId);
+        var (window, harness) = ShowHarness(theme, h => h.Catalog.Failures["acme-prod/us-east-1"] = new AuthException(
+            AuthFailureKind.SsoExpired, "SsoTokenExpired", "The SSO session for profile 'acme-prod' has expired. Sign in again with AWS SSO."));
+        using (harness)
+        {
+            var vm = harness.Main;
+            vm.Profiles.SetHidden("sandbox", hidden: true);
+            vm.Profiles.ShowHidden = true;
+            vm.Profiles.SelectProfile(harness.Aws.Current.Find("acme-prod")!);
+            Pump(vm.Profiles.ClusterLoadTask);
+            PumpUntil(() => vm.Auth.Prompt.IsVisible);
+            Capture(window, $"ZeroConfig-sso-sign-in-{theme.Id}");
+            vm.Auth.CancelSignIn();
+        }
+    }
+
     private static void RenderBanner(string themeId, string name, Action<TestHarness, FakeTokenSession> arrange)
     {
         var theme = StoatThemes.FindOrDefault(themeId);

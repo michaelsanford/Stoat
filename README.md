@@ -7,7 +7,7 @@ Stoat is a native, cross-platform desktop browser for [AWS Aurora DSQL](https://
 In progress: milestone M1, AWS context and connections. Done so far:
 
 - **M0, skeleton and themes:** CI on all three platforms, the design-token generator, and a three-pane shell with four themes (Campbell, Campbell Light, Monokai and One Half Dark) switchable at runtime.
-- **M1, AWS context and connections:** profiles read from `~/.aws/config` and `~/.aws/credentials` and watched for changes, a profile switcher with auth-type badges, DSQL cluster listing per profile and region, saved connections with a validated form and Test connection, and DSQL auth tokens generated per connection and refreshed silently, with an inline banner for expiry and SSO sign-in.
+- **M1, AWS context and connections:** profiles read from `~/.aws/config` and `~/.aws/credentials` and watched for changes, a profile switcher with auth-type badges and profiles you can hide, DSQL cluster listing per profile and region, saved connections with a validated form and Test connection, and DSQL auth tokens generated per connection and refreshed silently, with an inline banner for expiry. When you pick a profile or connection whose IAM Identity Center (SSO) session has expired, Stoat starts the AWS SSO sign-in itself and shows the device code in that banner.
 
 Stoat can connect to a cluster but cannot browse schemas or run queries yet (M2 to M4). The milestone plan is in [docs/SPEC.md](docs/SPEC.md) and the UI stack decision in [docs/adr/0001-ui-stack.md](docs/adr/0001-ui-stack.md).
 
@@ -105,7 +105,7 @@ Every third-party action is pinned to a full commit SHA.
 
 ## Security
 
-- Stoat never stores AWS credentials. It uses the AWS SDK default credential chain and your existing profiles in `~/.aws/config` and `~/.aws/credentials` (IAM Identity Center/SSO, assume-role, `credential_process` and static keys). Only connection metadata is saved.
+- Stoat never stores AWS credentials. It uses the AWS SDK default credential chain and your existing profiles in `~/.aws/config` and `~/.aws/credentials` (IAM Identity Center/SSO, assume-role, `credential_process` and static keys). Only connection metadata and preferences (theme, hidden profile names) are saved. SSO sign-in uses the AWS SDK, which keeps its token in the same cache as the AWS CLI (`~/.aws/sso/cache`).
 - DSQL authentication tokens are generated per connection and kept in memory only. Access keys, session tokens and auth tokens are never written to disk, logs or crash reports.
 - Connections to DSQL always use TLS with full certificate verification (`sslmode=verify-full`). There is no option to turn it off.
 - Connections marked PROD open read-only by default and require typed confirmation before running DML or DDL.

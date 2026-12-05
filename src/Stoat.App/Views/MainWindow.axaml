@@ -28,13 +28,13 @@
       </Grid.ColumnDefinitions>
 
       <!-- Explorer -->
-      <Border x:Name="Explorer" Grid.Column="0" Classes="panel" Classes.popup-open="{Binding Profiles.IsOpen}">
+      <Border x:Name="Explorer" Grid.Column="0" Classes="panel" Classes.popup-open="{Binding IsSwitcherPopupOpen}">
         <Panel>
           <DockPanel>
             <!-- Profile switcher trigger: the active connection, or the AWS context. -->
             <Border DockPanel.Dock="Top" Padding="8">
               <Button x:Name="ContextButton" Classes="st context"
-                      Command="{Binding Profiles.ToggleCommand}"
+                      Command="{Binding ToggleSwitcherCommand}"
                       AutomationProperties.Name="{Binding ContextAutomationName}">
                 <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{StaticResource Space2}">
                   <ctl:StatusDot Grid.Column="0" Kind="{Binding ContextDot}" />
@@ -45,8 +45,9 @@
                                TextTrimming="CharacterEllipsis" Text="{Binding ContextDetail}" />
                   </StackPanel>
                   <ctl:EnvBadge Grid.Column="2" Environment="{Binding ContextEnvironment}" />
+                  <!-- No chevron while the explorer lists the profiles itself: there is no menu to open. -->
                   <ctl:Icon Grid.Column="3" Width="14" Height="14" VerticalAlignment="Center"
-                            Data="{StaticResource IconDown}" />
+                            Data="{StaticResource IconDown}" IsVisible="{Binding !ShowZeroConfig}" />
                 </Grid>
               </Button>
             </Border>
@@ -144,7 +145,7 @@
           </DockPanel>
 
           <!-- Profile switcher popover, under the trigger. -->
-          <Border x:Name="ProfilePopup" Classes="pop" IsVisible="{Binding Profiles.IsOpen}"
+          <Border x:Name="ProfilePopup" Classes="pop" IsVisible="{Binding IsSwitcherPopupOpen}"
                   VerticalAlignment="Top" HorizontalAlignment="Left" Margin="8,56,8,0" MaxHeight="440" MinWidth="340"
                   Width="{Binding #Explorer.Bounds.Width, Converter={x:Static ctl:Converters.PopupWidth}}">
             <v:ProfileListView x:Name="PopupProfiles" DataContext="{Binding Profiles}" />
