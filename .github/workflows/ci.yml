@@ -63,9 +63,9 @@ jobs:
       - name: Test
         run: >-
           dotnet test -c Release --no-build
-          --logger trx
           --results-directory TestResults
-          --collect "Code Coverage;Format=cobertura"
+          --report-trx
+          --coverlet --coverlet-output-format cobertura
 
       - name: Upload test results and coverage
         if: ${{ !cancelled() }}

@@ -19,7 +19,7 @@ All commands run from the repository root.
 dotnet restore                     # restore packages, honouring packages.lock.json
 dotnet build -c Release            # build the whole solution (Stoat.slnx)
 dotnet run --project src/Stoat.App # start the application
-dotnet test                        # run every test project in the solution
+dotnet test                        # run every test project (Microsoft.Testing.Platform, set in global.json)
 ```
 
 Package versions are managed centrally in [Directory.Packages.props](Directory.Packages.props), and every project has a committed `packages.lock.json`. Setting `CI=true` turns on locked restore, which fails if the lock files are out of date, and deterministic CI build settings:
@@ -33,7 +33,7 @@ After adding or upgrading a package, run `dotnet restore --force-evaluate` and c
 Test results and code coverage (Cobertura) can be produced the same way CI does:
 
 ```sh
-dotnet test -c Release --logger trx --results-directory TestResults --collect "Code Coverage;Format=cobertura"
+dotnet test -c Release --results-directory TestResults --report-trx --coverlet --coverlet-output-format cobertura
 ```
 
 To produce a self-contained build for one platform:

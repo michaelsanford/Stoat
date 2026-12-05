@@ -15,13 +15,13 @@ Licences and versions were verified against each package's nuspec on nuget.org (
 | Avalonia.Headless | 12.2.1 | MIT | Test only: renders the UI without a display for UI tests | https://github.com/AvaloniaUI/Avalonia |
 | Avalonia.Headless.XUnit | 12.2.1 | MIT | Test only: runs xUnit v3 tests on the Avalonia headless UI thread | https://github.com/AvaloniaUI/Avalonia |
 | Avalonia.Skia | 12.2.1 | MIT | Test only: Skia renderer for headless rendering and screenshot tests | https://github.com/AvaloniaUI/Avalonia |
-| xunit.v3 | 3.2.2 | Apache-2.0 | Test only: test framework. Pinned to 3.x because Avalonia.Headless.XUnit 12.2.1 builds on xunit.v3 extensibility 3.2.2 | https://github.com/xunit/xunit |
-| xunit.runner.visualstudio | 3.1.5 | Apache-2.0 | Test only: VSTest adapter so `dotnet test` discovers xUnit v3 tests | https://github.com/xunit/visualstudio.xunit |
-| Microsoft.NET.Test.Sdk | 18.12.0 | MIT | Test only: VSTest host and Microsoft code coverage collector | https://github.com/microsoft/vstest |
+| xunit.v3.mtp-v2 | 3.2.2 | Apache-2.0 | Test only: test framework on Microsoft.Testing.Platform v2. Pinned to 3.x because Avalonia.Headless.XUnit 12.2.1 builds on xunit.v3 extensibility 3.2.2 | https://github.com/xunit/xunit |
+| Microsoft.Testing.Extensions.TrxReport | 2.5.3 | MIT | Test only: TRX result files (`--report-trx`) | https://github.com/microsoft/testfx |
+| coverlet.MTP | 10.1.1 | MIT | Test only: Cobertura code coverage (`--coverlet`) | https://github.com/coverlet-coverage/coverlet |
 
 ### Transitive dependencies
 
-The full resolved graph is recorded in each project's `packages.lock.json`. As of 2026-12-04 every transitive package is MIT or Apache-2.0 (SkiaSharp 3.119.4, HarfBuzzSharp 8.3.1.3, Tmds.DBus.Protocol, MicroCom.Runtime, Microsoft.CodeCoverage, Microsoft.Testing.Platform and others), except Avalonia.Angle.Windows.Natives (the ANGLE OpenGL ES implementation on Windows), which is BSD-3-Clause. Avalonia.BuildServices (MIT) sends anonymous build telemetry; CI sets `AVALONIA_TELEMETRY_OPTOUT=1`.
+The full resolved graph is recorded in each project's `packages.lock.json`. As of 2026-12-04 every transitive package is MIT or Apache-2.0 (SkiaSharp 3.119.4, HarfBuzzSharp 8.3.1.3, Tmds.DBus.Protocol, MicroCom.Runtime, Microsoft.Testing.Platform, Microsoft.Extensions.* and others), except Avalonia.Angle.Windows.Natives (the ANGLE OpenGL ES implementation on Windows), which is BSD-3-Clause. Avalonia.BuildServices (MIT) sends anonymous build telemetry; CI sets `AVALONIA_TELEMETRY_OPTOUT=1`.
 
 ### Bundled assets
 
@@ -65,3 +65,4 @@ Approved by the owner on 2026-12-04:
 
 - **Avalonia.Controls.TreeDataGrid.** Now part of the commercial Avalonia Accelerate Pro offering; the MIT-licensed original repository is archived and no longer maintained. Replaced by Avalonia.Controls.DataGrid for results and a virtualised `TreeView` for the explorer (see [ADR 0001](adr/0001-ui-stack.md)).
 - **FluentAssertions.** Commercial licence from version 8. Tests use xUnit's built-in assertions instead.
+- **Microsoft.Testing.Extensions.CodeCoverage.** Proprietary Microsoft .NET Library licence (checked 2026-12-05 in the 18.12.0 package). Coverage uses coverlet.MTP (MIT) instead.

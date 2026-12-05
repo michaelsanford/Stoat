@@ -20,14 +20,13 @@ updates:
       test:
         patterns:
           - "xunit*"
-          - "Microsoft.NET.Test.Sdk"
+          - "Microsoft.Testing.*"
+          - "coverlet.*"
           - "Avalonia.Headless*"
     ignore:
       # Avalonia.Headless.XUnit 12.2.1 builds on xunit.v3 extensibility 3.2.2. A new xunit major would break
       # the headless UI tests, so stay on 3.x until Avalonia.Headless.XUnit supports the next major.
-      - dependency-name: "xunit.v3"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "xunit.runner.visualstudio"
+      - dependency-name: "xunit.v3.mtp-v2"
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
