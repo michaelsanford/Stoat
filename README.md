@@ -1,0 +1,102 @@
+# Stoat
+
+Stoat is a native, cross-platform desktop browser for [AWS Aurora DSQL](https://aws.amazon.com/rds/aurora/dsql/). It reads your AWS profiles from `~/.aws`, lists the DSQL clusters you can reach, introspects their schemas, and runs SQL with autocomplete, typed results and actionable errors. It runs on Windows 11, macOS 14 and later, and Linux (x64 and arm64), and is built with .NET and [Avalonia UI](https://avaloniaui.net/).
+
+## Status
+
+In progress: milestone M0, skeleton and themes. M0 covers the solution layout, CI on all three platforms, the design-token generator, and an empty three-pane application shell with four themes (Campbell, Campbell Light, Monokai and One Half Dark) switchable at runtime. Stoat does not connect to a cluster yet. The milestone plan is in [docs/SPEC.md](docs/SPEC.md) and the UI stack decision in [docs/adr/0001-ui-stack.md](docs/adr/0001-ui-stack.md).
+
+## Prerequisites
+
+- .NET SDK 11.0.100 or a later 11.0 feature band. The version is pinned in [global.json](global.json) (`rollForward: latestFeature`).
+- Linux only: `libfontconfig1`, which the Skia renderer loads. Most desktop distributions already include it.
+
+## Build, run and test
+
+All commands run from the repository root.
+
+```sh
+dotnet restore                     # restore packages, honouring packages.lock.json
+dotnet build -c Release            # build the whole solution (Stoat.slnx)
+dotnet run --project src/Stoat.App # start the application
+dotnet test                        # run every test project in the solution
+```
+
+Package versions are managed centrally in [Directory.Packages.props](Directory.Packages.props), and every project has a committed `packages.lock.json`. Setting `CI=true` turns on locked restore, which fails if the lock files are out of date, and deterministic CI build settings:
+
+```sh
+CI=true dotnet restore --locked-mode
+```
+
+After adding or upgrading a package, run `dotnet restore --force-evaluate` and commit the updated lock files.
+
+Test results and code coverage (Cobertura) can be produced the same way CI does:
+
+```sh
+dotnet test -c Release --logger trx --results-directory TestResults --collect "Code Coverage;Format=cobertura"
+```
+
+To produce a self-contained build for one platform:
+
+```sh
+dotnet publish src/Stoat.App -c Release -r linux-x64 --self-contained -o publish/linux-x64
+```
+
+Supported runtime identifiers: `win-x64`, `win-arm64`, `osx-arm64`, `osx-x64`, `linux-x64` and `linux-arm64`.
+
+## Format and lint
+
+Code style is defined in [.editorconfig](.editorconfig). Analysers run as part of every build (`AnalysisLevel` latest-recommended, `EnforceCodeStyleInBuild`) and warnings are errors.
+
+```sh
+dotnet format Stoat.slnx --verify-no-changes   # check, as CI does
+dotnet format Stoat.slnx                       # fix
+```
+
+## Solution layout
+
+| Path | Contents |
+| --- | --- |
+| `src/Stoat.App` | Avalonia desktop application: windows, views, view models and theme resources |
+| `src/Stoat.App/Themes/Generated` | Theme resource dictionaries generated from the design tokens (do not edit) |
+| `src/Stoat.Core` | Platform-neutral logic with no UI dependency |
+| `tools/Stoat.TokenGen` | Build-time generator that turns the design tokens into Avalonia resources |
+| `tests/` | xUnit v3 test projects, including Avalonia headless UI tests |
+| `docs/` | Specification, architecture decision records and the dependency register |
+| `assets/` | Logo and application icons |
+| `licenses/` | Licence texts for bundled third-party assets |
+
+## Themes and design tokens
+
+Every colour, font, size, spacing and radius in the UI comes from a design-token file, `tokens.json`, which is maintained separately from this repository. `tools/Stoat.TokenGen` turns it into Avalonia resource dictionaries, one per theme plus shared tokens and type styles, under `src/Stoat.App/Themes/Generated`.
+
+The generated files are committed. When the token file is present at `design/tokens.json` and is newer than the generated output, building `Stoat.App` reruns the generator automatically; otherwise, including in CI, the build uses the committed files. Consequently:
+
+- Never edit files under `src/Stoat.App/Themes/Generated` by hand. Change the tokens and regenerate.
+- Commit the regenerated files together with the change that caused them.
+- UI code refers to generated resources only; it never hard-codes a colour or size. Adding a theme means adding token values, not code.
+
+## Continuous integration
+
+GitHub Actions workflows live in [.github/workflows](.github/workflows):
+
+- **CI** (`ci.yml`), on every push and pull request to `main`:
+  - `build-test`: locked restore, Release build and all tests on Windows, macOS, Linux x64 and Linux arm64. TRX test results and Cobertura coverage are uploaded per runner as `test-results-<runner>`.
+  - `format`: `dotnet format --verify-no-changes`.
+  - `publish`: self-contained builds for each supported runtime identifier, uploaded as `stoat-<rid>` (a tarball on macOS and Linux, to keep file permissions).
+- **CodeQL** (`codeql.yml`): `security-and-quality` analysis of the C# code and of the workflows themselves, on pushes, pull requests and weekly.
+- **Dependabot** (`.github/dependabot.yml`): weekly NuGet and GitHub Actions updates, with Avalonia, AWS SDK and test packages grouped.
+
+Every third-party action is pinned to a full commit SHA.
+
+## Security
+
+- Stoat never stores AWS credentials. It uses the AWS SDK default credential chain and your existing profiles in `~/.aws/config` and `~/.aws/credentials` (IAM Identity Center/SSO, assume-role, `credential_process` and static keys). Only connection metadata is saved.
+- DSQL authentication tokens are generated per connection and kept in memory only. Access keys, session tokens and auth tokens are never written to disk, logs or crash reports.
+- Connections to DSQL always use TLS with full certificate verification (`sslmode=verify-full`). There is no option to turn it off.
+- Connections marked PROD open read-only by default and require typed confirmation before running DML or DDL.
+- Logs are structured and local; SQL text and result data are not logged at info level, and anything resembling a credential is redacted.
+
+## Dependencies and licences
+
+Stoat uses permissively licensed dependencies only (MIT, Apache-2.0, BSD or MPL-2.0); the few approved exceptions are listed with every dependency in [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).

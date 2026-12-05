@@ -1,6 +1,6 @@
 # ADR 0001: UI stack
 
-Status: Proposed (2026-12-04). Confirm with Michael before implementation.
+Status: Accepted (2026-12-04), as amended below.
 
 ## Context
 
@@ -19,3 +19,13 @@ Stoat must be native on Windows, macOS and Linux, keyboard-first, themeable from
 ## Consequences
 
 Generate `Themes/*.axaml` resource dictionaries from `design/tokens.json` at build time. Verify AvaloniaEdit and TreeDataGrid licences and current versions before adding them, and record both in `docs/DEPENDENCIES.md`. TreeDataGrid may now be part of a commercial Avalonia offering; if so, fall back to the MIT-licensed Avalonia DataGrid for results and a virtualised TreeView for the explorer, or raise the licence cost with Michael.
+
+## Amendment (2026-12-04)
+
+Accepted by the owner with the following changes to the proposal. The sections above are kept as originally written.
+
+**Runtime: .NET 11 (STS) instead of .NET 10 (LTS).** The solution targets `net11.0` and pins SDK 11.0.100 in `global.json` (`rollForward: latestFeature`). .NET 11 is a standard-term release, but its end of support (2028-11-14) is the same date as .NET 10 LTS, so the choice carries no shorter support window. 11.0.100 is the SDK installed for the team. Avalonia 12.2.1 is the UI framework version.
+
+**TreeDataGrid: not used.** TreeDataGrid is now part of the commercial Avalonia Accelerate Pro offering, and the MIT-licensed original repository is archived. As the Consequences section anticipated, Stoat falls back to the MIT-licensed `Avalonia.Controls.DataGrid` for the results grid and a virtualised `TreeView` for the explorer. Both are recorded, with their licences, in `docs/DEPENDENCIES.md`.
+
+**Generated themes are committed.** The token source (`design/tokens.json`) is maintained outside this repository. `tools/Stoat.TokenGen` generates the Avalonia resource dictionaries into `src/Stoat.App/Themes/Generated`, and those files are committed. The build regenerates them only when the token file is present and newer than the outputs; CI and anyone without the token source build from the committed files. Consequences: the generated files must never be edited by hand; a token change lands as a regenerated diff in the same commit; and reviewers can see every colour, size and font change in the generated output.
