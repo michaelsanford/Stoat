@@ -1,0 +1,253 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:Stoat.App.ViewModels"
+        xmlns:ctl="using:Stoat.App.Controls"
+        mc:Ignorable="d"
+        x:Class="Stoat.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="Stoat"
+        Icon="/Assets/Icons/stoat-256.png"
+        Width="1280" Height="760"
+        MinWidth="800" MinHeight="480"
+        Background="{DynamicResource SurfaceCanvasBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="{StaticResource UiBodyFontFamily}"
+        FontSize="{StaticResource UiBodyFontSize}">
+  <Grid RowDefinitions="*,Auto">
+
+    <!-- Three panes: Explorer | divider | Editor over Results. -->
+    <Grid x:Name="PaneGrid" Grid.Row="0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="290" MinWidth="200" MaxWidth="480" />
+        <ColumnDefinition Width="1" />
+        <ColumnDefinition Width="*" MinWidth="320" />
+      </Grid.ColumnDefinitions>
+
+      <!-- Explorer -->
+      <Border x:Name="Explorer" Grid.Column="0" Classes="panel">
+        <DockPanel>
+          <Border DockPanel.Dock="Top" Padding="8">
+            <Button x:Name="ContextButton" Classes="st context"
+                    Command="{Binding OpenCommandPaletteCommand}"
+                    AutomationProperties.Name="Choose a profile and cluster">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Space2}">
+                <Ellipse Grid.Column="0" Width="8" Height="8" VerticalAlignment="Center"
+                         Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.5" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Classes="ui-dense emphasis" FontWeight="SemiBold" Text="No connection" />
+                  <TextBlock Classes="code-meta muted" FontFamily="{StaticResource UiLabelFontFamily}"
+                             Text="{x:Static vm:MainWindowViewModel.ProfileText}" />
+                </StackPanel>
+                <ctl:Icon Grid.Column="2" Width="14" Height="14" VerticalAlignment="Center"
+                          Data="{StaticResource IconDown}" />
+              </Grid>
+            </Button>
+          </Border>
+
+          <Grid DockPanel.Dock="Top" Height="{StaticResource ControlH}" Margin="12,0,8,0" ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Classes="ui-label muted" VerticalAlignment="Center" Text="EXPLORER" />
+            <Button Grid.Column="1" Classes="st icon ghost" IsEnabled="False"
+                    AutomationProperties.Name="Refresh schema" ToolTip.Tip="Refresh schema">
+              <ctl:Icon Width="14" Height="14" Data="{StaticResource IconRefresh}" />
+            </Button>
+          </Grid>
+
+          <Border DockPanel.Dock="Top" Padding="8,0,8,6">
+            <TextBox x:Name="FilterBox" Classes="filter" IsEnabled="False"
+                     PlaceholderText="Filter objects"
+                     AutomationProperties.Name="Filter objects">
+              <TextBox.InnerLeftContent>
+                <ctl:Icon Width="14" Height="14" Margin="7,0,4,0"
+                          Foreground="{DynamicResource TextMutedBrush}"
+                          Data="{StaticResource IconSearch}" />
+              </TextBox.InnerLeftContent>
+            </TextBox>
+          </Border>
+
+          <Border x:Name="Tree" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="16" Spacing="{StaticResource Space2}">
+              <TextBlock Classes="ui-body emphasis" HorizontalAlignment="Center" Text="No connections yet" />
+              <WrapPanel HorizontalAlignment="Center" ItemSpacing="{StaticResource Space1}">
+                <TextBlock Classes="ui-dense muted" VerticalAlignment="Center" Text="Press" />
+                <ctl:KeyCap Text="{x:Static vm:MainWindowViewModel.PaletteKeys}" />
+                <TextBlock Classes="ui-dense muted" VerticalAlignment="Center" Text="to add one." />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+        </DockPanel>
+      </Border>
+
+      <!-- Right side: Editor, divider, Results -->
+      <Grid x:Name="WorkArea" Grid.Column="2">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" MinHeight="80" />
+          <RowDefinition Height="1" />
+          <RowDefinition Height="300" MinHeight="60" MaxHeight="560" />
+        </Grid.RowDefinitions>
+
+        <!-- Editor tab strip -->
+        <Border x:Name="EditorTabs" Grid.Row="0" Classes="strip" Height="{StaticResource TabH}">
+          <StackPanel Orientation="Horizontal">
+            <ItemsControl x:Name="EditorTabItems" />
+            <Button Classes="st tab-add" IsEnabled="False"
+                    AutomationProperties.Name="New tab" ToolTip.Tip="New tab">
+              <ctl:Icon Width="14" Height="14" Data="{StaticResource IconPlus}" />
+            </Button>
+          </StackPanel>
+        </Border>
+
+        <!-- Editor toolbar -->
+        <Border x:Name="EditorToolbar" Grid.Row="1" Classes="strip" Padding="8,5">
+          <DockPanel Height="{StaticResource ControlH}">
+            <Button DockPanel.Dock="Right" Classes="st icon ghost"
+                    Command="{Binding OpenCommandPaletteCommand}"
+                    AutomationProperties.Name="Command palette"
+                    ToolTip.Tip="{x:Static vm:MainWindowViewModel.PaletteToolTip}">
+              <ctl:Icon Width="14" Height="14" Data="{StaticResource IconSearch}" />
+            </Button>
+            <TextBlock DockPanel.Dock="Right" Classes="ui-dense muted" VerticalAlignment="Center" Margin="0,0,6,0" Text="Not run" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Classes="st primary" IsEnabled="False" AutomationProperties.Name="Run">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <ctl:Icon Width="14" Height="14" IsFilled="True" Data="{StaticResource IconPlay}" />
+                  <TextBlock VerticalAlignment="Center" Text="Run" />
+                  <ctl:KeyCap Text="{x:Static vm:MainWindowViewModel.RunKeys}" />
+                </StackPanel>
+              </Button>
+              <Button Classes="st" IsEnabled="False">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <ctl:Icon Width="14" Height="14" Data="{StaticResource IconExplain}" />
+                  <TextBlock VerticalAlignment="Center" Text="Explain" />
+                </StackPanel>
+              </Button>
+              <Button Classes="st ghost" IsEnabled="False">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <ctl:Icon Width="14" Height="14" Data="{StaticResource IconFormat}" />
+                  <TextBlock VerticalAlignment="Center" Text="Format" />
+                </StackPanel>
+              </Button>
+              <Button Classes="st" IsEnabled="False">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <ctl:Icon Width="14" Height="14" IsFilled="True" Data="{StaticResource IconStop}" />
+                  <TextBlock VerticalAlignment="Center" Text="Cancel" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </DockPanel>
+        </Border>
+
+        <!-- Editor canvas -->
+        <Border x:Name="EditorCanvas" Grid.Row="2" Background="{DynamicResource SurfaceCanvasBrush}" />
+
+        <GridSplitter x:Name="ResultsDivider" Grid.Row="3" Classes="divider horizontal"
+                      AutomationProperties.Name="Resize results" />
+
+        <!-- Results -->
+        <DockPanel x:Name="Results" Grid.Row="4" Background="{DynamicResource SurfaceCanvasBrush}">
+          <Border DockPanel.Dock="Top" Classes="strip" Height="{StaticResource TabH}">
+            <TabStrip x:Name="ResultsTabs" SelectedIndex="{Binding ResultsTabIndex}"
+                      ItemContainerTheme="{StaticResource PaneTabItem}">
+              <TabStrip.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </TabStrip.ItemsPanel>
+              <TabStripItem Content="Results" />
+              <TabStripItem Content="Messages" />
+              <TabStripItem Content="Plan" />
+              <TabStripItem Content="History" />
+            </TabStrip>
+          </Border>
+          <Panel>
+            <StackPanel x:Name="ResultsEmpty" IsVisible="{Binding IsResultsTab}"
+                        HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24" Spacing="10">
+              <TextBlock Classes="ui-title emphasis" HorizontalAlignment="Center" Text="No results yet" />
+              <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto,Auto"
+                    ColumnSpacing="{StaticResource Space4}" RowSpacing="6">
+                <Grid.Styles>
+                  <Style Selector="ctl|KeyCap">
+                    <Setter Property="HorizontalAlignment" Value="Stretch" />
+                  </Style>
+                </Grid.Styles>
+                <ctl:KeyCap Grid.Row="0" Grid.Column="0" Text="{x:Static vm:MainWindowViewModel.RunKeys}" />
+                <TextBlock Grid.Row="0" Grid.Column="1" Classes="ui-dense muted" Text="Run statement at cursor" />
+                <ctl:KeyCap Grid.Row="1" Grid.Column="0" Text="{x:Static vm:MainWindowViewModel.ExplainKeys}" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Classes="ui-dense muted" Text="Explain" />
+                <ctl:KeyCap Grid.Row="2" Grid.Column="0" Text="{x:Static vm:MainWindowViewModel.CompleteKeys}" />
+                <TextBlock Grid.Row="2" Grid.Column="1" Classes="ui-dense muted" Text="Complete" />
+                <ctl:KeyCap Grid.Row="3" Grid.Column="0" Text="{x:Static vm:MainWindowViewModel.PaletteKeys}" />
+                <TextBlock Grid.Row="3" Grid.Column="1" Classes="ui-dense muted" Text="Command palette" />
+              </Grid>
+            </StackPanel>
+            <TextBlock IsVisible="{Binding IsMessagesTab}" Classes="ui-dense muted" Margin="12,8" Text="No messages." />
+            <TextBlock IsVisible="{Binding IsPlanTab}" Classes="ui-dense muted" Margin="24"
+                       HorizontalAlignment="Center" Text="Press Explain to see the plan." />
+            <TextBlock IsVisible="{Binding IsHistoryTab}" Classes="ui-dense muted" Margin="12,8" Text="No queries run yet." />
+          </Panel>
+        </DockPanel>
+      </Grid>
+
+      <!-- Last, so its hit target sits above both neighbours. -->
+      <GridSplitter x:Name="ExplorerDivider" Grid.Column="1" Classes="divider vertical"
+                    AutomationProperties.Name="Resize explorer" />
+    </Grid>
+
+    <!-- Status bar -->
+    <Border x:Name="StatusBar" Grid.Row="1" Height="{StaticResource BarH}"
+            Background="{DynamicResource SurfacePanelBrush}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
+            Padding="8,0">
+      <DockPanel>
+        <DockPanel.Styles>
+          <Style Selector="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+          </Style>
+          <Style Selector="ctl|Icon">
+            <Setter Property="Width" Value="14" />
+            <Setter Property="Height" Value="14" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+          </Style>
+        </DockPanel.Styles>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="{StaticResource Space3}">
+          <TextBlock Classes="ui-dense muted" Text="{x:Static vm:MainWindowViewModel.CursorText}" />
+          <Button x:Name="ThemeButton" Classes="st seg"
+                  Command="{Binding CycleThemeCommand}"
+                  AutomationProperties.Name="Change theme" ToolTip.Tip="Change theme">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <ctl:Icon Data="{StaticResource IconSun}" />
+              <TextBlock x:Name="ThemeName" Classes="ui-dense"
+                         Text="{Binding ThemeName}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="st seg" Command="{Binding OpenCommandPaletteCommand}"
+                  AutomationProperties.Name="Command palette"
+                  ToolTip.Tip="{x:Static vm:MainWindowViewModel.PaletteToolTip}">
+            <ctl:KeyCap Text="{x:Static vm:MainWindowViewModel.PaletteKeys}" />
+          </Button>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space3}">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <ctl:Icon Data="{StaticResource IconUser}" Foreground="{DynamicResource TextMutedBrush}" />
+            <TextBlock Classes="ui-dense muted" Text="{x:Static vm:MainWindowViewModel.ProfileText}" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <ctl:Icon Data="{StaticResource IconGlobe}" Foreground="{DynamicResource TextMutedBrush}" />
+            <TextBlock Classes="ui-dense muted" Text="{x:Static vm:MainWindowViewModel.RegionText}" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <ctl:Icon Data="{StaticResource IconCluster}" Foreground="{DynamicResource TextMutedBrush}" />
+            <TextBlock Classes="ui-dense muted" Text="{x:Static vm:MainWindowViewModel.ClusterText}" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <ctl:Icon Data="{StaticResource IconLock}" Foreground="{DynamicResource TextMutedBrush}" />
+            <TextBlock Classes="ui-dense muted" Text="{x:Static vm:MainWindowViewModel.TokenText}" />
+          </StackPanel>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

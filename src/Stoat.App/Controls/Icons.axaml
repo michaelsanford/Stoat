@@ -1,0 +1,33 @@
+<!--
+  Line icons on a 16 by 16 grid, drawn by Stoat.App.Controls.Icon with a 1.5px round stroke in the inherited
+  foreground. Path data follows the design system's icon set; circles, ellipses and rectangles are written as arcs.
+  Solid glyphs (IconPlay, IconStop) are drawn with IsFilled="True".
+-->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StreamGeometry x:Key="IconChevron">M6 4l4 4-4 4</StreamGeometry>
+  <StreamGeometry x:Key="IconDown">M4 6l4 4 4-4</StreamGeometry>
+  <StreamGeometry x:Key="IconCluster">M3 4a5 2 0 1 0 10 0a5 2 0 1 0 -10 0M3 4v8c0 1.1 2.2 2 5 2s5 -0.9 5 -2V4M3 8c0 1.1 2.2 2 5 2s5 -0.9 5 -2</StreamGeometry>
+  <StreamGeometry x:Key="IconSchema">M2.5 4.5h4l1.5 1.5h5.5v6.5h-11z</StreamGeometry>
+  <StreamGeometry x:Key="IconTable">M3.5 3h9a1 1 0 0 1 1 1v8a1 1 0 0 1 -1 1h-9a1 1 0 0 1 -1 -1v-8a1 1 0 0 1 1 -1zM2.5 6.5h11M6.5 6.5V13</StreamGeometry>
+  <StreamGeometry x:Key="IconFolder">M2.5 4.5h4l1.5 1.5h5.5v6.5h-11z</StreamGeometry>
+  <StreamGeometry x:Key="IconPlay">M5 3.5v9l7 -4.5z</StreamGeometry>
+  <StreamGeometry x:Key="IconStop">M5 4h6a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1z</StreamGeometry>
+  <StreamGeometry x:Key="IconExplain">M3 3v10h10M5.5 10.5l2.5 -3 2 1.5 3 -4.5</StreamGeometry>
+  <StreamGeometry x:Key="IconFormat">M3 4h10M3 8h6M3 12h8M12 9.5l1.5 1.5 -1.5 1.5</StreamGeometry>
+  <StreamGeometry x:Key="IconSearch">M3 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M10 10l3.5 3.5</StreamGeometry>
+  <StreamGeometry x:Key="IconPlus">M8 3v10M3 8h10</StreamGeometry>
+  <StreamGeometry x:Key="IconClose">M4 4l8 8M12 4l-8 8</StreamGeometry>
+  <StreamGeometry x:Key="IconRefresh">M13 8a5 5 0 1 1 -1.5 -3.6M13 2.5v3h-3</StreamGeometry>
+  <StreamGeometry x:Key="IconWarn">M8 2.5l6 10.5h-12zM8 6.5v3M8 11.3v0.2</StreamGeometry>
+  <StreamGeometry x:Key="IconError">M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0M6 6l4 4M10 6l-4 4</StreamGeometry>
+  <StreamGeometry x:Key="IconOk">M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0M5.5 8.2l1.8 1.8 3.2 -3.5</StreamGeometry>
+  <StreamGeometry x:Key="IconInfo">M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0M8 7.5v3.5M8 5.2v0.2</StreamGeometry>
+  <StreamGeometry x:Key="IconLock">M4.5 7h7a1 1 0 0 1 1 1v4.5a1 1 0 0 1 -1 1h-7a1 1 0 0 1 -1 -1v-4.5a1 1 0 0 1 1 -1zM5.5 7v-2a2.5 2.5 0 0 1 5 0v2</StreamGeometry>
+  <StreamGeometry x:Key="IconUser">M5.5 5.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M3 13.5c0.5 -2.5 2.5 -4 5 -4s4.5 1.5 5 4</StreamGeometry>
+  <StreamGeometry x:Key="IconGlobe">M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0M2.5 8h11M8 2.5c1.7 1.6 2.5 3.4 2.5 5.5s-0.8 3.9 -2.5 5.5c-1.7 -1.6 -2.5 -3.4 -2.5 -5.5s0.8 -3.9 2.5 -5.5z</StreamGeometry>
+  <StreamGeometry x:Key="IconHistory">M2.5 8a5.5 5.5 0 1 0 1.6 -3.9M2.5 2.5v2.5h2.5M8 5v3l2 1.5</StreamGeometry>
+  <StreamGeometry x:Key="IconSun">M5 8a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M8 1.5v1.5M8 13v1.5M1.5 8h1.5M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1 -1M11.6 4.4l1 -1</StreamGeometry>
+  <StreamGeometry x:Key="IconTerminal">M3 3h10a1 1 0 0 1 1 1v8a1 1 0 0 1 -1 1h-10a1 1 0 0 1 -1 -1v-8a1 1 0 0 1 1 -1zM4.5 6.5l2 1.5 -2 1.5M8 10h3</StreamGeometry>
+  <StreamGeometry x:Key="IconGear">M6 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4 -1.4M11.2 4.8l1.4 -1.4</StreamGeometry>
+</ResourceDictionary>

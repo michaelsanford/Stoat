@@ -6,6 +6,9 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Declared so locked-mode restore covers every published runtime. -->
+    <RuntimeIdentifiers>win-x64;win-arm64;osx-x64;osx-arm64;linux-x64;linux-arm64</RuntimeIdentifiers>
+    <ApplicationIcon>$(RepoRoot)assets/logo/icons/stoat.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,6 +24,8 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
+    <!-- Window icon, linked from the logo assets rather than copied. -->
+    <AvaloniaResource Include="$(RepoRoot)assets/logo/png/stoat-app-icon-256.png" Link="Assets/Icons/stoat-256.png" />
     <InternalsVisibleTo Include="Stoat.App.Tests" />
   </ItemGroup>
 

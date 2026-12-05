@@ -12,5 +12,6 @@
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://Stoat.App/Themes/Generated/TypeStyles.axaml" />
+    <StyleInclude Source="avares://Stoat.App/Themes/Controls.axaml" />
   </Application.Styles>
 </Application>

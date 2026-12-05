@@ -7,6 +7,8 @@
     <Project Path="tools/Stoat.TokenGen/Stoat.TokenGen.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Stoat.App.Tests/Stoat.App.Tests.csproj" />
+    <Project Path="tests/Stoat.Core.Tests/Stoat.Core.Tests.csproj" />
     <Project Path="tests/Stoat.TokenGen.Tests/Stoat.TokenGen.Tests.csproj" />
   </Folder>
 </Solution>
