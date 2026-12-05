@@ -10,7 +10,7 @@ namespace Stoat.Core.Schema;
 /// has a token session.
 /// </summary>
 /// <remarks>Thread-safe. <see cref="Changed"/> is raised on the thread pool.</remarks>
-public sealed class SchemaCatalog : IAsyncDisposable
+public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
 {
     private const string SchemasKey = "schemas";
     private const string AllTablesKey = "tables:*";
