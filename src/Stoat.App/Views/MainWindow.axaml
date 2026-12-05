@@ -138,25 +138,32 @@
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
                       <Button Grid.Column="0" Classes="st tab-title"
                               Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Queries.SelectCommand}"
-                              CommandParameter="{Binding}" AutomationProperties.Name="{Binding ToolTip}">
+                              CommandParameter="{Binding}" AutomationProperties.Name="{Binding AutomationName}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                          <ctl:Icon Width="14" Height="14" Data="{StaticResource IconTable}"
-                                    Foreground="{DynamicResource SyntaxIdentifierBrush}" />
-                          <TextBlock Classes="ui-dense" VerticalAlignment="Center" Text="{Binding Title}" />
+                          <ctl:Spinner VerticalAlignment="Center" IsVisible="{Binding IsRunning}" />
+                          <ctl:Icon Width="14" Height="14" VerticalAlignment="Center" Data="{StaticResource IconError}"
+                                    Foreground="{DynamicResource StatusErrorBrush}" IsVisible="{Binding HasError}" />
+                          <TextBlock Classes="ui-dense" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                     Text="{Binding Title}" />
                         </StackPanel>
                       </Button>
-                      <Button Grid.Column="1" Classes="st icon ghost small"
-                              Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Queries.CloseCommand}"
-                              CommandParameter="{Binding}" AutomationProperties.Name="{Binding CloseName}" ToolTip.Tip="Close">
-                        <ctl:Icon Width="12" Height="12" Data="{StaticResource IconClose}" />
-                      </Button>
+                      <!-- Unsaved: a dot that turns into the close button on hover. -->
+                      <Panel Grid.Column="1" Width="18" Height="18" VerticalAlignment="Center">
+                        <Ellipse Classes="dirty" Width="8" Height="8" IsVisible="{Binding ShowDirtyDot}"
+                                 Fill="{DynamicResource TextPrimaryBrush}" IsHitTestVisible="False" />
+                        <Button Classes="st icon ghost tab-close" Classes.idle-hidden="{Binding ShowDirtyDot}"
+                                Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).Queries.CloseCommand}"
+                                CommandParameter="{Binding}" AutomationProperties.Name="{Binding CloseName}" ToolTip.Tip="Close">
+                          <ctl:Icon Width="12" Height="12" Data="{StaticResource IconClose}" />
+                        </Button>
+                      </Panel>
                     </Grid>
                   </Border>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <Button Classes="st tab-add" IsEnabled="False"
-                    AutomationProperties.Name="New tab" ToolTip.Tip="New tab">
+            <Button x:Name="NewTabButton" Classes="st tab-add" Command="{Binding NewTabCommand}"
+                    AutomationProperties.Name="New tab" ToolTip.Tip="{x:Static vm:MainWindowViewModel.NewTabToolTip}">
               <ctl:Icon Width="14" Height="14" Data="{StaticResource IconPlus}" />
             </Button>
           </StackPanel>
@@ -172,6 +179,8 @@
               <ctl:Icon Width="14" Height="14" Data="{StaticResource IconSearch}" />
             </Button>
             <TextBlock DockPanel.Dock="Right" Classes="ui-dense muted" VerticalAlignment="Center" Margin="0,0,6,0" Text="Not run" />
+            <ctl:EnvBadge x:Name="ToolbarEnv" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,8,0"
+                          Environment="{Binding Queries.Selected.Environment}" />
             <StackPanel Orientation="Horizontal" Spacing="6">
               <Button Classes="st primary" IsEnabled="False" AutomationProperties.Name="Run">
                 <StackPanel Orientation="Horizontal" Spacing="6">
@@ -186,10 +195,13 @@
                   <TextBlock VerticalAlignment="Center" Text="Explain" />
                 </StackPanel>
               </Button>
-              <Button Classes="st ghost" IsEnabled="False" AutomationProperties.Name="Format">
+              <Button x:Name="FormatButton" Classes="st ghost" Command="{Binding FormatCommand}"
+                      IsEnabled="{Binding Queries.HasTabs}"
+                      AutomationProperties.Name="Format SQL" ToolTip.Tip="{x:Static vm:MainWindowViewModel.FormatToolTip}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <ctl:Icon Width="14" Height="14" Data="{StaticResource IconFormat}" />
                   <TextBlock VerticalAlignment="Center" Text="Format" />
+                  <ctl:KeyCap Text="{x:Static vm:MainWindowViewModel.FormatKeys}" />
                 </StackPanel>
               </Button>
               <Button Classes="st" IsEnabled="False" AutomationProperties.Name="Cancel query">
@@ -202,15 +214,36 @@
           </DockPanel>
         </Border>
 
-        <!-- Editor canvas -->
-        <Border x:Name="EditorCanvas" Grid.Row="2" Background="{DynamicResource SurfaceCanvasBrush}">
-          <ScrollViewer IsVisible="{Binding Queries.HasTabs}">
-            <SelectableTextBlock x:Name="EditorText" Margin="16,10"
-                                 FontFamily="{StaticResource CodeEditorFontFamily}" FontSize="{StaticResource CodeEditorFontSize}"
-                                 Foreground="{DynamicResource TextPrimaryBrush}"
-                                 Text="{Binding Queries.Selected.Sql}" />
-          </ScrollViewer>
-        </Border>
+        <!-- Editor canvas, with the inline close confirmation and save errors above it. -->
+        <DockPanel x:Name="EditorCanvas" Grid.Row="2" Background="{DynamicResource SurfaceCanvasBrush}">
+          <Border x:Name="CloseBar" DockPanel.Dock="Top" Classes="banner docked-bottom"
+                  IsVisible="{Binding Queries.IsConfirmingClose}">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                <Button x:Name="CloseSave" Classes="st primary" Command="{Binding Queries.SaveAndCloseCommand}" Content="Save" />
+                <Button x:Name="CloseDiscard" Classes="st" Command="{Binding Queries.DiscardAndCloseCommand}" Content="Discard" />
+                <Button x:Name="CloseCancel" Classes="st ghost" Command="{Binding Queries.CancelCloseCommand}" Content="Cancel" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <ctl:Icon Data="{StaticResource IconWarn}" Foreground="{DynamicResource StatusWarningBrush}" />
+                <TextBlock x:Name="ClosePrompt" Text="{Binding Queries.Closing.ClosePrompt}" />
+              </StackPanel>
+            </DockPanel>
+          </Border>
+          <Border x:Name="SaveErrorBar" DockPanel.Dock="Top" Classes="banner docked-bottom"
+                  IsVisible="{Binding Queries.SaveError, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <ctl:Icon Data="{StaticResource IconError}" Foreground="{DynamicResource StatusErrorBrush}" />
+              <TextBlock x:Name="SaveError" Text="{Binding Queries.SaveError}" />
+            </StackPanel>
+          </Border>
+          <Panel>
+            <v:SqlEditorView x:Name="SqlEditor" DataContext="{Binding Queries}" IsVisible="{Binding HasTabs}" />
+            <TextBlock x:Name="EditorEmpty" Classes="ui-dense muted" Margin="24" HorizontalAlignment="Center"
+                       IsVisible="{Binding !Queries.HasTabs}" TextWrapping="Wrap" TextAlignment="Center"
+                       Text="{x:Static vm:MainWindowViewModel.NoTabsText}" />
+          </Panel>
+        </DockPanel>
 
         <GridSplitter x:Name="ResultsDivider" Grid.Row="3" Classes="divider horizontal"
                       AutomationProperties.Name="Resize results" />
@@ -295,7 +328,7 @@
             <ctl:Spinner IsVisible="{Binding Auth.IsRefreshing}" VerticalAlignment="Center" />
             <TextBlock x:Name="TokenText" Classes="ui-dense" Text="{Binding Auth.TokenText}" />
           </StackPanel>
-          <TextBlock Classes="ui-dense muted" Text="{x:Static vm:MainWindowViewModel.CursorText}" />
+          <TextBlock Classes="ui-dense muted" x:Name="CursorStatus" Text="{Binding CursorText}" />
           <Button x:Name="ThemeButton" Classes="st seg"
                   Command="{Binding CycleThemeCommand}"
                   AutomationProperties.Name="Change theme" ToolTip.Tip="Change theme">
@@ -341,6 +374,93 @@
         </DataTemplate>
       </ContentControl.DataTemplates>
     </ContentControl>
+  </Border>
+
+  <!-- Command palette: on the scrim, at surface-elevated with radius-md. -->
+  <Border x:Name="PaletteScrim" Classes="scrim" IsVisible="{Binding Palette.IsOpen}" Padding="16,72,16,24">
+    <Border x:Name="PalettePanel" Classes="pop" Width="560" HorizontalAlignment="Center" VerticalAlignment="Top"
+            ClipToBounds="True">
+      <DockPanel>
+        <Border DockPanel.Dock="Top" Height="40" Padding="12,0"
+                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
+          <DockPanel>
+            <ctl:Icon DockPanel.Dock="Left" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,8,0"
+                      Foreground="{DynamicResource TextMutedBrush}" Data="{StaticResource IconSearch}" />
+            <TextBox x:Name="PaletteInput" Classes="palette" Text="{Binding Palette.Query}"
+                     PlaceholderText="{x:Static vm:CommandPaletteViewModel.Placeholder}"
+                     AutomationProperties.Name="Command palette" />
+          </DockPanel>
+        </Border>
+        <Border DockPanel.Dock="Bottom" Height="24" Padding="8,0"
+                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <StackPanel.Styles>
+              <Style Selector="TextBlock">
+                <Setter Property="FontSize" Value="11" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+              </Style>
+              <Style Selector="ctl|KeyCap">
+                <Setter Property="VerticalAlignment" Value="Center" />
+              </Style>
+            </StackPanel.Styles>
+            <StackPanel Orientation="Horizontal" Spacing="4"><ctl:KeyCap Text="↑↓" /><TextBlock Text="move" /></StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="4"><ctl:KeyCap Text="Enter" /><TextBlock Text="run" /></StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="4"><ctl:KeyCap Text="@" /><TextBlock Text="objects" /></StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="4"><ctl:KeyCap Text="&gt;" /><TextBlock Text="commands" /></StackPanel>
+          </StackPanel>
+        </Border>
+        <Panel>
+          <TextBlock x:Name="PaletteEmpty" Classes="ui-dense muted" Margin="12,10" IsVisible="{Binding Palette.IsEmpty}"
+                     Text="{Binding Palette.EmptyText}" />
+          <ScrollViewer x:Name="PaletteScroll" MaxHeight="300" Padding="0,4" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl x:Name="PaletteList" ItemsSource="{Binding Palette.Rows}">
+              <ItemsControl.DataTemplates>
+                <DataTemplate DataType="vm:PaletteHeaderRow">
+                  <TextBlock Classes="ui-label muted" Margin="10,6,10,2" Text="{Binding Text, Converter={x:Static ctl:Converters.Upper}}" />
+                </DataTemplate>
+                <DataTemplate DataType="vm:PaletteCommandRow">
+                  <Border Classes="item palette-row" Classes.highlighted="{Binding IsHighlighted}"
+                          AutomationProperties.Name="{Binding AutomationName}">
+                    <DockPanel>
+                      <ctl:KeyCap DockPanel.Dock="Right" VerticalAlignment="Center" Text="{Binding Keys}" IsVisible="{Binding HasKeys}" />
+                      <ctl:Icon DockPanel.Dock="Left" Margin="0,0,10,0" Foreground="{DynamicResource TextPrimaryBrush}"
+                                Data="{Binding Command.Icon, Converter={x:Static ctl:Converters.IconFromKey}}" />
+                      <ItemsControl ItemsSource="{Binding Segments}" VerticalAlignment="Center">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:TitleSegment">
+                            <TextBlock Classes="palette-title" Classes.match="{Binding IsMatch}" Text="{Binding Text}" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </DockPanel>
+                  </Border>
+                </DataTemplate>
+                <DataTemplate DataType="vm:PaletteObjectRow">
+                  <Border Classes="item palette-row" Classes.highlighted="{Binding IsHighlighted}"
+                          AutomationProperties.Name="{Binding AutomationName}">
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" Classes="code-meta muted" Text="{Binding Detail}" />
+                      <Panel DockPanel.Dock="Left" Margin="0,0,10,0">
+                        <ctl:Icon Data="{StaticResource IconTable}" Foreground="{DynamicResource SyntaxIdentifierBrush}"
+                                  IsVisible="{Binding !IsColumn}" />
+                        <ctl:Icon Data="{StaticResource IconColumn}" Foreground="{DynamicResource SyntaxTypeBrush}"
+                                  IsVisible="{Binding IsColumn}" />
+                      </Panel>
+                      <TextBlock Classes="palette-title" FontFamily="{StaticResource FontMono}" TextTrimming="CharacterEllipsis"
+                                 Text="{Binding Title}" />
+                    </DockPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.DataTemplates>
+            </ItemsControl>
+          </ScrollViewer>
+        </Panel>
+      </DockPanel>
+    </Border>
   </Border>
   </Panel>
 </Window>

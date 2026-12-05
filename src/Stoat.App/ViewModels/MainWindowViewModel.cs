@@ -23,6 +23,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private readonly ITokenSessionFactory _sessions;
     private readonly SchemaCatalogs _catalogs;
     private readonly ISchemaIntrospectorFactory _introspectors;
+    private readonly IUiDispatcher _dispatcher;
+    private int _paletteRefreshPosted;
     private ITokenSession? _session;
     private SchemaCatalog? _attached;
 
@@ -36,7 +38,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ExplorerViewModel explorer,
         QueryTabsViewModel queries,
         SchemaCatalogs catalogs,
-        ISchemaIntrospectorFactory introspectors)
+        ISchemaIntrospectorFactory introspectors,
+        CommandPaletteViewModel palette,
+        IUiDispatcher dispatcher)
     {
         ArgumentNullException.ThrowIfNull(themes);
         ArgumentNullException.ThrowIfNull(profiles);
@@ -48,6 +52,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(queries);
         ArgumentNullException.ThrowIfNull(catalogs);
         ArgumentNullException.ThrowIfNull(introspectors);
+        ArgumentNullException.ThrowIfNull(palette);
+        ArgumentNullException.ThrowIfNull(dispatcher);
         Themes = themes;
         Profiles = profiles;
         Connections = connections;
@@ -58,6 +64,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Queries = queries;
         _catalogs = catalogs;
         _introspectors = introspectors;
+        Palette = palette;
+        _dispatcher = dispatcher;
 
         Themes.PropertyChanged += OnThemesChanged;
         Profiles.ClusterChosen += OnClusterChosen;
@@ -73,6 +81,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Explorer.RetryFailed();
         };
         Explorer.OpenTableRequested += (_, e) => Queries.OpenTable(e.Connection, e.Table);
+        Queries.PropertyChanged += OnQueriesChanged;
+        Palette.Configure(BuildCommands(), PaletteObjects, OpenPaletteObject);
+        Palette.Opened += (_, _) => LoadForPalette();
+        _catalogs.Changed += (_, _) =>
+        {
+            if (Palette.IsOpen && Interlocked.Exchange(ref _paletteRefreshPosted, 1) == 0)
+            {
+                _dispatcher.Post(() =>
+                {
+                    Volatile.Write(ref _paletteRefreshPosted, 0);
+                    Palette.Refresh();
+                });
+            }
+        };
     }
 
     /// <summary>Raised when the explorer trigger is used while the explorer itself lists the profiles.</summary>
@@ -92,10 +114,36 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>The editor tabs.</summary>
     public QueryTabsViewModel Queries { get; }
 
+    /// <summary>The command palette.</summary>
+    public CommandPaletteViewModel Palette { get; }
+
+    /// <summary>Raised to move focus to the explorer's filter box (Ctrl+Shift+F).</summary>
+    public event EventHandler? FocusExplorerFilterRequested;
+
+    /// <summary>Raised to move focus to the object tree.</summary>
+    public event EventHandler? FocusExplorerRequested;
+
     /// <summary>Name of the active theme, shown on the status bar button that cycles themes.</summary>
     public string ThemeName => Themes.Current.Name;
 
-    public static string CursorText => "Ln 1, Col 1";
+    /// <summary>The selected tab's caret, for the status bar.</summary>
+    public string CursorText => Queries.Selected?.CursorText ?? "Ln 1, Col 1";
+
+    public static string NewTabKeys { get; } = KeyCaps.Command("T");
+
+    public static string CloseTabKeys { get; } = KeyCaps.Command("W");
+
+    public static string SaveKeys { get; } = KeyCaps.Command("S");
+
+    public static string FormatKeys { get; } = "Shift+Alt+F";
+
+    public static string FilterKeys { get; } = KeyCaps.Command("Shift+F");
+
+    public static string FormatToolTip { get; } = $"Format SQL ({FormatKeys})";
+
+    public static string NewTabToolTip { get; } = $"New tab ({NewTabKeys})";
+
+    public static string NoTabsText { get; } = $"Open a table from the explorer, or press {NewTabKeys} for a new query.";
 
     public static string RunKeys { get; } = KeyCaps.Command("Enter");
 
@@ -179,9 +227,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public bool IsHistoryTab => ResultsTabIndex == 3;
 
-    /// <summary>How many times the command palette was requested; the palette itself arrives in M3.</summary>
-    public int PaletteRequestCount { get; private set; }
-
     /// <summary>Loads saved connections off the UI thread.</summary>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
@@ -207,13 +252,158 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private void CycleTheme() => Themes.ApplyNext();
 
-    /// <summary>Placeholder: the command palette arrives in M3.</summary>
+    /// <summary>Ctrl+K / Cmd+K.</summary>
     [RelayCommand]
     private void OpenCommandPalette()
     {
+        if (!IsDialogOpen && !Palette.IsOpen)
+        {
+            Profiles.Close();
+            Queries.Completion.Close();
+            Palette.Open();
+        }
+    }
+
+    /// <summary>Ctrl+T: a blank tab on the active connection.</summary>
+    [RelayCommand]
+    public void NewTab()
+    {
         if (!IsDialogOpen)
         {
-            PaletteRequestCount++;
+            Queries.NewTab(Connections.Active?.Connection).RequestFocus();
+        }
+    }
+
+    /// <summary>Ctrl+W.</summary>
+    [RelayCommand]
+    public void CloseTab() => Queries.Close(null);
+
+    /// <summary>Shift+Alt+F: formats the selection, or the whole tab.</summary>
+    [RelayCommand]
+    public void Format() => Queries.Selected?.Format();
+
+    [RelayCommand]
+    private Task<bool> SaveTab() => Queries.SaveAsync();
+
+    [RelayCommand]
+    private void FocusExplorerFilter() => FocusExplorerFilterRequested?.Invoke(this, EventArgs.Empty);
+
+    private IReadOnlyList<PaletteCommand> BuildCommands()
+    {
+        bool HasTab() => Queries.HasTabs;
+        bool HasActive() => Connections.Active is not null;
+        return
+        [
+            new(CommandGroup.Query, "New tab", NewTabKeys, "IconPlus", NewTab),
+            new(CommandGroup.Query, "Close tab", CloseTabKeys, "IconClose", CloseTab, HasTab),
+            new(CommandGroup.Query, "Next tab", KeyCaps.Control("Tab"), "IconChevron", () => Queries.SelectNext(1), () => Queries.Tabs.Count > 1),
+            new(CommandGroup.Query, "Previous tab", KeyCaps.Control("Shift+Tab"), "IconChevron", () => Queries.SelectNext(-1), () => Queries.Tabs.Count > 1),
+            new(CommandGroup.Query, "Format SQL", FormatKeys, "IconFormat", Format, HasTab),
+            new(CommandGroup.Query, "Save", SaveKeys, "IconCheck", () => _ = Queries.SaveAsync(), HasTab),
+            new(CommandGroup.Connection, "New connection", NewConnectionKeys, "IconPlus", NewConnection),
+            new(CommandGroup.Connection, "Switch AWS profile or cluster", string.Empty, "IconUser", ToggleSwitcher),
+            new(CommandGroup.Connection, "Edit connection", string.Empty, "IconEdit", () => Connections.RequestEdit(Connections.Active!), HasActive),
+            new(CommandGroup.Connection, "Refresh schema", string.Empty, "IconRefresh", Explorer.Refresh, HasActive),
+            new(CommandGroup.View, "Change theme", string.Empty, "IconSun", Themes.ApplyNext),
+            new(CommandGroup.View, "Filter objects", FilterKeys, "IconSearch", FocusExplorerFilter),
+            new(CommandGroup.View, "Focus explorer", string.Empty, "IconSchema", () => FocusExplorerRequested?.Invoke(this, EventArgs.Empty)),
+            new(CommandGroup.View, "Focus editor", string.Empty, "IconTerminal", () => Queries.Selected?.RequestFocus(), HasTab),
+            new(CommandGroup.View, "Collapse explorer", string.Empty, "IconFolder", Explorer.CollapseAll),
+            new(CommandGroup.Results, "Show results", string.Empty, "IconTable", () => ResultsTabIndex = 0),
+            new(CommandGroup.Results, "Show messages", string.Empty, "IconInfo", () => ResultsTabIndex = 1),
+            new(CommandGroup.Results, "Show plan", string.Empty, "IconExplain", () => ResultsTabIndex = 2),
+            new(CommandGroup.Results, "Show history", string.Empty, "IconHistory", () => ResultsTabIndex = 3),
+        ];
+    }
+
+    /// <summary>Tables and columns introspected so far for the active connection.</summary>
+    private IEnumerable<PaletteObject> PaletteObjects()
+    {
+        if (Connections.Active is not { } active || _catalogs.Find(active.Connection.Id) is not { } catalog)
+        {
+            yield break;
+        }
+
+        foreach (var schema in catalog.Schemas ?? [])
+        {
+            foreach (var table in catalog.TablesOf(schema.Name) ?? [])
+            {
+                yield return new PaletteObject(table, null);
+                foreach (var column in catalog.DetailOf(table.Schema, table.Name)?.Columns ?? [])
+                {
+                    yield return new PaletteObject(table, column);
+                }
+            }
+        }
+    }
+
+    /// <summary>@ searches the whole catalogue: list every table in the background (one round trip).</summary>
+    private void LoadForPalette()
+    {
+        if (Connections.Active is { } active && _catalogs.Get(active.Connection) is { CanLoad: true } catalog)
+        {
+            _ = LoadQuietlyAsync(catalog);
+        }
+    }
+
+    private static async Task LoadQuietlyAsync(SchemaCatalog catalog)
+    {
+        try
+        {
+            await catalog.GetSchemasAsync(CancellationToken.None).ConfigureAwait(false);
+            await catalog.LoadAllTablesAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IntrospectionException or AuthException or OperationCanceledException)
+        {
+            // The explorer shows catalogue failures; the palette searches what it has.
+        }
+    }
+
+    /// <summary>A table opens in a new tab; a column is inserted at the caret, or opens its table when no tab is open.</summary>
+    private void OpenPaletteObject(PaletteObject target)
+    {
+        if (Connections.Active is not { } active)
+        {
+            return;
+        }
+
+        if (target.Column is { } column && Queries.Selected is { } tab)
+        {
+            tab.InsertText(SqlIdentifier.Quote(column.Name));
+            tab.RequestFocus();
+            return;
+        }
+
+        Queries.OpenTable(active.Connection, target.Table).RequestFocus();
+    }
+
+    private void OnQueriesChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(QueryTabsViewModel.Selected))
+        {
+            return;
+        }
+
+        OnPropertyChanged(nameof(CursorText));
+        if (Queries.Selected is { } tab)
+        {
+            tab.PropertyChanged -= OnSelectedTabChanged;
+            tab.PropertyChanged += OnSelectedTabChanged;
+
+            // A tab is bound to its connection: selecting it makes that connection the active one.
+            if (tab.Connection is { } connection && Connections.Active?.Connection.Id != connection.Id
+                && Connections.Items.FirstOrDefault(i => i.Connection.Id == connection.Id) is { } item)
+            {
+                Connections.Activate(item);
+            }
+        }
+    }
+
+    private void OnSelectedTabChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (ReferenceEquals(sender, Queries.Selected) && e.PropertyName == nameof(QueryTabViewModel.CursorText))
+        {
+            OnPropertyChanged(nameof(CursorText));
         }
     }
 

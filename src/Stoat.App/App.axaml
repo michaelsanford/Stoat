@@ -11,6 +11,7 @@
   </Application.Resources>
   <Application.Styles>
     <FluentTheme />
+    <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
     <StyleInclude Source="avares://Stoat.App/Themes/Generated/TypeStyles.axaml" />
     <StyleInclude Source="avares://Stoat.App/Themes/Controls.axaml" />
   </Application.Styles>

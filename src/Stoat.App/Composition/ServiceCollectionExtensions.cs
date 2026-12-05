@@ -31,6 +31,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
         services.TryAddSingleton<ITextClipboard, AvaloniaTextClipboard>();
         services.TryAddSingleton<IBrowserLauncher, AvaloniaBrowserLauncher>();
+        services.TryAddSingleton<ISqlFileSaver, AvaloniaSqlFileSaver>();
 
         // Applies themes to the running application, so resolve it only after the framework has started.
         services.TryAddSingleton(sp => new SettingsService(sp.GetRequiredService<ISettingsStore>()));
@@ -46,7 +47,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ConnectionFormFactory>();
         services.AddSingleton<SchemaCatalogs>();
         services.AddSingleton<ExplorerViewModel>();
+        services.AddSingleton<CompletionViewModel>();
         services.AddSingleton<QueryTabsViewModel>();
+        services.AddSingleton<CommandPaletteViewModel>();
         services.AddSingleton<MainWindowViewModel>();
         return services;
     }

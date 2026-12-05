@@ -27,7 +27,7 @@ public sealed class MainWindowTests
                 Assert.True(Find<Control>(window, name).IsEffectivelyVisible, $"{name} is not visible");
             }
 
-            Assert.Equal(TokenColour(theme, "SurfaceCanvasBrush"), BrushColour(Find<Border>(window, "EditorCanvas").Background));
+            Assert.Equal(TokenColour(theme, "SurfaceCanvasBrush"), BrushColour(Find<Panel>(window, "EditorCanvas").Background));
             Assert.Equal(TokenColour(theme, "SurfacePanelBrush"), BrushColour(Find<Border>(window, "Explorer").Background));
             Assert.Equal(TokenColour(theme, "SurfacePanelBrush"), BrushColour(Find<Border>(window, "StatusBar").Background));
             Assert.Equal(theme.Name, Find<TextBlock>(window, "ThemeName").Text);
@@ -85,7 +85,7 @@ public sealed class MainWindowTests
         var (window, vm) = ShowMainWindow(StoatThemes.Default, themes);
         try
         {
-            var canvas = Find<Border>(window, "EditorCanvas");
+            var canvas = Find<Panel>(window, "EditorCanvas");
             var before = BrushColour(canvas.Background);
             Assert.Equal(TokenColour(StoatThemes.Default, "SurfaceCanvasBrush"), before);
 
@@ -129,7 +129,7 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
-    public void Command_key_k_reaches_the_palette_placeholder()
+    public void Command_key_k_opens_the_palette()
     {
         var (window, vm) = ShowMainWindow(StoatThemes.Default);
         try
@@ -137,7 +137,7 @@ public sealed class MainWindowTests
             var modifiers = Application.Current!.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
             window.KeyPressQwerty(PhysicalKey.K, ToRaw(modifiers));
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(1, vm.PaletteRequestCount);
+            Assert.True(vm.Palette.IsOpen);
         }
         finally
         {

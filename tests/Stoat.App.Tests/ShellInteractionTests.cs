@@ -136,7 +136,7 @@ public sealed class ShellInteractionTests
                 PumpUntil(() => banner.IsVisible);
 
                 var status = Find<Border>(window, "StatusBar");
-                var editor = Find<Border>(window, "EditorCanvas");
+                var editor = Find<Panel>(window, "EditorCanvas");
                 var bannerBox = banner.Bounds;
                 var statusTop = status.TranslatePoint(default, window)!.Value.Y;
                 var bannerTop = banner.TranslatePoint(default, window)!.Value.Y;

@@ -432,3 +432,29 @@ internal sealed class FakeIntrospectorFactory : ISchemaIntrospectorFactory
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }
+
+/// <summary>Records saves; <see cref="NextPath"/> null stands for a cancelled file picker.</summary>
+internal sealed class FakeSqlFileSaver : ISqlFileSaver
+{
+    public List<(string Path, string Text)> Saved { get; } = [];
+
+    public string? NextPath { get; set; } = "C:/acme/query.sql";
+
+    public Exception? Failure { get; set; }
+
+    public Task<string?> SaveAsync(string suggestedName, string? existingPath, string text)
+    {
+        if (Failure is { } failure)
+        {
+            return Task.FromException<string?>(failure);
+        }
+
+        var path = existingPath ?? NextPath;
+        if (path is not null)
+        {
+            Saved.Add((path, text));
+        }
+
+        return Task.FromResult(path);
+    }
+}

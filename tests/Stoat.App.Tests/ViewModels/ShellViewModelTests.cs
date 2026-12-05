@@ -184,7 +184,7 @@ public sealed class ShellViewModelTests : IDisposable
         await vm.InitializeAsync(TestContext.Current.CancellationToken);
         vm.NewConnection();
         vm.OpenCommandPaletteCommand.Execute(null);
-        Assert.Equal(0, vm.PaletteRequestCount);
+        Assert.False(vm.Palette.IsOpen);
     }
 
     private static async Task WaitFor(Func<bool> condition)

@@ -1,0 +1,264 @@
+using Stoat.App.Tests.Fakes;
+using Stoat.App.ViewModels;
+using Stoat.Core.Connections;
+using Stoat.Core.Schema;
+
+namespace Stoat.App.Tests.ViewModels;
+
+public sealed class QueryTabsViewModelTests : IDisposable
+{
+    private readonly QueueDispatcher _ui = new();
+    private readonly TestHarness _h;
+
+    public QueryTabsViewModelTests()
+    {
+        _h = new TestHarness(_ui);
+    }
+
+    private QueryTabsViewModel Tabs => _h.Main.Queries;
+
+    public void Dispose() => _h.Dispose();
+
+    [Fact]
+    public void New_tabs_are_numbered_and_selected()
+    {
+        var first = Tabs.NewTab(null);
+        var second = Tabs.NewTab(null);
+
+        Assert.Equal("Query 1", first.Title);
+        Assert.Equal("Query 2", second.Title);
+        Assert.Same(second, Tabs.Selected);
+        Assert.True(second.IsSelected);
+        Assert.False(first.IsSelected);
+        Assert.True(Tabs.HasTabs);
+    }
+
+    [Fact]
+    public void Opening_a_table_writes_a_bounded_select_and_starts_clean()
+    {
+        var tab = Tabs.OpenTable(Sample.Connection("orders-dev", EnvironmentKind.Dev), new TableSummary("sales", "orders", TableKind.Table, 10));
+
+        Assert.Equal("SELECT *\nFROM sales.orders\nLIMIT 100;\n", tab.Sql);
+        Assert.False(tab.IsDirty);
+        Assert.False(tab.ShowDirtyDot);
+        Assert.True(tab.IsDev);
+        Assert.Equal(EnvironmentKind.Dev, tab.Environment);
+    }
+
+    [Fact]
+    public void Editing_marks_the_tab_dirty_and_saving_clears_it()
+    {
+        var tab = Tabs.NewTab(null);
+        tab.Document.Insert(0, "select 1");
+
+        Assert.True(tab.IsDirty);
+        Assert.True(tab.ShowDirtyDot);
+        Assert.Contains("unsaved changes", tab.AutomationName, StringComparison.Ordinal);
+
+        tab.MarkSaved("C:/acme/q.sql");
+        Assert.False(tab.IsDirty);
+        Assert.Equal("C:/acme/q.sql", tab.FilePath);
+    }
+
+    [Fact]
+    public void Running_and_failed_take_the_dirty_dot_slot()
+    {
+        var tab = Tabs.NewTab(null);
+        tab.Sql = "select 1";
+        tab.IsRunning = true;
+        Assert.False(tab.ShowDirtyDot);
+        tab.IsRunning = false;
+        tab.HasError = true;
+        Assert.False(tab.ShowDirtyDot);
+        Assert.Contains("last run failed", tab.AutomationName, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Closing_a_clean_tab_selects_its_neighbour()
+    {
+        var a = Tabs.NewTab(null);
+        var b = Tabs.NewTab(null);
+        var c = Tabs.NewTab(null);
+        Tabs.Select(b);
+
+        Tabs.Close(b);
+
+        Assert.Equal([a, c], Tabs.Tabs);
+        Assert.Same(c, Tabs.Selected);
+        Assert.False(Tabs.IsConfirmingClose);
+    }
+
+    [Fact]
+    public void Closing_a_dirty_tab_asks_inline_and_cancel_keeps_it()
+    {
+        var tab = Tabs.NewTab(null);
+        tab.Sql = "select 1";
+
+        Tabs.Close(tab);
+
+        Assert.Same(tab, Tabs.Closing);
+        Assert.True(tab.IsConfirmingClose);
+        Assert.Equal("Close Query 1 with unsaved changes?", tab.ClosePrompt);
+        Assert.Contains(tab, Tabs.Tabs);
+
+        Tabs.CancelClose();
+        Assert.False(Tabs.IsConfirmingClose);
+        Assert.False(tab.IsConfirmingClose);
+        Assert.Contains(tab, Tabs.Tabs);
+    }
+
+    [Fact]
+    public void A_dirty_tab_with_only_whitespace_closes_without_asking()
+    {
+        var tab = Tabs.NewTab(null);
+        tab.Sql = "  \n";
+
+        Tabs.Close(tab);
+
+        Assert.Empty(Tabs.Tabs);
+        Assert.False(Tabs.HasTabs);
+    }
+
+    [Fact]
+    public void Discard_closes_without_saving()
+    {
+        var tab = Tabs.NewTab(null);
+        tab.Sql = "select 1";
+        Tabs.Close(tab);
+
+        Tabs.DiscardAndClose();
+
+        Assert.Empty(Tabs.Tabs);
+        Assert.Empty(_h.Saver.Saved);
+    }
+
+    [Fact]
+    public async Task Save_then_close_writes_the_file()
+    {
+        var tab = Tabs.NewTab(null);
+        tab.Sql = "select 1";
+        Tabs.Close(tab);
+
+        await Tabs.SaveAndCloseAsync();
+
+        Assert.Empty(Tabs.Tabs);
+        Assert.Equal([("C:/acme/query.sql", "select 1")], _h.Saver.Saved);
+    }
+
+    [Fact]
+    public async Task Cancelling_the_file_picker_keeps_the_tab_and_the_question()
+    {
+        var tab = Tabs.NewTab(null);
+        tab.Sql = "select 1";
+        Tabs.Close(tab);
+        _h.Saver.NextPath = null;
+
+        await Tabs.SaveAndCloseAsync();
+
+        Assert.Contains(tab, Tabs.Tabs);
+        Assert.True(Tabs.IsConfirmingClose);
+        Assert.True(tab.IsDirty);
+    }
+
+    [Fact]
+    public async Task A_failed_save_says_why_and_keeps_the_tab()
+    {
+        var tab = Tabs.NewTab(null);
+        tab.Sql = "select 1";
+        _h.Saver.Failure = new IOException("Disk full");
+
+        var saved = await Tabs.SaveAsync();
+
+        Assert.False(saved);
+        Assert.StartsWith("Could not save.", Tabs.SaveError, StringComparison.Ordinal);
+        Assert.True(tab.IsDirty);
+
+        _h.Saver.Failure = null;
+        Assert.True(await Tabs.SaveAsync());
+        Assert.Null(Tabs.SaveError);
+    }
+
+    [Fact]
+    public async Task Saving_again_reuses_the_file()
+    {
+        var tab = Tabs.NewTab(null);
+        tab.Sql = "select 1";
+        await Tabs.SaveAsync();
+        tab.Sql = "select 2";
+        _h.Saver.NextPath = "C:/acme/other.sql";
+
+        await Tabs.SaveAsync();
+
+        Assert.Equal("C:/acme/query.sql", _h.Saver.Saved[^1].Path);
+    }
+
+    [Fact]
+    public void Next_and_previous_wrap_around()
+    {
+        var a = Tabs.NewTab(null);
+        var b = Tabs.NewTab(null);
+        var c = Tabs.NewTab(null);
+
+        Tabs.SelectNext(1);
+        Assert.Same(a, Tabs.Selected);
+        Tabs.SelectNext(-1);
+        Assert.Same(c, Tabs.Selected);
+        Tabs.SelectNext(-1);
+        Assert.Same(b, Tabs.Selected);
+    }
+
+    [Fact]
+    public void Format_without_an_editor_formats_everything_as_one_undoable_edit()
+    {
+        var tab = Tabs.NewTab(null);
+        tab.Sql = "select a, b from t where a = 1";
+        tab.Document.UndoStack.ClearAll();
+
+        tab.Format();
+
+        Assert.Equal("SELECT\n  a,\n  b\nFROM t\nWHERE a = 1\n", tab.Sql);
+        tab.Document.UndoStack.Undo();
+        Assert.Equal("select a, b from t where a = 1", tab.Sql);
+    }
+
+    [Fact]
+    public void Formatting_a_selection_keeps_the_text_around_it()
+    {
+        var tab = Tabs.NewTab(null);
+        tab.Sql = "-- keep\nselect a from t\n-- tail";
+
+        tab.FormatRange(8, "select a from t".Length);
+
+        Assert.Equal("-- keep\nSELECT a\nFROM t\n-- tail", tab.Sql);
+    }
+
+    [Fact]
+    public void Caret_position_reads_as_line_and_column()
+    {
+        var tab = Tabs.NewTab(null);
+        tab.CaretLine = 3;
+        tab.CaretColumn = 14;
+        Assert.Equal("Ln 3, Col 14", tab.CursorText);
+        Assert.Equal("Ln 3, Col 14", _h.Main.CursorText);
+    }
+
+    [Fact]
+    public async Task Selecting_a_tab_activates_its_connection()
+    {
+        _h.Store.Saved.Add(Sample.Connection("orders-dev", EnvironmentKind.Dev, profile: "acme-dev", cluster: "devcluster"));
+        _h.Store.Saved.Add(Sample.Connection("orders-prod", EnvironmentKind.Prod));
+        await _h.Main.InitializeAsync(TestContext.Current.CancellationToken);
+        _ui.Drain();
+        var dev = _h.Main.Connections.Items[0];
+        var prod = _h.Main.Connections.Items[1];
+        _h.Main.Connections.Activate(dev);
+        var devTab = Tabs.NewTab(dev.Connection);
+        var prodTab = Tabs.NewTab(prod.Connection);
+
+        Assert.True(prod.IsActive);
+        Tabs.Select(devTab);
+        Assert.True(dev.IsActive);
+        Assert.Same(devTab, Tabs.Selected);
+        Assert.True(prodTab.IsProd);
+    }
+}

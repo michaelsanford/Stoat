@@ -347,6 +347,32 @@
     <Setter Property="Foreground" Value="{DynamicResource TextEmphasisBrush}" />
   </Style>
 
+  <Style Selector="Border.query-tab">
+    <Setter Property="MinWidth" Value="120" />
+    <Setter Property="MaxWidth" Value="220" />
+  </Style>
+  <Style Selector="Border.query-tab:pointerover">
+    <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+  </Style>
+  <Style Selector="Border.query-tab.selected:pointerover">
+    <Setter Property="Background" Value="{DynamicResource SurfaceCanvasBrush}" />
+  </Style>
+  <Style Selector="Button.st.tab-close">
+    <Setter Property="Width" Value="18" />
+    <Setter Property="Height" Value="18" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <!-- With unsaved changes the dot shows, and the close button only on hover. -->
+  <Style Selector="Button.st.tab-close.idle-hidden">
+    <Setter Property="Opacity" Value="0" />
+  </Style>
+  <Style Selector="Border.query-tab:pointerover Button.st.tab-close.idle-hidden, Button.st.tab-close.idle-hidden:focus-visible">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Border.query-tab:pointerover Ellipse.dirty">
+    <Setter Property="Opacity" Value="0" />
+  </Style>
+
   <!-- New tab button at the end of the editor tab strip. -->
   <Style Selector="Button.st.tab-add">
     <Setter Property="Width" Value="{StaticResource TabH}" />
@@ -474,6 +500,20 @@
     <Setter Property="Foreground" Value="{DynamicResource OnDangerBrush}" />
     <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{TemplateBinding Background}" />
+    </Style>
+  </Style>
+
+  <!-- Inline text action, e.g. Refresh in a message. -->
+  <Style Selector="Button.st.link">
+    <Setter Property="Height" Value="NaN" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource StatusInfoBrush}" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusInfoBrush}" />
     </Style>
   </Style>
 
@@ -726,6 +766,41 @@
     <Setter Property="Height" Value="1" />
     <Setter Property="Margin" Value="0,4" />
     <Setter Property="Background" Value="{DynamicResource BorderSubtleBrush}" />
+  </Style>
+  <Style Selector="Border.item.palette-row">
+    <Setter Property="Height" Value="30" />
+    <Setter Property="MinHeight" Value="30" />
+  </Style>
+  <Style Selector="TextBlock.palette-title">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="TextBlock.palette-title.match">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource TextEmphasisBrush}" />
+  </Style>
+  <!-- The palette's query box: borderless on the popover surface. -->
+  <Style Selector="TextBox.palette">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="Foreground" Value="{DynamicResource TextEmphasisBrush}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource TextEmphasisBrush}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource SurfaceSelectionBrush}" />
+    <Style Selector="^:pointerover /template/ Border#PART_BorderElement, ^:focus /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="^ /template/ TextBlock#PART_PlaceholderText">
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+  </Style>
+  <Style Selector="Border.banner.docked-bottom">
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
   </Style>
   <Style Selector="Border.scrim">
     <Setter Property="Background" Value="{DynamicResource ScrimBrush}" />

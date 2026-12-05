@@ -56,7 +56,8 @@ internal sealed class TestHarness : IDisposable
             .AddSingleton<ISettingsStore>(new InMemorySettingsStore())
             .AddSingleton<TimeProvider>(Time)
             .AddSingleton<IBrowserLauncher>(Browser)
-            .AddSingleton<ITextClipboard>(Clipboard);
+            .AddSingleton<ITextClipboard>(Clipboard)
+            .AddSingleton<ISqlFileSaver>(Saver);
         if (dispatcher is not null)
         {
             services.AddSingleton(dispatcher);
@@ -100,6 +101,8 @@ internal sealed class TestHarness : IDisposable
     public FakeBrowserLauncher Browser { get; } = new();
 
     public FakeClipboard Clipboard { get; } = new();
+
+    public FakeSqlFileSaver Saver { get; } = new();
 
     public FakeSsoSignIn Sso => (FakeSsoSignIn)_provider.GetRequiredService<ISsoSignIn>();
 

@@ -1,59 +1,218 @@
 using System.Collections.ObjectModel;
+using AvaloniaEdit.Document;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Stoat.App.Services;
 using Stoat.Core.Connections;
 using Stoat.Core.Schema;
+using Stoat.Core.Sql;
 
 namespace Stoat.App.ViewModels;
 
-/// <summary>One editor tab: its SQL and the connection it runs against.</summary>
+/// <summary>
+/// One editor tab, bound to one connection: its document (with its own undo history), dirty, running and last-error
+/// state, and the caret position for the status bar.
+/// </summary>
 public sealed partial class QueryTabViewModel : ObservableObject
 {
-    public QueryTabViewModel(string title, string sql, ConnectionProfile? connection)
+    private string _savedText;
+
+    public QueryTabViewModel(string title, string sql, ConnectionProfile? connection, bool startsDirty = false)
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(sql);
         Title = title;
         Connection = connection;
-        Sql = sql;
+        Document = new TextDocument(sql);
+        Document.UndoStack.ClearAll();
+        _savedText = startsDirty ? string.Empty : sql;
+        Document.TextChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(Sql));
+            OnPropertyChanged(nameof(IsDirty));
+            OnPropertyChanged(nameof(ShowDirtyDot));
+        };
     }
 
-    public string Title { get; }
+    /// <summary>Raised to insert text at the caret of this tab's editor (from the command palette).</summary>
+    public event EventHandler<string>? InsertTextRequested;
 
-    /// <summary>The connection the tab was opened from; null for a scratch tab.</summary>
-    public ConnectionProfile? Connection { get; }
+    /// <summary>Raised to move keyboard focus into this tab's editor.</summary>
+    public event EventHandler? FocusRequested;
 
     [ObservableProperty]
-    public partial string Sql { get; set; }
+    [NotifyPropertyChangedFor(nameof(ToolTip), nameof(CloseName), nameof(AutomationName))]
+    public partial string Title { get; set; }
+
+    /// <summary>The connection the tab runs against; null for a tab opened with no connection.</summary>
+    public ConnectionProfile? Connection { get; internal set; }
+
+    /// <summary>The editor's document. Kept per tab so each tab has its own undo history.</summary>
+    public TextDocument Document { get; }
+
+    /// <summary>The SQL text.</summary>
+    public string Sql
+    {
+        get => Document.Text;
+        set => Document.Text = value;
+    }
+
+    /// <summary>Changed since it was opened or last saved.</summary>
+    public bool IsDirty => !string.Equals(Document.Text, _savedText, StringComparison.Ordinal);
+
+    /// <summary>Where it was last saved.</summary>
+    [ObservableProperty]
+    public partial string? FilePath { get; private set; }
 
     [ObservableProperty]
     public partial bool IsSelected { get; internal set; }
+
+    /// <summary>A statement is running (set by execution).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowDirtyDot), nameof(AutomationName))]
+    public partial bool IsRunning { get; set; }
+
+    /// <summary>The last run failed (set by execution).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowDirtyDot), nameof(AutomationName))]
+    public partial bool HasError { get; set; }
+
+    /// <summary>The 1-based line the last failure points at, marked in the gutter; null when none.</summary>
+    [ObservableProperty]
+    public partial int? ErrorLine { get; set; }
+
+    /// <summary>Inline close confirmation is showing (Save, Discard, Cancel).</summary>
+    [ObservableProperty]
+    public partial bool IsConfirmingClose { get; internal set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CursorText))]
+    public partial int CaretLine { get; set; } = 1;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CursorText))]
+    public partial int CaretColumn { get; set; } = 1;
+
+    /// <summary>"Ln 3, Col 14".</summary>
+    public string CursorText => $"Ln {CaretLine}, Col {CaretColumn}";
+
+    /// <summary>The dirty dot shows when nothing more important (spinner, error) occupies the slot.</summary>
+    public bool ShowDirtyDot => IsDirty && !IsRunning && !HasError;
 
     /// <summary>"orders · orders-dev".</summary>
     public string ToolTip => Connection is { } c ? $"{Title} · {c.Name}" : Title;
 
     public string CloseName => $"Close {Title}";
 
+    public string AutomationName =>
+        ToolTip + (IsDirty ? ", unsaved changes" : string.Empty) + (IsRunning ? ", running" : string.Empty)
+        + (HasError ? ", last run failed" : string.Empty);
+
+    public EnvironmentKind? Environment => Connection?.Environment;
+
     public bool IsProd => Connection?.Environment == EnvironmentKind.Prod;
 
     public bool IsStaging => Connection?.Environment == EnvironmentKind.Staging;
 
     public bool IsDev => Connection?.Environment == EnvironmentKind.Dev;
+
+    public string ClosePrompt => $"Close {Title} with unsaved changes?";
+
+    /// <summary>Records a save: the text is the new baseline.</summary>
+    public void MarkSaved(string? path)
+    {
+        _savedText = Document.Text;
+        FilePath = path ?? FilePath;
+        OnPropertyChanged(nameof(IsDirty));
+        OnPropertyChanged(nameof(ShowDirtyDot));
+        OnPropertyChanged(nameof(AutomationName));
+    }
+
+    public void InsertText(string text) => InsertTextRequested?.Invoke(this, text);
+
+    /// <summary>Raised so the editor can format its selection; without an editor the whole text is formatted.</summary>
+    public event EventHandler? FormatRequested;
+
+    /// <summary>Formats the selection in the editor, or the whole text.</summary>
+    public void Format()
+    {
+        if (FormatRequested is { } handler)
+        {
+            handler(this, EventArgs.Empty);
+        }
+        else
+        {
+            FormatRange(0, Document.TextLength);
+        }
+    }
+
+    /// <summary>Formats <paramref name="length"/> characters from <paramref name="start"/> as one undoable edit; the whole text when the range is empty.</summary>
+    public void FormatRange(int start, int length)
+    {
+        if (length <= 0)
+        {
+            start = 0;
+            length = Document.TextLength;
+        }
+
+        var original = Document.GetText(start, length);
+        var formatted = SqlFormatter.Format(original);
+        if (start + length < Document.TextLength || start > 0)
+        {
+            // A selection inside the text keeps its surroundings' line breaks.
+            formatted = formatted.TrimEnd('\n');
+        }
+
+        if (!string.Equals(original, formatted, StringComparison.Ordinal))
+        {
+            Document.Replace(start, length, formatted);
+        }
+    }
+
+    public void RequestFocus() => FocusRequested?.Invoke(this, EventArgs.Empty);
 }
 
-/// <summary>The editor's tabs. Opening a table from the explorer adds a tab with a bounded <c>SELECT</c>.</summary>
+/// <summary>
+/// The editor's tabs. Opening a table from the explorer adds a tab with a bounded <c>SELECT</c>; Ctrl+T adds a blank
+/// tab on the active connection. Closing a dirty tab asks inline: Save, Discard or Cancel.
+/// </summary>
 public sealed partial class QueryTabsViewModel : ObservableObject
 {
     /// <summary>Rows fetched when a table is opened from the explorer.</summary>
     public const int OpenTableLimit = 100;
 
+    private readonly ISqlFileSaver _saver;
+    private int _untitled;
+
+    public QueryTabsViewModel(ISqlFileSaver saver, CompletionViewModel completion)
+    {
+        ArgumentNullException.ThrowIfNull(saver);
+        ArgumentNullException.ThrowIfNull(completion);
+        _saver = saver;
+        Completion = completion;
+    }
+
     public ObservableCollection<QueryTabViewModel> Tabs { get; } = [];
+
+    /// <summary>The completion popover, shared by every tab.</summary>
+    public CompletionViewModel Completion { get; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasTabs))]
     public partial QueryTabViewModel? Selected { get; set; }
 
     public bool HasTabs => Selected is not null;
+
+    /// <summary>The tab waiting for Save, Discard or Cancel.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsConfirmingClose))]
+    public partial QueryTabViewModel? Closing { get; private set; }
+
+    public bool IsConfirmingClose => Closing is not null;
+
+    /// <summary>Why the last save failed.</summary>
+    [ObservableProperty]
+    public partial string? SaveError { get; private set; }
 
     /// <summary><c>SELECT * FROM sales.orders LIMIT 100;</c>, quoting identifiers only where needed.</summary>
     public static string SelectSql(TableSummary table)
@@ -67,10 +226,14 @@ public sealed partial class QueryTabsViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(table);
-        var tab = new QueryTabViewModel(table.Name, SelectSql(table), connection);
-        Tabs.Add(tab);
-        Selected = tab;
-        return tab;
+        return Add(new QueryTabViewModel(table.Name, SelectSql(table), connection));
+    }
+
+    /// <summary>A blank tab on <paramref name="connection"/>: "Query 1", "Query 2", ….</summary>
+    public QueryTabViewModel NewTab(ConnectionProfile? connection)
+    {
+        _untitled++;
+        return Add(new QueryTabViewModel($"Query {_untitled}", string.Empty, connection));
     }
 
     [RelayCommand]
@@ -82,15 +245,103 @@ public sealed partial class QueryTabsViewModel : ObservableObject
         }
     }
 
-    /// <summary>Closes a tab; the neighbour to its right (or left) becomes selected.</summary>
-    [RelayCommand]
-    public void Close(QueryTabViewModel? tab)
+    /// <summary>Ctrl+Tab and Ctrl+Shift+Tab, wrapping around.</summary>
+    public void SelectNext(int delta)
     {
-        if (tab is null)
+        if (Tabs.Count == 0)
         {
             return;
         }
 
+        var index = Selected is { } s ? Tabs.IndexOf(s) : -1;
+        Selected = Tabs[(((index + delta) % Tabs.Count) + Tabs.Count) % Tabs.Count];
+    }
+
+    /// <summary>Closes a tab, or asks first when it has unsaved changes.</summary>
+    [RelayCommand]
+    public void Close(QueryTabViewModel? tab)
+    {
+        tab ??= Selected;
+        if (tab is null || !Tabs.Contains(tab))
+        {
+            return;
+        }
+
+        if (tab.IsDirty && tab.Sql.Trim().Length > 0)
+        {
+            if (Closing is { } other && !ReferenceEquals(other, tab))
+            {
+                other.IsConfirmingClose = false;
+            }
+
+            Selected = tab;
+            tab.IsConfirmingClose = true;
+            Closing = tab;
+            return;
+        }
+
+        Remove(tab);
+    }
+
+    /// <summary>Save, then close.</summary>
+    [RelayCommand]
+    public async Task SaveAndCloseAsync()
+    {
+        if (Closing is not { } tab)
+        {
+            return;
+        }
+
+        if (await SaveTabAsync(tab))
+        {
+            EndConfirm();
+            Remove(tab);
+        }
+    }
+
+    /// <summary>Close without saving.</summary>
+    [RelayCommand]
+    public void DiscardAndClose()
+    {
+        if (Closing is { } tab)
+        {
+            EndConfirm();
+            Remove(tab);
+        }
+    }
+
+    /// <summary>Keep the tab open.</summary>
+    [RelayCommand]
+    public void CancelClose() => EndConfirm();
+
+    /// <summary>Ctrl+S: saves the selected tab, to its file or a new one.</summary>
+    [RelayCommand]
+    public Task<bool> SaveAsync() => Selected is { } tab ? SaveTabAsync(tab) : Task.FromResult(false);
+
+    partial void OnSelectedChanged(QueryTabViewModel? oldValue, QueryTabViewModel? newValue)
+    {
+        if (oldValue is not null)
+        {
+            oldValue.IsSelected = false;
+        }
+
+        if (newValue is not null)
+        {
+            newValue.IsSelected = true;
+        }
+
+        Completion.Close();
+    }
+
+    private QueryTabViewModel Add(QueryTabViewModel tab)
+    {
+        Tabs.Add(tab);
+        Selected = tab;
+        return tab;
+    }
+
+    private void Remove(QueryTabViewModel tab)
+    {
         var index = Tabs.IndexOf(tab);
         if (index < 0)
         {
@@ -104,16 +355,34 @@ public sealed partial class QueryTabsViewModel : ObservableObject
         }
     }
 
-    partial void OnSelectedChanged(QueryTabViewModel? oldValue, QueryTabViewModel? newValue)
+    private void EndConfirm()
     {
-        if (oldValue is not null)
+        if (Closing is { } tab)
         {
-            oldValue.IsSelected = false;
+            tab.IsConfirmingClose = false;
         }
 
-        if (newValue is not null)
+        Closing = null;
+    }
+
+    private async Task<bool> SaveTabAsync(QueryTabViewModel tab)
+    {
+        SaveError = null;
+        try
         {
-            newValue.IsSelected = true;
+            var path = await _saver.SaveAsync(tab.Title, tab.FilePath, tab.Sql);
+            if (path is null)
+            {
+                return false; // Cancelled in the file picker.
+            }
+
+            tab.MarkSaved(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SaveError = "Could not save. " + Display.Failure(ex);
+            return false;
         }
     }
 }

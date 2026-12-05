@@ -200,6 +200,69 @@ public sealed class ScreenshotTests
         }
     }
 
+    public const string SampleQuery =
+        "-- Top customers this quarter\nSELECT c.email,\n       count(*) AS orders,\n       sum(o.total) AS revenue\nFROM sales.orders o\n"
+        + "JOIN sales.customers c ON c.id = o.customer_id\nWHERE o.placed_at >= date_trunc('quarter', now())\n  AND o.status <> 'refunded'\n"
+        + "GROUP BY c.email\nORDER BY revenue DESC\nLIMIT 25;\n";
+
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ThemeIds))]
+    public void Editor_with_completion_renders(string themeId)
+    {
+        var theme = StoatThemes.FindOrDefault(themeId);
+        var (window, harness) = ExplorerViewTests.ShowTree(theme);
+        using (harness)
+        {
+            ExplorerViewTests.OpenOrders(harness);
+            var vm = harness.Main;
+            var tab = vm.Queries.OpenTable(vm.Connections.Active!.Connection, new Stoat.Core.Schema.TableSummary("sales", "orders", Stoat.Core.Schema.TableKind.Table, 62410));
+            vm.Queries.NewTab(vm.Connections.Active!.Connection);
+            var query = vm.Queries.Selected!;
+            query.Sql = SampleQuery;
+            query.ErrorLine = 8;
+            tab.Sql += "-- edited";
+            vm.Queries.NewTab(vm.Connections.Active!.Connection);
+            vm.Queries.Select(query);
+            PumpUntil(() => true);
+
+            var editor = Find<Stoat.App.Views.SqlEditorView>(window, "SqlEditor").TextEditor;
+            var caret = SampleQuery.IndexOf("o.status", StringComparison.Ordinal) + 2;
+            editor.CaretOffset = caret;
+            editor.TextArea.Focus();
+            vm.Queries.Completion.Request(query.Connection, SampleQuery, caret, explicitRequest: true);
+            PumpUntil(() => vm.Queries.Completion.HasItems && !vm.Queries.Completion.IsIntrospecting);
+            PumpUntil(() => true);
+            Capture(window, $"Editor-completion-{theme.Id}");
+        }
+    }
+
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ReferenceThemeIds))]
+    public void Command_palette_renders(string themeId) => RenderPalette(themeId, string.Empty, "CommandPalette");
+
+    [AvaloniaTheory]
+    [Trait("Category", "Screenshot")]
+    [MemberData(nameof(ReferenceThemeIds))]
+    public void Command_palette_objects_render(string themeId) => RenderPalette(themeId, "@ord", "CommandPalette-objects");
+
+    private static void RenderPalette(string themeId, string query, string name)
+    {
+        var theme = StoatThemes.FindOrDefault(themeId);
+        var (window, harness) = ExplorerViewTests.ShowTree(theme);
+        using (harness)
+        {
+            ExplorerViewTests.OpenOrders(harness);
+            var vm = harness.Main;
+            vm.Queries.NewTab(vm.Connections.Active!.Connection).Sql = SampleQuery;
+            vm.OpenCommandPaletteCommand.Execute(null);
+            vm.Palette.Query = query;
+            PumpUntil(() => vm.Palette.Rows.Count > 2);
+            Capture(window, $"{name}-{theme.Id}");
+        }
+    }
+
     private static void RenderBanner(string themeId, string name, Action<TestHarness, FakeTokenSession> arrange)
     {
         var theme = StoatThemes.FindOrDefault(themeId);

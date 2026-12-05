@@ -1,0 +1,152 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Stoat.App.ViewModels"
+             xmlns:ctl="using:Stoat.App.Controls"
+             xmlns:ae="using:AvaloniaEdit"
+             x:Class="Stoat.App.Views.SqlEditorView"
+             x:DataType="vm:QueryTabsViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.ac-item">
+      <Setter Property="Height" Value="22" />
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.ac-item:pointerover">
+      <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+    </Style>
+    <Style Selector="Border.ac-item.selected, Border.ac-item.selected:pointerover">
+      <Setter Property="Background" Value="{DynamicResource SurfaceSelectionBrush}" />
+    </Style>
+    <Style Selector="TextBlock.glyph">
+      <Setter Property="FontFamily" Value="{StaticResource FontMono}" />
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.glyph.table">
+      <Setter Property="Foreground" Value="{DynamicResource SyntaxIdentifierBrush}" />
+    </Style>
+    <Style Selector="TextBlock.glyph.column">
+      <Setter Property="Foreground" Value="{DynamicResource SyntaxTypeBrush}" />
+    </Style>
+    <Style Selector="TextBlock.glyph.keyword">
+      <Setter Property="Foreground" Value="{DynamicResource SyntaxKeywordBrush}" />
+    </Style>
+    <Style Selector="TextBlock.glyph.function">
+      <Setter Property="Foreground" Value="{DynamicResource SyntaxFunctionBrush}" />
+    </Style>
+    <Style Selector="TextBlock.glyph.schema">
+      <Setter Property="Foreground" Value="{DynamicResource StatusInfoBrush}" />
+    </Style>
+    <Style Selector="Border.ac-rule">
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+      <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+  </UserControl.Styles>
+
+  <Panel>
+    <ae:TextEditor x:Name="Editor"
+                   Background="{DynamicResource SurfaceCanvasBrush}"
+                   Foreground="{DynamicResource TextPrimaryBrush}"
+                   FontFamily="{StaticResource CodeEditorFontFamily}"
+                   FontSize="{StaticResource CodeEditorFontSize}"
+                   FontFeatures="-calt, -liga"
+                   ShowLineNumbers="False"
+                   WordWrap="False"
+                   HorizontalScrollBarVisibility="Auto"
+                   VerticalScrollBarVisibility="Auto"
+                   AutomationProperties.Name="SQL editor" />
+
+    <!-- The completion popover floats at the caret, inside the editor's bounds. -->
+    <Canvas x:Name="Overlay" ClipToBounds="True">
+      <Border x:Name="CompletionPopup" Classes="pop" Width="380" IsVisible="{Binding Completion.IsOpen}"
+              ClipToBounds="True">
+        <StackPanel>
+          <!-- Introspecting: keywords only for now, with a spinner line. -->
+          <StackPanel x:Name="CompletionLoading" Orientation="Horizontal" Spacing="8" Margin="8"
+                      IsVisible="{Binding Completion.IsIntrospecting}">
+            <ctl:Spinner VerticalAlignment="Center" />
+            <TextBlock Classes="ui-dense muted" VerticalAlignment="Center"
+                       Text="Loading catalogue, keywords only for now" />
+          </StackPanel>
+
+          <!-- No matches: what was searched, and Refresh in case the catalogue is stale. -->
+          <StackPanel x:Name="CompletionEmpty" Orientation="Horizontal" Spacing="8" Margin="8"
+                      IsVisible="{Binding Completion.IsEmpty}">
+            <ctl:Icon Width="14" Height="14" VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}"
+                      Data="{StaticResource IconSearch}" />
+            <TextBlock Classes="ui-dense muted" VerticalAlignment="Center" Text="{Binding Completion.EmptyText}" />
+            <Button x:Name="CompletionRefresh" Classes="st link" Focusable="False"
+                    Command="{Binding Completion.RefreshCatalogueCommand}" Content="Refresh" />
+          </StackPanel>
+
+          <ScrollViewer x:Name="CompletionScroll" MaxHeight="208" Padding="0,2"
+                        HorizontalScrollBarVisibility="Disabled"
+                        IsVisible="{Binding Completion.HasItems}">
+            <ItemsControl x:Name="CompletionList" ItemsSource="{Binding Completion.Items}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:CompletionRow">
+                  <Border Classes="ac-item" Classes.selected="{Binding IsSelected}"
+                          AutomationProperties.Name="{Binding AutomationName}">
+                    <Grid ColumnDefinitions="16,*,Auto" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Classes="glyph"
+                                 Classes.table="{Binding IsTable}" Classes.column="{Binding IsColumn}"
+                                 Classes.keyword="{Binding IsKeyword}" Classes.function="{Binding IsFunction}"
+                                 Classes.schema="{Binding IsSchema}"
+                                 Text="{Binding Glyph}" />
+                      <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                 FontFamily="{StaticResource FontMono}" FontSize="12"
+                                 Foreground="{DynamicResource TextPrimaryBrush}">
+                        <Run Text="{Binding LabelBefore}" />
+                        <Run Text="{Binding LabelMatch}" FontWeight="SemiBold" Foreground="{DynamicResource TextEmphasisBrush}" />
+                        <Run Text="{Binding LabelAfter}" />
+                      </TextBlock>
+                      <TextBlock Grid.Column="2" VerticalAlignment="Center"
+                                 FontFamily="{StaticResource FontMono}" FontSize="11"
+                                 Foreground="{DynamicResource TextMutedBrush}" Text="{Binding Detail}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <!-- What the selected suggestion is. -->
+          <Border Classes="ac-rule" Padding="8,6" IsVisible="{Binding Completion.HasDoc}">
+            <TextBlock x:Name="CompletionDoc" Classes="code-meta" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextMutedBrush}" Text="{Binding Completion.Doc}" />
+          </Border>
+
+          <Border Classes="ac-rule" Height="22" Padding="8,0" IsVisible="{Binding Completion.HasItems}">
+            <DockPanel>
+              <DockPanel.Styles>
+                <Style Selector="TextBlock">
+                  <Setter Property="FontSize" Value="11" />
+                  <Setter Property="VerticalAlignment" Value="Center" />
+                  <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+                </Style>
+              </DockPanel.Styles>
+              <TextBlock DockPanel.Dock="Right" Text="{Binding Completion.Items.Count}" />
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <ctl:KeyCap Text="↑↓" />
+                  <TextBlock Text="select" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <ctl:KeyCap Text="Tab" />
+                  <TextBlock Text="insert" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <ctl:KeyCap Text="Esc" />
+                  <TextBlock Text="close" />
+                </StackPanel>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+    </Canvas>
+  </Panel>
+</UserControl>

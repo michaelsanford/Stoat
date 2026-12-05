@@ -49,7 +49,7 @@ public sealed class ExplorerViewTests
                 window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
                 PumpUntil(() => harness.Main.Queries.HasTabs);
                 Assert.Equal("orders", harness.Main.Queries.Selected!.Title);
-                PumpUntil(() => Find<SelectableTextBlock>(window, "EditorText").Text?.StartsWith("SELECT *", StringComparison.Ordinal) == true);
+                PumpUntil(() => Find<SqlEditorView>(window, "SqlEditor").TextEditor.Document.Text.StartsWith("SELECT *", StringComparison.Ordinal));
 
                 // Left goes to the parent schema; Home and End jump to the ends.
                 window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
