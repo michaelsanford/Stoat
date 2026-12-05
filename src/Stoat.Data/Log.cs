@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Stoat.Core.Auth;
 using Stoat.Core.Connections;
+using Stoat.Core.Execution;
 
 namespace Stoat.Data;
 
@@ -99,4 +100,32 @@ internal static partial class Log
 
     [LoggerMessage(1506, LogLevel.Information, "Foreign keys unavailable on connection {ConnectionId} ({SqlState}); continuing without them")]
     public static partial void ForeignKeysUnavailable(ILogger logger, Guid connectionId, string sqlState);
+
+    // Query execution. Counts, durations, kinds and SQLSTATEs only: never SQL text, values or column names.
+    [LoggerMessage(1601, LogLevel.Debug, "Running {Count} statements ({Mode}) on connection {ConnectionId}; read-only wrapper {Wrapped}")]
+    public static partial void BatchStarted(ILogger logger, int count, QueryMode mode, Guid connectionId, bool wrapped);
+
+    [LoggerMessage(1602, LogLevel.Debug, "Batch on connection {ConnectionId} finished in {ElapsedMs} ms: {Completed} of {Count} statements completed, outcome {Outcome}")]
+    public static partial void BatchFinished(ILogger logger, Guid connectionId, long elapsedMs, int completed, int count, string outcome);
+
+    [LoggerMessage(1603, LogLevel.Information, "Statement {StatementIndex} failed on connection {ConnectionId}: {Kind} {SqlState}")]
+    public static partial void StatementFailed(ILogger logger, int statementIndex, Guid connectionId, QueryErrorKind kind, string sqlState);
+
+    [LoggerMessage(1604, LogLevel.Debug, "Batch on connection {ConnectionId} cancelled after {ElapsedMs} ms")]
+    public static partial void BatchCancelled(ILogger logger, Guid connectionId, long elapsedMs);
+
+    [LoggerMessage(1605, LogLevel.Debug, "Result truncated at {MaxRows} rows on connection {ConnectionId}; rest of the statement {Outcome}")]
+    public static partial void ResultTruncated(ILogger logger, int maxRows, Guid connectionId, string outcome);
+
+    [LoggerMessage(1606, LogLevel.Warning, "Column {Ordinal} ({DataType}) could not be read on connection {ConnectionId} ({ExceptionType}); showing a placeholder")]
+    public static partial void ValueUnreadable(ILogger logger, int ordinal, string dataType, Guid connectionId, string exceptionType);
+
+    [LoggerMessage(1607, LogLevel.Information, "Statement {StatementIndex} refused on read-only connection {ConnectionId}")]
+    public static partial void StatementRefused(ILogger logger, int statementIndex, Guid connectionId);
+
+    [LoggerMessage(1608, LogLevel.Debug, "Rollback on connection {ConnectionId} failed ({ExceptionType}); the pool will roll back")]
+    public static partial void RollbackFailed(ILogger logger, Guid connectionId, string exceptionType);
+
+    [LoggerMessage(1609, LogLevel.Debug, "Reopened a connection for {ConnectionId} after stopping a truncated result")]
+    public static partial void ConnectionReopened(ILogger logger, Guid connectionId);
 }
