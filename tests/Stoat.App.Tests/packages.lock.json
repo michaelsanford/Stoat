@@ -356,6 +356,7 @@
         "type": "Project",
         "dependencies": {
           "Avalonia": "[12.2.1, )",
+          "Avalonia.AvaloniaEdit": "[12.0.0, )",
           "Avalonia.Desktop": "[12.2.1, )",
           "Avalonia.Themes.Fluent": "[12.2.1, )",
           "CommunityToolkit.Mvvm": "[8.4.2, )",
@@ -389,6 +390,15 @@
           "Avalonia.BuildServices": "12.0.0",
           "Avalonia.Remote.Protocol": "12.2.1",
           "MicroCom.Runtime": "0.11.7"
+        }
+      },
+      "Avalonia.AvaloniaEdit": {
+        "type": "CentralTransitive",
+        "requested": "[12.0.0, )",
+        "resolved": "12.0.0",
+        "contentHash": "VNfaYdTbiQ2DlSkSMoLg4DhTbQmQR0cFT6nqEqLkaYGLjBWmUdv5BNIuoObK4c9cgzFqnEJXBaOp4R/bxgFKfQ==",
+        "dependencies": {
+          "Avalonia": "12.0.0"
         }
       },
       "Avalonia.Desktop": {

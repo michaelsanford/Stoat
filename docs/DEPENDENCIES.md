@@ -11,6 +11,7 @@ Licences and versions were verified against each package's nuspec on nuget.org (
 | Avalonia | 12.2.1 | MIT | Cross-platform UI framework | https://github.com/AvaloniaUI/Avalonia |
 | Avalonia.Desktop | 12.2.1 | MIT | Windows, macOS and Linux desktop platform backends (Win32, Avalonia.Native, X11) and Skia rendering | https://github.com/AvaloniaUI/Avalonia |
 | Avalonia.Themes.Fluent | 12.2.1 | MIT | Base control templates, restyled by the generated token resources | https://github.com/AvaloniaUI/Avalonia |
+| Avalonia.AvaloniaEdit | 12.0.0 | MIT | SQL editor control (text view, caret, selection, undo). Highlighting, gutter and completion are Stoat's own, driven by the tokens | https://github.com/AvaloniaUI/AvaloniaEdit |
 | CommunityToolkit.Mvvm | 8.4.2 | MIT | MVVM source generators (observable properties, commands) | https://github.com/CommunityToolkit/dotnet |
 | Npgsql | 11.0.0 | PostgreSQL | PostgreSQL wire-protocol driver for DSQL. Approved exception | https://github.com/npgsql/npgsql |
 | AWSSDK.Core | 4.1.1.3 | Apache-2.0 | AWS SDK core: default credential chain and profile resolution | https://github.com/aws/aws-sdk-net |
@@ -44,18 +45,15 @@ The full resolved graph is recorded in each project's `packages.lock.json`. As o
 | --- | --- | --- | --- | --- |
 | .NET SDK | 11.0.100 | MIT | Compiler, runtime and build tooling, pinned in `global.json` | https://github.com/dotnet/sdk |
 
-## Planned (M3 and M4, not yet added)
+## Planned (M4, not yet added)
 
 Verified now so the licence question is settled before they are needed. Recheck the version when each is added.
 
 | Package | Version | Licence (SPDX) | Purpose | Source |
 | --- | --- | --- | --- | --- |
-| Avalonia.AvaloniaEdit | 12.0.0 | MIT | SQL editor control: gutter, folding, completion window (M3) | https://github.com/AvaloniaUI/AvaloniaEdit |
-| AvaloniaEdit.TextMate | 12.0.0 | MIT | TextMate grammar highlighting for AvaloniaEdit (M3) | https://github.com/AvaloniaUI/AvaloniaEdit |
-| TextMateSharp | 2.0.3 | MIT | TextMate grammar engine, via AvaloniaEdit.TextMate (M3) | https://github.com/danipen/TextMateSharp |
 | Avalonia.Controls.DataGrid | 12.1.2 | MIT | Virtualised results grid (M4) | https://github.com/AvaloniaUI/Avalonia.Controls.DataGrid |
 
-These bring in further permissive transitive packages, among them TextMateSharp.Grammars 2.0.3 (MIT) and Onigwrap 1.0.10 (MIT).
+AvaloniaEdit.TextMate and TextMateSharp were considered for M3 and not added: Stoat highlights with its own SQL tokenizer, so the colours come straight from the tokens and the same lexer drives completion and formatting.
 
 ## Approved exceptions
 
