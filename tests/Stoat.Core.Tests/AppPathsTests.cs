@@ -10,6 +10,7 @@ public sealed class AppPathsTests
     {
         Environment.SpecialFolder.UserProfile => Home,
         Environment.SpecialFolder.ApplicationData => Path.Combine(Home, "AppData", "Roaming"),
+        Environment.SpecialFolder.LocalApplicationData => Path.Combine(Home, "AppData", "Local"),
         _ => throw new ArgumentOutOfRangeException(nameof(folder)),
     };
 
@@ -54,6 +55,33 @@ public sealed class AppPathsTests
     {
         var path = AppPaths.Resolve(HostPlatform.Linux, xdg is null ? Env() : Env(("XDG_CONFIG_HOME", xdg)), Folder);
         Assert.Equal(Path.Combine(Home, ".config", "stoat"), path);
+    }
+
+    [Fact]
+    public void Windows_logs_use_local_appdata()
+    {
+        var local = Path.Combine(Home, "Local");
+        Assert.Equal(Path.Combine(local, "Stoat", "Logs"), AppPaths.ResolveLogs(HostPlatform.Windows, Env(("LOCALAPPDATA", local)), Folder));
+        Assert.Equal(Path.Combine(Home, "AppData", "Local", "Stoat", "Logs"), AppPaths.ResolveLogs(HostPlatform.Windows, Env(), Folder));
+    }
+
+    [Fact]
+    public void MacOS_logs_use_library_logs() =>
+        Assert.Equal(Path.Combine(Home, "Library", "Logs", "Stoat"), AppPaths.ResolveLogs(HostPlatform.MacOS, Env(), Folder));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("relative/state")]
+    public void Linux_logs_fall_back_to_local_state(string? xdg) =>
+        Assert.Equal(
+            Path.Combine(Home, ".local", "state", "stoat", "logs"),
+            AppPaths.ResolveLogs(HostPlatform.Linux, xdg is null ? Env() : Env(("XDG_STATE_HOME", xdg)), Folder));
+
+    [Fact]
+    public void Linux_logs_use_xdg_state_home_when_absolute()
+    {
+        var xdg = Path.Combine(Home, "state");
+        Assert.Equal(Path.Combine(xdg, "stoat", "logs"), AppPaths.ResolveLogs(HostPlatform.Linux, Env(("XDG_STATE_HOME", xdg)), Folder));
     }
 
     [Fact]

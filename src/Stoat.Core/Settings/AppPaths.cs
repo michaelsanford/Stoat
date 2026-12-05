@@ -15,6 +15,43 @@ public static class AppPaths
         Environment.GetEnvironmentVariable,
         Environment.GetFolderPath);
 
+    /// <summary>
+    /// The per-user log folder: machine-local, never roamed. Logs hold no secrets, SQL text or result data.
+    /// Not created by this call.
+    /// </summary>
+    public static string LogDirectory => ResolveLogs(
+        CurrentPlatform,
+        Environment.GetEnvironmentVariable,
+        Environment.GetFolderPath);
+
+    /// <summary>Resolves the log folder for a platform; the lookups are injectable for tests.</summary>
+    internal static string ResolveLogs(
+        HostPlatform platform,
+        Func<string, string?> getEnvironmentVariable,
+        Func<Environment.SpecialFolder, string> getFolderPath)
+    {
+        ArgumentNullException.ThrowIfNull(getEnvironmentVariable);
+        ArgumentNullException.ThrowIfNull(getFolderPath);
+        var home = getFolderPath(Environment.SpecialFolder.UserProfile);
+        switch (platform)
+        {
+            case HostPlatform.Windows:
+                var localAppData = getEnvironmentVariable("LOCALAPPDATA");
+                if (string.IsNullOrWhiteSpace(localAppData))
+                {
+                    localAppData = getFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                }
+
+                return Path.Combine(localAppData, AppName, "Logs");
+            case HostPlatform.MacOS:
+                return Path.Combine(home, "Library", "Logs", AppName);
+            default:
+                var xdg = getEnvironmentVariable("XDG_STATE_HOME");
+                var root = !string.IsNullOrWhiteSpace(xdg) && Path.IsPathRooted(xdg) ? xdg : Path.Combine(home, ".local", "state");
+                return Path.Combine(root, XdgAppName, "logs");
+        }
+    }
+
     internal static HostPlatform CurrentPlatform =>
         OperatingSystem.IsWindows() ? HostPlatform.Windows
         : OperatingSystem.IsMacOS() ? HostPlatform.MacOS
