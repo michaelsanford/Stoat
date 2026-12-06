@@ -81,7 +81,7 @@ internal static class QueryErrorMapper
     public static QueryError? FromException(Exception exception, int statementIndex, int prefixLength = 0)
     {
         ArgumentNullException.ThrowIfNull(exception);
-        var chain = Chain(exception).ToList();
+        var chain = ExceptionChain.Flatten(exception);
 
         if (chain.OfType<PostgresException>().FirstOrDefault() is { } pg)
         {
@@ -114,7 +114,8 @@ internal static class QueryErrorMapper
     }
 
     /// <summary>A token failure anywhere in the chain (Npgsql wraps password-provider failures).</summary>
-    public static AuthException? FindAuthException(Exception exception) => Chain(exception).OfType<AuthException>().FirstOrDefault();
+    public static AuthException? FindAuthException(Exception exception) =>
+        ExceptionChain.Flatten(exception).OfType<AuthException>().FirstOrDefault();
 
     /// <summary>
     /// A server position (1-based, 0 = none) made relative to the user's statement: null when absent or inside the
@@ -132,24 +133,4 @@ internal static class QueryErrorMapper
     }
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : Redactor.Redact(value);
-
-    private static IEnumerable<Exception> Chain(Exception exception)
-    {
-        for (Exception? e = exception; e is not null; e = e.InnerException)
-        {
-            yield return e;
-            if (e is AggregateException aggregate)
-            {
-                foreach (var inner in aggregate.Flatten().InnerExceptions)
-                {
-                    foreach (var nested in Chain(inner))
-                    {
-                        yield return nested;
-                    }
-                }
-
-                yield break;
-            }
-        }
-    }
 }

@@ -3,6 +3,7 @@ using System.Security.Authentication;
 using Npgsql;
 using Stoat.Core.Auth;
 using Stoat.Core.Connections;
+using Stoat.Core.Logging;
 using Stoat.Core.Schema;
 using Stoat.Data.Connections;
 
@@ -59,7 +60,7 @@ internal static class CatalogErrors
             return exception;
         }
 
-        var chain = Chain(exception).ToList();
+        var chain = ExceptionChain.Flatten(exception);
 
         if (chain.OfType<AuthException>().FirstOrDefault() is { } auth)
         {
@@ -68,7 +69,7 @@ internal static class CatalogErrors
 
         if (chain.OfType<PostgresException>().FirstOrDefault() is { } pg)
         {
-            return new IntrospectionException(pg.SqlState, pg.MessageText, Hint(pg, connection, schema), exception);
+            return new IntrospectionException(pg.SqlState, Redactor.Redact(pg.MessageText), Hint(pg, connection, schema), exception);
         }
 
         if (chain.OfType<SocketException>().FirstOrDefault() is { } socket)
@@ -96,7 +97,7 @@ internal static class CatalogErrors
 
         if (chain.OfType<NpgsqlException>().FirstOrDefault() is { } npgsql)
         {
-            return new IntrospectionException(null, npgsql.Message, "Check your network, then try again.", exception);
+            return new IntrospectionException(null, Redactor.Redact(npgsql.Message), "Check your network, then try again.", exception);
         }
 
         return null;
@@ -105,30 +106,12 @@ internal static class CatalogErrors
     private static string? Hint(PostgresException pg, ConnectionProfile connection, string? schema) => pg.SqlState switch
     {
         PostgresErrorCodes.InsufficientPrivilege when schema is not null => CatalogMapper.GrantUsageHint(schema, connection.DbUser),
-        PostgresErrorCodes.InsufficientPrivilege => pg.Hint ?? $"Role '{connection.DbUser}' cannot read the catalogue; ask an administrator for access.",
+        PostgresErrorCodes.InsufficientPrivilege => string.IsNullOrWhiteSpace(pg.Hint)
+            ? $"Role '{connection.DbUser}' cannot read the catalogue; ask an administrator for access."
+            : Redactor.Redact(pg.Hint),
         PostgresErrorCodes.InvalidSchemaName => CatalogMapper.SchemaGoneHint,
         PostgresErrorCodes.TooManyConnections => "The cluster has too many connections; close some and try again.",
         PostgresErrorCodes.SerializationFailure => "The catalogue changed while it was being read; try again.",
-        _ => string.IsNullOrWhiteSpace(pg.Hint) ? null : pg.Hint,
+        _ => string.IsNullOrWhiteSpace(pg.Hint) ? null : Redactor.Redact(pg.Hint),
     };
-
-    private static IEnumerable<Exception> Chain(Exception exception)
-    {
-        for (Exception? e = exception; e is not null; e = e.InnerException)
-        {
-            yield return e;
-            if (e is AggregateException aggregate)
-            {
-                foreach (var inner in aggregate.Flatten().InnerExceptions)
-                {
-                    foreach (var nested in Chain(inner))
-                    {
-                        yield return nested;
-                    }
-                }
-
-                yield break;
-            }
-        }
-    }
 }

@@ -140,6 +140,51 @@ public sealed class DsqlClusterIntegrationTests
         Assert.Equal(PostgresErrorCodes.ReadOnlySqlTransaction, error.SqlState);
     }
 
+    [Fact]
+    public async Task ResetOnCloseBehaviourOnARealCluster()
+    {
+        var resolver = Resolver();
+        var rwConnection = Connection(readOnly: false);
+        var roConnection = Connection(readOnly: true);
+
+        await ProbeResetAsync("read-write", rwConnection, resolver);
+        await ProbeResetAsync("read-only", roConnection, resolver);
+    }
+
+    private static async Task ProbeResetAsync(string label, ConnectionProfile profile, AwsCredentialResolver resolver)
+    {
+        var settings = DsqlDataSourceFactory.CreateSettings(profile, pooling: true);
+        settings.NoResetOnClose = false;
+        await using var session = new DirectTokenSession(profile, Tokens(resolver));
+        var builder = new NpgsqlDataSourceBuilder(settings.ConnectionString);
+        builder.UsePasswordProvider(
+            _ => throw new NotSupportedException(),
+            async (_, ct) => (await session.GetTokenAsync(ct)).Value);
+        if (profile.ReadOnly)
+        {
+            builder.UsePhysicalConnectionInitializer(
+                _ => throw new NotSupportedException(),
+                async db => await ReadOnlySession.TryEnableAsync(db, CancellationToken.None));
+        }
+
+        await using var ds = builder.Build();
+        await using (var db1 = await ds.OpenConnectionAsync(Ct))
+        {
+            Assert.Equal("1", await Scalar(db1, "SELECT 1"));
+        }
+
+        try
+        {
+            await using var db2 = await ds.OpenConnectionAsync(Ct);
+            var roAfterReset = await Scalar(db2, "SHOW transaction_read_only");
+            Write($"{label} NoResetOnClose=false reuse succeeded; transaction_read_only={roAfterReset}");
+        }
+        catch (PostgresException ex)
+        {
+            Write($"{label} NoResetOnClose=false reuse failed with SQLSTATE {ex.SqlState}: {ex.MessageText}");
+        }
+    }
+
     private static async Task Exec(NpgsqlConnection db, string sql)
     {
         await using var command = new NpgsqlCommand(sql, db);

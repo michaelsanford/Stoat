@@ -152,6 +152,7 @@ public sealed class DsqlSchemaIntrospector : ISchemaIntrospector
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var mapped = CatalogErrors.Map(ex, Connection, schema);
             var code = mapped switch
             {
@@ -211,7 +212,7 @@ public sealed class DsqlSchemaIntrospector : ISchemaIntrospector
         await using var command = new NpgsqlCommand(sql, db) { CommandTimeout = (int)CommandTimeout.TotalSeconds };
         if (sql.Contains("@hidden", StringComparison.Ordinal))
         {
-            command.Parameters.Add(new NpgsqlParameter<string[]>("hidden", [.. CatalogMapper.HiddenSchemas]));
+            command.Parameters.Add(new NpgsqlParameter<string[]>("hidden", CatalogMapper.HiddenSchemaArray));
         }
 
         if (sql.Contains("@schema", StringComparison.Ordinal))

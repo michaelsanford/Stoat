@@ -54,7 +54,7 @@ public sealed class DsqlDataSourceFactory
     /// The connection settings for a DSQL connection. Never contains a password. <see cref="SslMode.VerifyFull"/> is set
     /// unconditionally, after everything else.
     /// </summary>
-    /// <exception cref="ArgumentException">A custom role has no role name.</exception>
+    /// <exception cref="ArgumentException">A custom role has no role name, or host/region is invalid.</exception>
     internal static NpgsqlConnectionStringBuilder CreateSettings(ConnectionProfile connection, bool pooling)
     {
         ArgumentNullException.ThrowIfNull(connection);
@@ -62,6 +62,8 @@ public sealed class DsqlDataSourceFactory
         {
             throw new ArgumentException("A custom database role needs a role name.", nameof(connection));
         }
+
+        ValidateHostAndRegion(connection.Host, connection.Region);
 
         var settings = new NpgsqlConnectionStringBuilder
         {
@@ -91,6 +93,28 @@ public sealed class DsqlDataSourceFactory
 
         // Last, so nothing above can override it.
         settings.SslMode = SslMode.VerifyFull;
+        settings.CheckCertificateRevocation = true;
         return settings;
+    }
+
+    internal static void ValidateHostAndRegion(string host, string region)
+    {
+        if (string.IsNullOrWhiteSpace(region) || region.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)))
+        {
+            throw new ArgumentException("Connection region is missing or invalid.", nameof(region));
+        }
+
+        if (string.IsNullOrWhiteSpace(host) || host.Length > 253)
+        {
+            throw new ArgumentException("Connection host is missing or too long.", nameof(host));
+        }
+
+        foreach (var ch in host)
+        {
+            if (char.IsControl(ch) || char.IsWhiteSpace(ch) || ch is ',' or ':' or '/' or '\\')
+            {
+                throw new ArgumentException("Connection host must be a single host name without port, path or multiple hosts.", nameof(host));
+            }
+        }
     }
 }

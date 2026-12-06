@@ -22,12 +22,13 @@ public class FakeDsql : DispatchProxy
 
     public int MaxConcurrentGets { get; private set; }
 
+    private readonly Lock _gate = new();
     private int _concurrentGets;
 
     public static (IAmazonDSQL Client, FakeDsql Fake) Create()
     {
         var client = DispatchProxy.Create<IAmazonDSQL, FakeDsql>();
-        return (client, (FakeDsql)(object)client);
+        return (client, (FakeDsql)client);
     }
 
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
@@ -63,7 +64,7 @@ public class FakeDsql : DispatchProxy
     private async Task<GetClusterResponse> GetAsync(GetClusterRequest request)
     {
         var now = Interlocked.Increment(ref _concurrentGets);
-        lock (this)
+        lock (_gate)
         {
             MaxConcurrentGets = Math.Max(MaxConcurrentGets, now);
         }

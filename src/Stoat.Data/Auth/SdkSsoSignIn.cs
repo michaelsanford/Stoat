@@ -1,4 +1,3 @@
-using Amazon.Runtime;
 using Microsoft.Extensions.Logging;
 using Stoat.Core.Auth;
 using Stoat.Data.Aws;
@@ -21,6 +20,7 @@ public sealed class SdkSsoSignIn : ISsoSignIn, IDisposable
     private readonly ISsoSignInPrompt _prompt;
     private readonly ILogger<SdkSsoSignIn> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private volatile bool _disposed;
 
     public SdkSsoSignIn(IAwsCredentialResolver resolver, ISsoSignInPrompt prompt, ILogger<SdkSsoSignIn> logger)
     {
@@ -37,13 +37,15 @@ public sealed class SdkSsoSignIn : ISsoSignIn, IDisposable
     public async Task SignInAsync(string profileName, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(profileName);
+        ObjectDisposedException.ThrowIf(_disposed, this);
 
         // One sign-in at a time: a second request would open a second browser tab for the same session.
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var credentials = await _resolver.ResolveAsync(profileName, allowInteractiveSignIn: true, cancellationToken).ConfigureAwait(false);
-            if (credentials is not SSOAWSCredentials)
+            var sso = AwsCredentialsHelper.FindSsoCredentials(credentials);
+            if (sso is null)
             {
                 throw new AuthException(
                     AuthFailureKind.Unknown,
@@ -51,16 +53,38 @@ public sealed class SdkSsoSignIn : ISsoSignIn, IDisposable
                     $"AWS profile '{profileName}' does not use AWS SSO.");
             }
 
+            var priorCallback = sso.Options.SsoVerificationCallback;
+            var attemptActive = 1;
+            if (priorCallback is not null)
+            {
+                sso.Options.SsoVerificationCallback = args =>
+                {
+                    if (Volatile.Read(ref attemptActive) != 0 && !cancellationToken.IsCancellationRequested)
+                    {
+                        priorCallback(args);
+                    }
+                };
+            }
+
             Log.SsoStarted(_logger, profileName);
             try
             {
-                _ = await Task.Run(credentials.GetCredentialsAsync, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+                _ = await Task.Run(credentials.GetCredentialsAsync, cancellationToken)
+                    .ObserveFaults()
+                    .WaitAsync(cancellationToken)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var mapped = AwsErrorMapper.Map(ex, profileName, isSsoProfile: true);
                 Log.SsoFailed(_logger, profileName, mapped.Kind, mapped.Code);
                 throw mapped;
+            }
+            finally
+            {
+                Volatile.Write(ref attemptActive, 0);
+                sso.Options.SsoVerificationCallback = null;
             }
 
             // Every profile: others may share the same sso-session and token.
@@ -70,9 +94,22 @@ public sealed class SdkSsoSignIn : ISsoSignIn, IDisposable
         finally
         {
             _prompt.Hide();
-            _gate.Release();
+            if (!_disposed)
+            {
+                try
+                {
+                    _gate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
         }
     }
 
-    public void Dispose() => _gate.Dispose();
+    public void Dispose()
+    {
+        _disposed = true;
+        _gate.Dispose();
+    }
 }

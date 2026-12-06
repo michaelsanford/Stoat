@@ -37,6 +37,7 @@ public sealed class CatalogMapperTests
     [InlineData(TableKind.Table, -1d, null)]
     [InlineData(TableKind.Table, null, null)]
     [InlineData(TableKind.Table, double.NaN, null)]
+    [InlineData(TableKind.Table, double.PositiveInfinity, null)]
     [InlineData(TableKind.Table, 0d, 0L)]
     [InlineData(TableKind.Table, 999383600d, 999383600L)]
     [InlineData(TableKind.Table, 12.5d, 13L)]
@@ -46,8 +47,11 @@ public sealed class CatalogMapperTests
         Assert.Equal(expected, CatalogMapper.RowEstimate(kind, reltuples));
 
     [Fact]
-    public void RowEstimateClampsHugeValues() =>
+    public void RowEstimateClampsHugeValues()
+    {
         Assert.Equal(long.MaxValue, CatalogMapper.RowEstimate(TableKind.Table, 1e30));
+        Assert.Equal(long.MaxValue, CatalogMapper.RowEstimate(TableKind.Table, 9223372036854775808.0));
+    }
 
     [Fact]
     public void SchemasAreFilteredAndSorted()

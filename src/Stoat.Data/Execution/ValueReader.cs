@@ -14,6 +14,25 @@ namespace Stoat.Data.Execution;
 /// </summary>
 internal static class ValueReader
 {
+    private static readonly object BoxedTrue = true;
+    private static readonly object BoxedFalse = false;
+
+    internal enum ColumnParser
+    {
+        Text,
+        Int64,
+        Numeric,
+        Float64,
+        Boolean,
+        Uuid,
+        TimestampTz,
+        Timestamp,
+        Date,
+        Time,
+        Interval,
+        Bytea,
+    }
+
     private static readonly string[] TimestampFormats =
     [
         "yyyy-MM-dd HH:mm:ss",
@@ -55,6 +74,22 @@ internal static class ValueReader
         _ => ResultValueKind.Text,
     };
 
+    public static ColumnParser ParserOf(string internalName) => internalName switch
+    {
+        "int2" or "int4" or "int8" or "oid" => ColumnParser.Int64,
+        "numeric" => ColumnParser.Numeric,
+        "float4" or "float8" => ColumnParser.Float64,
+        "bool" => ColumnParser.Boolean,
+        "uuid" => ColumnParser.Uuid,
+        "timestamptz" => ColumnParser.TimestampTz,
+        "timestamp" => ColumnParser.Timestamp,
+        "date" => ColumnParser.Date,
+        "time" => ColumnParser.Time,
+        "interval" => ColumnParser.Interval,
+        "bytea" => ColumnParser.Bytea,
+        _ => ColumnParser.Text,
+    };
+
     /// <summary>
     /// Parses one non-null value in PostgreSQL text format. <paramref name="internalName"/> is the type's internal name;
     /// pass an empty string for anything not in <c>pg_catalog</c> (returned as text).
@@ -63,45 +98,55 @@ internal static class ValueReader
     {
         ArgumentNullException.ThrowIfNull(internalName);
         ArgumentNullException.ThrowIfNull(text);
-        return internalName switch
-        {
-            "int2" or "int4" or "int8" or "oid" =>
-                long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var l) ? l : text,
-            "numeric" => ParseNumeric(text),
-            "float4" or "float8" =>
-                double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : text,
-            "bool" => text switch
-            {
-                "t" or "true" => true,
-                "f" or "false" => false,
-                _ => text,
-            },
-            "uuid" => Guid.TryParse(text, out var g) ? g : text,
-            "timestamptz" =>
-                DateTimeOffset.TryParseExact(text, TimestampTzFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dto)
-                    ? dto.ToUniversalTime()
-                    : text,
-            "timestamp" =>
-                DateTime.TryParseExact(text, TimestampFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : text,
-            "date" => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : text,
-            // TimeOnly reads PostgreSQL's 24:00:00 (end of day) as midnight; keep it as text.
-            "time" when text.StartsWith("24:", StringComparison.Ordinal) => text,
-            "time" => TimeOnly.TryParseExact(text, TimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time) ? time : text,
-            "interval" => TryParseInterval(text, out var span) ? span : text,
-            "bytea" => ParseBytea(text) is { } bytes ? bytes : text,
-            _ => text,
-        };
+        return Parse(ParserOf(internalName), text);
     }
+
+    public static object Parse(ColumnParser parser, string text) => parser switch
+    {
+        ColumnParser.Int64 =>
+            long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var l) ? l : text,
+        ColumnParser.Numeric => ParseNumeric(text),
+        ColumnParser.Float64 =>
+            double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : text,
+        ColumnParser.Boolean => text switch
+        {
+            "t" or "true" => BoxedTrue,
+            "f" or "false" => BoxedFalse,
+            _ => text,
+        },
+        ColumnParser.Uuid => Guid.TryParse(text, out var g) ? g : text,
+        ColumnParser.TimestampTz =>
+            DateTimeOffset.TryParseExact(text, TimestampTzFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dto)
+                ? dto.ToUniversalTime()
+                : text,
+        ColumnParser.Timestamp =>
+            DateTime.TryParseExact(text, TimestampFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : text,
+        ColumnParser.Date => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : text,
+        // TimeOnly reads PostgreSQL's 24:00:00 (end of day) as midnight; keep it as text.
+        ColumnParser.Time when text.StartsWith("24:", StringComparison.Ordinal) => text,
+        ColumnParser.Time => TimeOnly.TryParseExact(text, TimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time) ? time : text,
+        ColumnParser.Interval => TryParseInterval(text, out var span) ? span : text,
+        ColumnParser.Bytea => ParseBytea(text) is { } bytes ? bytes : text,
+        _ => text,
+    };
 
     /// <summary>
     /// A numeric as <see cref="decimal"/> when that is exact (the decimal prints back to the same text, so scale and
     /// trailing zeros survive); otherwise the text, e.g. for more than 28 significant digits, NaN or Infinity.
     /// </summary>
-    public static object ParseNumeric(string text) =>
-        decimal.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value)
-        && string.Equals(value.ToString(CultureInfo.InvariantCulture), text, StringComparison.Ordinal)
+    public static object ParseNumeric(string text)
+    {
+        if (!decimal.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value))
+        {
+            return text;
+        }
+
+        Span<char> formatted = stackalloc char[64];
+        return value.TryFormat(formatted, out var written, default, CultureInfo.InvariantCulture)
+            && formatted[..written].SequenceEqual(text)
             ? value
             : text;
+    }
 
     /// <summary>
     /// Parses an interval in the default <c>postgres</c> IntervalStyle (<c>3 days 04:05:06.5</c>, <c>-1 days +02:00:00</c>,
@@ -206,7 +251,7 @@ internal static class ValueReader
                 continue;
             }
 
-            if (i + 3 < text.Length && IsOctal(text[i + 1]) && IsOctal(text[i + 2]) && IsOctal(text[i + 3]))
+            if (i + 3 < text.Length && text[i + 1] is >= '0' and <= '3' && IsOctal(text[i + 2]) && IsOctal(text[i + 3]))
             {
                 bytes.Add((byte)(((text[i + 1] - '0') << 6) | ((text[i + 2] - '0') << 3) | (text[i + 3] - '0')));
                 i += 3;
@@ -226,7 +271,7 @@ internal static class ValueReader
     {
         ticks = 0;
         var negative = text.StartsWith('-');
-        var body = text.TrimStart('+', '-');
+        var body = text.Length > 0 && text[0] is '+' or '-' ? text[1..] : text;
         var fields = body.Split(':');
         if (fields.Length != 3
             || !long.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out var hours)

@@ -60,6 +60,17 @@ internal static class ReadOnlySession
         return false;
     }
 
+    /// <summary>Checks whether the connection currently has <c>transaction_read_only = on</c>.</summary>
+    public static Task<bool> IsReadOnlyAsync(NpgsqlConnection connection, CancellationToken cancellationToken) =>
+        IsReadOnlyAsync(
+            async (sql, ct) =>
+            {
+                await using var command = new NpgsqlCommand(sql, connection);
+                var result = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
+                return result is null or DBNull ? null : Convert.ToString(result, System.Globalization.CultureInfo.InvariantCulture);
+            },
+            cancellationToken);
+
     private static async Task<bool> IsReadOnlyAsync(ScalarExecutor execute, CancellationToken cancellationToken)
     {
         foreach (var statement in VerifyStatements)

@@ -39,7 +39,23 @@ public sealed class StatementShapeTests
     [InlineData("START TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ WRITE")]
     [InlineData("SELECT set_config('default_transaction_read_only', 'off', false)")]
     [InlineData("UPDATE pg_settings SET setting = 'off' WHERE name = 'transaction_read_only'")]
+    [InlineData("SET U&\"default_transaction_read_onl\\0079\" = off")]
+    [InlineData("UPDATE pg_settings SET setting = 'off' WHERE name LIKE 'default_transaction_read_onl%'")]
+    [InlineData("SELECT 1; SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE")]
     public void DetectsReadOnlyEscapes(string statement) => Assert.True(StatementShape.CouldLeaveReadOnly(statement));
+
+    [Fact]
+    public void SessionStateAlterationDetectionCoversDynamicStatements()
+    {
+        Assert.True(StatementShape.MayAlterSessionState("DO $$ BEGIN PERFORM 1; END $$"));
+        Assert.True(StatementShape.MayAlterSessionState("CALL p()"));
+        Assert.True(StatementShape.MayAlterSessionState("EXECUTE p('x')"));
+        Assert.True(StatementShape.MayAlterSessionState("SELECT set_config('default_transaction_read_only', 'off', false)"));
+        Assert.False(StatementShape.MayAlterSessionState("SELECT 1"));
+        Assert.True(StatementShape.IsTransactionControl("PREPARE TRANSACTION 'tx1'"));
+        Assert.True(StatementShape.HasSemicolon("SELECT 1; DELETE FROM t"));
+        Assert.False(StatementShape.HasSemicolon("SELECT ';'"));
+    }
 
     [Theory]
     [InlineData("SELECT 1")]

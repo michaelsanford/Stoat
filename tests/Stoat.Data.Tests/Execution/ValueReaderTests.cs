@@ -169,4 +169,11 @@ public sealed class ValueReaderTests
 
     [Fact]
     public void MalformedByteaStaysText() => Assert.Equal("\\xabc", ValueReader.Parse("bytea", "\\xabc"));
+
+    [Fact]
+    public void InvalidOctalByteaAndDoubleSignedIntervalStayText()
+    {
+        Assert.Null(ValueReader.ParseBytea("\\400"));
+        Assert.Equal("--01:00:00", ValueReader.Parse("interval", "--01:00:00"));
+    }
 }

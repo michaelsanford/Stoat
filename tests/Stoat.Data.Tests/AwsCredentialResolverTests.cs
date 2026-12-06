@@ -134,8 +134,47 @@ public sealed class AwsCredentialResolverTests
             _logger);
 
         Assert.Empty(browser.Opened);
-        Assert.Single(prompt.Shown);
+        var shown = Assert.Single(prompt.Shown);
+        Assert.Equal(string.Empty, shown.VerificationUri);
+        Assert.Null(shown.VerificationUriComplete);
         await Task.CompletedTask;
+    }
+
+    [Fact]
+    public void VerificationUrlWithUserInfoIsWithheld()
+    {
+        var prompt = new FakePrompt();
+        var browser = new FakeBrowser();
+
+        AwsCredentialResolver.OnVerification(
+            new SsoVerificationArguments
+            {
+                UserCode = "X",
+                VerificationUri = "https://signin.aws.amazon.com@evil.example/start",
+                VerificationUriComplete = "https://signin.aws.amazon.com@evil.example/start?code=X",
+            },
+            "dev",
+            prompt,
+            browser,
+            _logger);
+
+        Assert.Empty(browser.Opened);
+        var shown = Assert.Single(prompt.Shown);
+        Assert.Equal(string.Empty, shown.VerificationUri);
+        Assert.Null(shown.VerificationUriComplete);
+    }
+
+    [Fact]
+    public async Task AssumeRoleWrappingSsoConfiguresUnderlyingSsoCredentials()
+    {
+        var sso = new SimulatedSsoCredentials(_ => Task.FromResult(SimulatedSsoCredentials.Fresh()));
+        var role = new AssumeRoleAWSCredentials(sso, "arn:aws:iam::123456789012:role/Admin", "stoat-test");
+        var resolver = new AwsCredentialResolver(_ => new CredentialLookup(true, role), _logger);
+
+        await resolver.ResolveAsync("role-sso", allowInteractiveSignIn: false, Ct);
+
+        Assert.Equal(AwsCredentialResolver.SsoClientName, sso.Options.ClientName);
+        Assert.False(sso.Options.SupportsGettingNewToken);
     }
 
     [Fact]

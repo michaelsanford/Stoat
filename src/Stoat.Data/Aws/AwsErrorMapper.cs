@@ -67,7 +67,7 @@ public static partial class AwsErrorMapper
     {
         ArgumentNullException.ThrowIfNull(exception);
 
-        var chain = Flatten(exception).ToList();
+        var chain = ExceptionChain.Flatten(exception);
 
         if (chain.OfType<AuthException>().FirstOrDefault() is { } existing)
         {
@@ -137,7 +137,8 @@ public static partial class AwsErrorMapper
                 case Amazon.SSO.Model.UnauthorizedException:
                 case Amazon.SSOOIDC.Model.ExpiredTokenException:
                 case Amazon.SSOOIDC.Model.InvalidGrantException:
-                    return SsoExpired(profileName, ((AmazonServiceException)e).ErrorCode ?? e.GetType().Name, original);
+                    var errCode = ((AmazonServiceException)e).ErrorCode;
+                    return SsoExpired(profileName, string.IsNullOrEmpty(errCode) ? e.GetType().Name : errCode, original);
                 case Amazon.SSOOIDC.Model.AccessDeniedException:
                     return new AuthException(
                         AuthFailureKind.SsoExpired,
@@ -201,7 +202,7 @@ public static partial class AwsErrorMapper
                 original);
         }
 
-        if (MapNetwork(Flatten(service).Skip(1).ToList(), original) is { } network)
+        if (MapNetwork(ExceptionChain.Flatten(service).Skip(1).ToList(), original) is { } network)
         {
             return network;
         }
@@ -241,29 +242,6 @@ public static partial class AwsErrorMapper
 
     private static AuthException Network(string code, Exception original) =>
         new(AuthFailureKind.Network, code, $"Could not reach AWS ({code}). Check your network, VPN or proxy.", original);
-
-    private static IEnumerable<Exception> Flatten(Exception exception)
-    {
-        var stack = new Stack<Exception>();
-        stack.Push(exception);
-        var seen = 0;
-        while (stack.Count > 0 && seen++ < 32)
-        {
-            var current = stack.Pop();
-            yield return current;
-            if (current is AggregateException aggregate)
-            {
-                for (var i = aggregate.InnerExceptions.Count - 1; i >= 0; i--)
-                {
-                    stack.Push(aggregate.InnerExceptions[i]);
-                }
-            }
-            else if (current.InnerException is { } inner)
-            {
-                stack.Push(inner);
-            }
-        }
-    }
 
     [GeneratedRegex(@"non-zero exit value (-?\d+)", RegexOptions.CultureInvariant)]
     private static partial Regex ExitCodeRegex();

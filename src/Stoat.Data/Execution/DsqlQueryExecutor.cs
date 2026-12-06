@@ -126,6 +126,11 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
             throw new ArgumentException("A statement is empty.", nameof(request));
         }
 
+        if (request.Statements.Any(StatementShape.HasSemicolon))
+        {
+            throw new ArgumentException("Each statement must be a single statement without top-level semicolons.", nameof(request));
+        }
+
         if (request.Mode == QueryMode.Explain && request.Statements.Count != 1)
         {
             throw new ArgumentException("Explain takes exactly one statement.", nameof(request));
@@ -198,7 +203,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                 StatementOutcome outcome;
                 try
                 {
-                    outcome = await RunStatementAsync(i, statements[i], 0, allowCancel).ConfigureAwait(false);
+                    outcome = await RunStatementAsync(i, statements[i], allowCancel).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
@@ -207,8 +212,33 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                     return new QueryBatchResult(completed, error);
                 }
 
+                if (owner.Connection.ReadOnly && !_wrap && StatementShape.MayAlterSessionState(statements[i]))
+                {
+                    var stillReadOnly = false;
+                    try
+                    {
+                        stillReadOnly = _db is { FullState: ConnectionState.Open }
+                            && await ReadOnlySession.IsReadOnlyAsync(_db, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException or IOException)
+                    {
+                        stillReadOnly = false;
+                    }
+
+                    if (!stillReadOnly)
+                    {
+                        owner._dataSource.RecordSessionReadOnly(verified: false);
+                        await DisposeAsync().ConfigureAwait(false);
+                        owner._dataSource.ClearPool();
+                        Log.StatementRefused(Logger, i, ConnectionId);
+                        return new QueryBatchResult(
+                            completed,
+                            new QueryError(i, null, ReadOnlyEscapeMessage, null, null, null, QueryErrorKind.ReadOnly));
+                    }
+                }
+
                 completed.Add(outcome.Result);
-                if (outcome.Interrupted && await RecoverAfterInterruptAsync(i, more: i + 1 < statements.Count).ConfigureAwait(false) is { } recoverError)
+                if (outcome.Interrupted && await RecoverAfterInterruptAsync(i, statements).ConfigureAwait(false) is { } recoverError)
                 {
                     return new QueryBatchResult(completed, recoverError);
                 }
@@ -236,6 +266,12 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
         private async Task<QueryBatchResult> ExplainAsync()
         {
             var statement = request.Statements[0];
+            if (Refusal(0, statement) is { } refused)
+            {
+                Log.StatementRefused(Logger, 0, ConnectionId);
+                return new QueryBatchResult([], refused);
+            }
+
             try
             {
                 await ControlAsync(_wrap ? StartReadOnly : "BEGIN").ConfigureAwait(false);
@@ -248,7 +284,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
             _inWrapper = true;
             try
             {
-                var outcome = await RunStatementAsync(0, ExplainPrefix + statement, ExplainPrefix.Length, allowCancel: false).ConfigureAwait(false);
+                var outcome = await RunStatementAsync(0, ExplainPrefix + statement, allowCancel: false).ConfigureAwait(false);
                 return new QueryBatchResult([outcome.Result], null);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -257,10 +293,15 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
             }
             finally
             {
-                // Always: a measured write must never be kept. On cancellation the pool's reset rolls back instead.
-                if (!cancellationToken.IsCancellationRequested)
+                // Always roll back an open wrapper transaction so a measured write is never kept, even on cancellation.
+                if (_inWrapper)
                 {
-                    await TryRollbackAsync().ConfigureAwait(false);
+                    var rolledBack = await TryRollbackAsync().ConfigureAwait(false);
+                    if (!rolledBack)
+                    {
+                        await DisposeAsync().ConfigureAwait(false);
+                        owner._dataSource.ClearPool();
+                    }
                 }
             }
         }
@@ -277,7 +318,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                 : null;
         }
 
-        private async Task<StatementOutcome> RunStatementAsync(int index, string sql, int prefixLength, bool allowCancel)
+        private async Task<StatementOutcome> RunStatementAsync(int index, string sql, bool allowCancel)
         {
             var db = _db!;
             lock (_noticeLock)
@@ -296,7 +337,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
 #pragma warning disable CS0618 // Statements is obsolete in favour of NpgsqlBatch, which cannot request text results (AllResultTypesAreUnknown is internal there).
                     var statementInfo = reader.Statements;
 #pragma warning restore CS0618
-                    var columns = ReadColumns(reader, out var parseNames);
+                    var columns = ReadColumns(reader, out var parsers);
                     var rows = new List<object?[]>();
                     var truncated = false;
                     if (columns.Count > 0)
@@ -310,7 +351,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                                 break;
                             }
 
-                            rows.Add(ReadRow(reader, columns, parseNames, warned));
+                            rows.Add(ReadRow(reader, columns, parsers, warned));
                         }
                     }
 
@@ -365,31 +406,31 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
         }
 
         // Cancels a truncated read-only statement and consumes what is left. True when it was cut short (the server
-        // raised 57014 or the connection broke), which may have aborted the read-only wrapper transaction.
+        // raised 57014, timed out draining, or the connection broke), which may have aborted the read-only wrapper transaction.
         private async Task<bool> StopEarlyAsync(NpgsqlCommand command, NpgsqlDataReader reader)
         {
             // Cancel does blocking network I/O (a separate cancel-request connection): keep it off the caller's thread.
             await Task.Run(command.Cancel, CancellationToken.None).ConfigureAwait(false);
+            using var drainCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            drainCts.CancelAfter(TimeSpan.FromMilliseconds(2500));
             try
             {
-                while (await reader.NextResultAsync(cancellationToken).ConfigureAwait(false))
+                bool more;
+                do
                 {
+                    more = await reader.NextResultAsync(drainCts.Token).ConfigureAwait(false);
                 }
+                while (more);
 
-                await reader.DisposeAsync().ConfigureAwait(false);
                 return false;
             }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && QueryErrorMapper.FindAuthException(ex) is null)
+            catch (Exception ex) when (ex is PostgresException { SqlState: PostgresErrorCodes.QueryCanceled } or NpgsqlException or IOException
+                || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
             {
-                // Expected: 57014 "canceling statement due to user request" (surfaced by Npgsql as
-                // OperationCanceledException), or a broken connection if the server ignored the cancel request.
-                try
+                if (drainCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                 {
-                    await reader.DisposeAsync().ConfigureAwait(false);
-                }
-                catch (Exception disposeError) when (disposeError is NpgsqlException or OperationCanceledException or InvalidOperationException or IOException)
-                {
-                    // Already reported as interrupted; the pool discards a broken connection.
+                    // Server ignored CancelRequest: drop this still-streaming connection rather than draining millions of rows.
+                    await DisposeAsync().ConfigureAwait(false);
                 }
 
                 return true;
@@ -397,8 +438,9 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
         }
 
         // After a truncation cancel: restore a usable connection and, in wrapper mode, a fresh read-only transaction.
-        private async Task<QueryError?> RecoverAfterInterruptAsync(int index, bool more)
+        private async Task<QueryError?> RecoverAfterInterruptAsync(int index, IReadOnlyList<string> statements)
         {
+            var more = index + 1 < statements.Count;
             var open = _db?.FullState == ConnectionState.Open;
             if (_inWrapper)
             {
@@ -421,6 +463,20 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                 if (await TryOpenAsync(index + 1).ConfigureAwait(false) is { } openError)
                 {
                     return openError;
+                }
+
+                var wasWrapped = _wrap;
+                _wrap = owner._dataSource.RequiresReadOnlyTransactionWrapper;
+                if (!wasWrapped && _wrap)
+                {
+                    for (var j = index + 1; j < statements.Count; j++)
+                    {
+                        if (Refusal(j, statements[j]) is { } refused)
+                        {
+                            Log.StatementRefused(Logger, j, ConnectionId);
+                            return refused;
+                        }
+                    }
                 }
 
                 Log.ConnectionReopened(Logger, ConnectionId);
@@ -467,13 +523,13 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
             }
         }
 
-        // Best effort: a failure here leaves the rollback to the pool's connector reset.
-        private async Task TryRollbackAsync()
+        // Best effort: returns false when ROLLBACK failed on a still-open connection.
+        private async Task<bool> TryRollbackAsync()
         {
             if (!_inWrapper || _db is not { FullState: ConnectionState.Open } db)
             {
                 _inWrapper = false;
-                return;
+                return true;
             }
 
             _inWrapper = false;
@@ -484,10 +540,13 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                 {
                     await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
                 }
+
+                return true;
             }
             catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException or IOException)
             {
                 Log.RollbackFailed(Logger, ConnectionId, ex.GetType().Name);
+                return false;
             }
         }
 
@@ -509,10 +568,10 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
             throw new UnreachableException();
         }
 
-        private static List<ResultColumn> ReadColumns(NpgsqlDataReader reader, out string[] parseNames)
+        private static List<ResultColumn> ReadColumns(NpgsqlDataReader reader, out ValueReader.ColumnParser[] parsers)
         {
             var columns = new List<ResultColumn>(reader.FieldCount);
-            parseNames = new string[reader.FieldCount];
+            parsers = new ValueReader.ColumnParser[reader.FieldCount];
             for (var i = 0; i < reader.FieldCount; i++)
             {
                 var type = reader.GetPostgresType(i);
@@ -520,14 +579,16 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                     ? $"oid {reader.GetDataTypeOID(i).ToString(System.Globalization.CultureInfo.InvariantCulture)}"
                     : reader.GetDataTypeName(i);
                 var kind = ValueReader.KindOf(type);
-                parseNames[i] = kind == ResultValueKind.Array || type.Namespace != "pg_catalog" ? string.Empty : type.InternalName;
+                parsers[i] = kind == ResultValueKind.Array || type.Namespace != "pg_catalog"
+                    ? ValueReader.ColumnParser.Text
+                    : ValueReader.ParserOf(type.InternalName);
                 columns.Add(new ResultColumn(reader.GetName(i), dataType, kind));
             }
 
             return columns;
         }
 
-        private object?[] ReadRow(NpgsqlDataReader reader, List<ResultColumn> columns, string[] parseNames, bool[] warned)
+        private object?[] ReadRow(NpgsqlDataReader reader, List<ResultColumn> columns, ValueReader.ColumnParser[] parsers, bool[] warned)
         {
             var row = new object?[columns.Count];
             for (var i = 0; i < row.Length; i++)
@@ -539,7 +600,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
 
                 try
                 {
-                    row[i] = ValueReader.Parse(parseNames[i], reader.GetString(i));
+                    row[i] = ValueReader.Parse(parsers[i], reader.GetString(i));
                 }
                 catch (Exception ex) when (ex is InvalidCastException or NotSupportedException or InvalidOperationException or FormatException or System.Text.DecoderFallbackException)
                 {

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using Stoat.Core.Auth;
 using Stoat.Core.Connections;
+using Stoat.Core.Logging;
 using Stoat.Data.Aws;
 
 namespace Stoat.Data.Connections;
@@ -81,7 +82,14 @@ public sealed class DsqlConnectionTester : IConnectionTester
 
             stage = ConnectionTestStage.Connecting;
             progress?.Report(stage);
-            var probe = await _probe.RunAsync(connection, token, progress, cancellationToken).ConfigureAwait(false);
+            var probeProgress = progress is null
+                ? null
+                : new Progress<ConnectionTestStage>(reported =>
+                {
+                    stage = reported;
+                    progress.Report(reported);
+                });
+            var probe = await _probe.RunAsync(connection, token, probeProgress, cancellationToken).ConfigureAwait(false);
 
             Log.TestSucceeded(
                 _logger,
@@ -96,6 +104,7 @@ public sealed class DsqlConnectionTester : IConnectionTester
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var result = MapFailure(ex, connection);
             Log.TestFailed(_logger, connection.Id, stage, result.Code);
             return result;
@@ -105,7 +114,7 @@ public sealed class DsqlConnectionTester : IConnectionTester
     /// <summary>Maps a failure from any stage to a result with a real code and a one-line hint.</summary>
     internal static ConnectionTestResult MapFailure(Exception exception, ConnectionProfile connection)
     {
-        var chain = Chain(exception).ToList();
+        var chain = ExceptionChain.Flatten(exception);
 
         if (chain.OfType<AuthException>().FirstOrDefault() is { } auth)
         {
@@ -114,7 +123,7 @@ public sealed class DsqlConnectionTester : IConnectionTester
 
         if (chain.OfType<PostgresException>().FirstOrDefault() is { } pg)
         {
-            return Fail(pg.SqlState, pg.MessageText, PostgresHint(pg.SqlState, connection));
+            return Fail(pg.SqlState, Redactor.Redact(pg.MessageText), PostgresHint(pg.SqlState, connection));
         }
 
         if (chain.OfType<SocketException>().FirstOrDefault() is { } socket)
@@ -139,7 +148,7 @@ public sealed class DsqlConnectionTester : IConnectionTester
 
         if (chain.OfType<NpgsqlException>().FirstOrDefault() is { } npgsql)
         {
-            return Fail(CodeConnectionFailed, npgsql.Message, "Check the endpoint and your network, then try again.");
+            return Fail(CodeConnectionFailed, Redactor.Redact(npgsql.Message), "Check the endpoint and your network, then try again.");
         }
 
         var mapped = AwsErrorMapper.Map(exception, connection.AwsProfile);
@@ -147,9 +156,6 @@ public sealed class DsqlConnectionTester : IConnectionTester
     }
 
     private static ConnectionTestResult Fail(string code, string message, string? hint) => new(false, null, code, message, hint);
-
-    private static string ConnectAction(ConnectionProfile connection) =>
-        connection.RoleKind == DbRoleKind.Admin ? "dsql:DbConnectAdmin" : "dsql:DbConnect";
 
     private static string? AuthHint(AuthException auth, ConnectionProfile connection) => auth.Kind switch
     {
@@ -164,33 +170,13 @@ public sealed class DsqlConnectionTester : IConnectionTester
     private static string? PostgresHint(string sqlState, ConnectionProfile connection) => sqlState switch
     {
         "28000" or "28P01" => connection.RoleKind == DbRoleKind.Admin
-            ? $"Check that the IAM identity has {ConnectAction(connection)} on cluster {connection.ClusterId}."
-            : $"Check that the IAM identity has {ConnectAction(connection)} on cluster {connection.ClusterId} and is mapped to role '{connection.DbUser}'.",
+            ? $"Check that the IAM identity has dsql:DbConnectAdmin on cluster {connection.ClusterId}."
+            : $"Check that the IAM identity has dsql:DbConnect on cluster {connection.ClusterId} and is mapped to role '{connection.DbUser}'.",
         "42501" => $"Role '{connection.DbUser}' lacks a privilege the test needs.",
         "3D000" => "DSQL has one database, postgres; check the endpoint.",
         "53300" => "The cluster has too many connections; close some and try again.",
         _ => null,
     };
-
-    private static IEnumerable<Exception> Chain(Exception exception)
-    {
-        for (Exception? e = exception; e is not null; e = e.InnerException)
-        {
-            yield return e;
-            if (e is AggregateException aggregate)
-            {
-                foreach (var inner in aggregate.Flatten().InnerExceptions)
-                {
-                    foreach (var nested in Chain(inner))
-                    {
-                        yield return nested;
-                    }
-                }
-
-                yield break;
-            }
-        }
-    }
 
     /// <summary>The real probe: one non-pooled Npgsql connection with the token from a password provider.</summary>
     private sealed class NpgsqlProbe : IDatabaseProbe
@@ -229,7 +215,8 @@ public sealed class DsqlConnectionTester : IConnectionTester
             try
             {
                 await using var command = new NpgsqlCommand(sql, db);
-                return Convert.ToString(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture);
+                var result = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+                return result is null or DBNull ? null : Convert.ToString(result, CultureInfo.InvariantCulture);
             }
             catch (PostgresException)
             {

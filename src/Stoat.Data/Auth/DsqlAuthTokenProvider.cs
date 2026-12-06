@@ -51,10 +51,13 @@ public sealed class DsqlAuthTokenProvider : IAuthTokenProvider
             throw new ArgumentOutOfRangeException(nameof(connection), lifetime, "Token lifetime must be greater than zero and at most one week.");
         }
 
+        Connections.DsqlDataSourceFactory.ValidateHostAndRegion(connection.Host, connection.Region);
+
         var admin = connection.RoleKind == DbRoleKind.Admin;
         var credentials = await _resolver.ResolveAsync(connection.AwsProfile, cancellationToken).ConfigureAwait(false);
         var region = RegionEndpoint.GetBySystemName(connection.Region);
         var host = connection.Host;
+        var isSso = AwsCredentialsHelper.FindSsoCredentials(credentials) is not null;
 
         // Captured before signing so the reported expiry is never later than the real one.
         var issuedAt = _timeProvider.GetUtcNow();
@@ -62,12 +65,14 @@ public sealed class DsqlAuthTokenProvider : IAuthTokenProvider
         try
         {
             value = await Task.Run(() => _generator(credentials, region, host, lifetime, admin), cancellationToken)
+                .ObserveFaults()
                 .WaitAsync(cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            var mapped = AwsErrorMapper.Map(ex, connection.AwsProfile, isSsoProfile: credentials is SSOAWSCredentials);
+            cancellationToken.ThrowIfCancellationRequested();
+            var mapped = AwsErrorMapper.Map(ex, connection.AwsProfile, isSsoProfile: isSso);
             Log.TokenFailed(_logger, connection.Id, mapped.Kind, mapped.Code);
             throw mapped;
         }

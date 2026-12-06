@@ -21,9 +21,9 @@ internal static class AwsFileIsolation
             return;
         }
 
-        var root = Path.Combine(Path.GetTempPath(), "stoat-data-tests-no-aws", Guid.NewGuid().ToString("N"));
-        Environment.SetEnvironmentVariable("AWS_CONFIG_FILE", Path.Combine(root, "config"));
-        Environment.SetEnvironmentVariable("AWS_SHARED_CREDENTIALS_FILE", Path.Combine(root, "credentials"));
+        var root = Path.Join(Path.GetTempPath(), "stoat-data-tests-no-aws", Guid.NewGuid().ToString("N"));
+        Environment.SetEnvironmentVariable("AWS_CONFIG_FILE", Path.Join(root, "config"));
+        Environment.SetEnvironmentVariable("AWS_SHARED_CREDENTIALS_FILE", Path.Join(root, "credentials"));
         Environment.SetEnvironmentVariable("AWS_PROFILE", null);
         Environment.SetEnvironmentVariable("AWS_ACCESS_KEY_ID", null);
         Environment.SetEnvironmentVariable("AWS_SECRET_ACCESS_KEY", null);

@@ -44,6 +44,7 @@ internal static class CatalogMapper
 
     /// <summary>Schemas hidden besides those starting <c>pg_</c>: the SQL standard views and DSQL's <c>sys</c> views.</summary>
     public static readonly IReadOnlyList<string> HiddenSchemas = ["information_schema", "sys"];
+    internal static readonly string[] HiddenSchemaArray = [.. HiddenSchemas];
 
     /// <summary>Whether a schema is a system schema the explorer does not show (<c>pg_catalog</c>, <c>pg_toast</c>, <c>sys</c> ...).</summary>
     public static bool IsSystemSchema(string name)
@@ -65,9 +66,9 @@ internal static class CatalogMapper
     /// (<c>reltuples</c> is -1 from PostgreSQL 14).
     /// </summary>
     public static long? RowEstimate(TableKind kind, double? reltuples) =>
-        kind == TableKind.View || reltuples is not { } r || r < 0 || double.IsNaN(r)
+        kind == TableKind.View || reltuples is not { } r || r < 0 || !double.IsFinite(r)
             ? null
-            : (long)Math.Round(Math.Min(r, long.MaxValue), MidpointRounding.AwayFromZero);
+            : r >= 9223372036854775808.0 ? long.MaxValue : (long)Math.Round(r, MidpointRounding.AwayFromZero);
 
     /// <summary>System schemas removed (defence in depth: the SQL already filters them) and sorted by name.</summary>
     public static IReadOnlyList<SchemaSummary> MapSchemas(IEnumerable<SchemaRow> rows) =>

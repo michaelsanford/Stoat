@@ -27,6 +27,7 @@ public sealed class AwsCredentialResolver : IAwsCredentialResolver
     private readonly ILogger<AwsCredentialResolver> _logger;
     private readonly ConcurrentDictionary<string, AWSCredentials> _cache = new(StringComparer.Ordinal);
 
+    /// <summary>Creates an AWS credential resolver using the shared config and credentials files.</summary>
     /// <param name="logger">Logger. Profile names and credential types only; never secrets.</param>
     /// <param name="prompt">Shows the SSO device code and URL. Null disables interactive sign-in.</param>
     /// <param name="browser">Opens the SSO verification page. Null disables interactive sign-in.</param>
@@ -62,12 +63,12 @@ public sealed class AwsCredentialResolver : IAwsCredentialResolver
         // Profile resolution reads files and may build SDK clients: keep it off the caller's thread.
         var credentials = await Task.Run(() => Load(profileName), cancellationToken).ConfigureAwait(false);
 
-        if (credentials is SSOAWSCredentials sso)
+        if (AwsCredentialsHelper.FindSsoCredentials(credentials) is { } sso)
         {
             ConfigureSso(sso, profileName, allowInteractiveSignIn);
             if (allowInteractiveSignIn)
             {
-                return sso; // Never cached: it may start a sign-in.
+                return credentials; // Never cached: it may start a sign-in.
             }
         }
 
@@ -78,15 +79,20 @@ public sealed class AwsCredentialResolver : IAwsCredentialResolver
     public async Task<AWSCredentials> EnsureCredentialsAsync(string profileName, CancellationToken cancellationToken)
     {
         var credentials = await ResolveAsync(profileName, cancellationToken).ConfigureAwait(false);
+        var isSso = AwsCredentialsHelper.FindSsoCredentials(credentials) is not null;
         try
         {
-            _ = await Task.Run(credentials.GetCredentialsAsync, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            _ = await Task.Run(credentials.GetCredentialsAsync, cancellationToken)
+                .ObserveFaults()
+                .WaitAsync(cancellationToken)
+                .ConfigureAwait(false);
             Log.CredentialsAvailable(_logger, profileName, credentials.GetType().Name);
             return credentials;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            var mapped = AwsErrorMapper.Map(ex, profileName, isSsoProfile: credentials is SSOAWSCredentials);
+            cancellationToken.ThrowIfCancellationRequested();
+            var mapped = AwsErrorMapper.Map(ex, profileName, isSsoProfile: isSso);
             Log.CredentialsFailed(_logger, profileName, mapped.Kind, mapped.Code);
             throw mapped;
         }
@@ -172,13 +178,22 @@ public sealed class AwsCredentialResolver : IAwsCredentialResolver
 
     internal static void OnVerification(SsoVerificationArguments args, string profileName, ISsoSignInPrompt prompt, IBrowserLauncher browser, ILogger logger)
     {
-        // The user code is a one-time public pairing code, not a credential; it is shown, never logged.
-        prompt.Show(new SsoVerification(profileName, args.UserCode, args.VerificationUri, args.VerificationUriComplete));
+        var baseOk = IsSafeHttpsUri(args.VerificationUri, out var baseUri);
+        var hasComplete = !string.IsNullOrEmpty(args.VerificationUriComplete);
+        var completeOk = IsSafeHttpsUri(args.VerificationUriComplete, out var completeUri) && hasComplete;
 
-        var target = string.IsNullOrEmpty(args.VerificationUriComplete) ? args.VerificationUri : args.VerificationUriComplete;
-        if (Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+        // Pass only validated HTTPS URLs to the prompt; invalid URLs are withheld.
+        var safeUri = baseOk ? args.VerificationUri : string.Empty;
+        var safeComplete = completeOk ? args.VerificationUriComplete : null;
+
+        // The user code is a one-time public pairing code, not a credential; it is shown, never logged.
+        prompt.Show(new SsoVerification(profileName, args.UserCode, safeUri, safeComplete));
+
+        var targetOk = hasComplete ? completeOk : baseOk;
+        var targetUri = completeOk ? completeUri : baseUri;
+        if (targetOk)
         {
-            if (!browser.TryOpen(uri))
+            if (!browser.TryOpen(targetUri))
             {
                 Log.BrowserNotOpened(logger, profileName);
             }
@@ -187,6 +202,21 @@ public sealed class AwsCredentialResolver : IAwsCredentialResolver
         {
             Log.UnsafeVerificationUrl(logger, profileName);
         }
+    }
+
+    private static bool IsSafeHttpsUri(string? raw, out Uri uri)
+    {
+        if (Uri.TryCreate(raw, UriKind.Absolute, out var parsed)
+            && parsed.Scheme == Uri.UriSchemeHttps
+            && !string.IsNullOrEmpty(parsed.Host)
+            && string.IsNullOrEmpty(parsed.UserInfo))
+        {
+            uri = parsed;
+            return true;
+        }
+
+        uri = null!;
+        return false;
     }
 
     private static CredentialLookup LookupInSharedFiles(string profileName)

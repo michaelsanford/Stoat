@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Amazon;
 using Amazon.DSQL;
 using Amazon.DSQL.Model;
@@ -32,15 +31,16 @@ public sealed class DsqlClusterCatalog : IClusterCatalog, IDisposable
     private readonly IAwsCredentialResolver _resolver;
     private readonly Func<AWSCredentials, RegionEndpoint, IAmazonDSQL> _clientFactory;
     private readonly ILogger<DsqlClusterCatalog> _logger;
-    private readonly ConcurrentDictionary<(string Profile, string Region), (AWSCredentials Credentials, IAmazonDSQL Client)> _clients = new();
+    private readonly Dictionary<(string Profile, string Region), ClientEntry> _clients = [];
     private readonly Lock _clientLock = new();
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public DsqlClusterCatalog(IAwsCredentialResolver resolver, ILogger<DsqlClusterCatalog> logger)
         : this(resolver, logger, static (credentials, region) => new AmazonDSQLClient(credentials, region))
     {
     }
 
+    /// <summary>Creates a cluster catalog using a custom <see cref="IAmazonDSQL"/> client factory.</summary>
     /// <param name="resolver">Credential resolver.</param>
     /// <param name="logger">Logger.</param>
     /// <param name="clientFactory">Creates an SDK client for credentials and region. Tests pass a fake.</param>
@@ -62,8 +62,9 @@ public sealed class DsqlClusterCatalog : IClusterCatalog, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         var credentials = await _resolver.ResolveAsync(profileName, cancellationToken).ConfigureAwait(false);
-        var isSso = credentials is SSOAWSCredentials;
-        var client = GetClient(profileName, region, credentials);
+        var isSso = AwsCredentialsHelper.FindSsoCredentials(credentials) is not null;
+        using var lease = AcquireClient(profileName, region, credentials);
+        var client = lease.Client;
 
         Log.ListingClusters(_logger, profileName, region);
 
@@ -74,6 +75,7 @@ public sealed class DsqlClusterCatalog : IClusterCatalog, IDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             throw Fail(ex, profileName, region, ListClustersAction, isSso);
         }
 
@@ -88,6 +90,7 @@ public sealed class DsqlClusterCatalog : IClusterCatalog, IDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             throw Fail(ex, profileName, region, GetClusterAction, isSso);
         }
 
@@ -98,6 +101,7 @@ public sealed class DsqlClusterCatalog : IClusterCatalog, IDisposable
 
     public void Dispose()
     {
+        List<ClientEntry> toDispose = [];
         lock (_clientLock)
         {
             if (_disposed)
@@ -108,10 +112,19 @@ public sealed class DsqlClusterCatalog : IClusterCatalog, IDisposable
             _disposed = true;
             foreach (var entry in _clients.Values)
             {
-                entry.Client.Dispose();
+                entry.Retired = true;
+                if (entry.ActiveCount == 0)
+                {
+                    toDispose.Add(entry);
+                }
             }
 
             _clients.Clear();
+        }
+
+        foreach (var entry in toDispose)
+        {
+            entry.Client.Dispose();
         }
     }
 
@@ -148,7 +161,7 @@ public sealed class DsqlClusterCatalog : IClusterCatalog, IDisposable
             var cluster = await client.GetClusterAsync(new GetClusterRequest { Identifier = summary.Identifier }, cancellationToken).ConfigureAwait(false);
             return ToClusterInfo(summary, cluster, region);
         }
-        catch (AccessDeniedException)
+        catch (Exception ex) when (ex is AccessDeniedException or AmazonServiceException { ErrorCode: "AccessDenied" or "AccessDeniedException" })
         {
             Log.GetClusterDenied(_logger, GetClusterAction, summary.Identifier, profileName);
             return new ClusterInfo(summary.Identifier, summary.Arn ?? string.Empty, region, UnknownStatus, null, null, []);
@@ -190,9 +203,11 @@ public sealed class DsqlClusterCatalog : IClusterCatalog, IDisposable
         return mapped;
     }
 
-    private IAmazonDSQL GetClient(string profileName, string region, AWSCredentials credentials)
+    private ClientLease AcquireClient(string profileName, string region, AWSCredentials credentials)
     {
         var key = (profileName, region);
+        ClientEntry? toDispose = null;
+        ClientEntry entry;
         lock (_clientLock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -200,16 +215,57 @@ public sealed class DsqlClusterCatalog : IClusterCatalog, IDisposable
             {
                 if (ReferenceEquals(existing.Credentials, credentials))
                 {
-                    return existing.Client;
+                    existing.ActiveCount++;
+                    return new ClientLease(this, existing);
                 }
 
-                // Credentials were re-resolved (files changed or SSO sign-in); a client holds its credentials for life.
-                // The old client is not disposed here: a listing still running on it must be allowed to finish.
+                // Credentials were re-resolved (files changed or SSO sign-in); retire the old client once in-flight calls drain.
+                existing.Retired = true;
+                if (existing.ActiveCount == 0)
+                {
+                    toDispose = existing;
+                }
             }
 
-            var client = _clientFactory(credentials, RegionEndpoint.GetBySystemName(region));
-            _clients[key] = (credentials, client);
-            return client;
+            entry = new ClientEntry(credentials, _clientFactory(credentials, RegionEndpoint.GetBySystemName(region)));
+            entry.ActiveCount++;
+            _clients[key] = entry;
         }
+
+        toDispose?.Client.Dispose();
+        return new ClientLease(this, entry);
+    }
+
+    private void ReleaseClient(ClientEntry entry)
+    {
+        var disposeNow = false;
+        lock (_clientLock)
+        {
+            entry.ActiveCount--;
+            if (entry.Retired && entry.ActiveCount == 0)
+            {
+                disposeNow = true;
+            }
+        }
+
+        if (disposeNow)
+        {
+            entry.Client.Dispose();
+        }
+    }
+
+    private sealed class ClientEntry(AWSCredentials credentials, IAmazonDSQL client)
+    {
+        public AWSCredentials Credentials { get; } = credentials;
+        public IAmazonDSQL Client { get; } = client;
+        public int ActiveCount { get; set; }
+        public bool Retired { get; set; }
+    }
+
+    private readonly struct ClientLease(DsqlClusterCatalog owner, ClientEntry entry) : IDisposable
+    {
+        public IAmazonDSQL Client => entry.Client;
+
+        public void Dispose() => owner.ReleaseClient(entry);
     }
 }

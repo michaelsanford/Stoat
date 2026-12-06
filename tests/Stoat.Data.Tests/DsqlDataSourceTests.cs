@@ -69,6 +69,25 @@ public sealed class DsqlDataSourceTests
         Assert.Throws<ArgumentException>(() => DsqlDataSourceFactory.CreateSettings(Profiles.Create(DbRoleKind.Custom), pooling: true));
     }
 
+    [Theory]
+    [InlineData("a.dsql.us-east-1.on.aws,b.dsql.us-east-1.on.aws", "us-east-1")]
+    [InlineData("a.dsql.us-east-1.on.aws:5432", "us-east-1")]
+    [InlineData("/tmp/pgsock", "us-east-1")]
+    [InlineData("a.dsql.us-east-1.on.aws", "us-east-1\n")]
+    public void UnsafeHostOrRegionIsRejected(string host, string region)
+    {
+        var profile = Profiles.Create(endpoint: host) with { Region = region };
+        Assert.Throws<ArgumentException>(() => DsqlDataSourceFactory.CreateSettings(profile, pooling: true));
+    }
+
+    [Fact]
+    public void VerifyFullAndRevocationCheckAreEnabled()
+    {
+        var settings = DsqlDataSourceFactory.CreateSettings(Profiles.Create(), pooling: true);
+        Assert.Equal(SslMode.VerifyFull, settings.SslMode);
+        Assert.True(settings.CheckCertificateRevocation);
+    }
+
     [Fact]
     public void LifetimeConstantIsUnderTheDsqlCap()
     {
