@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Stoat.App.Controls;
 using Stoat.App.Input;
 using Stoat.App.Services;
+using Stoat.App.Themes;
 using Stoat.Core.Auth;
 using Stoat.Core.Connections;
 using Stoat.Core.Execution;
@@ -169,8 +170,49 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public static string PreviousPaneKeys => "Shift+F6";
 
-    /// <summary>Name of the active theme, shown on the status bar button that cycles themes.</summary>
+    /// <summary>Name of the active theme, shown on the status bar button that opens the theme picker.</summary>
     public string ThemeName => Themes.Current.Name;
+
+    /// <summary>Every theme, for the status bar's theme picker.</summary>
+    public static IReadOnlyList<StoatTheme> ThemeChoices => ThemeService.Themes;
+
+    /// <summary>
+    /// The theme highlighted in the picker. Moving through the list previews each theme; <see cref="CommitThemePick"/>
+    /// keeps the highlighted one and <see cref="EndThemePick"/> goes back to the theme in use when the picker opened.
+    /// </summary>
+    public StoatTheme SelectedTheme
+    {
+        get => Themes.Current;
+        set
+        {
+            if (value is not null && _themeBeforePick is not null)
+            {
+                Themes.Preview(value);
+            }
+        }
+    }
+
+    private StoatTheme? _themeBeforePick;
+
+    /// <summary>The picker opened: remember the theme to return to if nothing is chosen.</summary>
+    public void BeginThemePick() => _themeBeforePick = Themes.Current;
+
+    /// <summary>Keeps (and saves) the highlighted theme.</summary>
+    public void CommitThemePick()
+    {
+        _themeBeforePick = null;
+        Themes.Apply(Themes.Current);
+    }
+
+    /// <summary>The picker closed: without a choice, the theme in use when it opened comes back.</summary>
+    public void EndThemePick()
+    {
+        if (_themeBeforePick is { } before)
+        {
+            _themeBeforePick = null;
+            Themes.Preview(before);
+        }
+    }
 
     /// <summary>The selected tab's caret, for the status bar.</summary>
     public string CursorText => Queries.Selected?.CursorText ?? "Ln 1, Col 1";
@@ -308,9 +350,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
         DialogTask = OpenFormAsync(null, seed);
     }
 
-    [RelayCommand]
-    private void CycleTheme() => Themes.ApplyNext();
-
     /// <summary>Ctrl+, / Cmd+, and the palette's Settings command. Changes apply as they are made.</summary>
     [RelayCommand]
     public void OpenSettings()
@@ -389,7 +428,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
             new(CommandGroup.Connection, "Edit connection", string.Empty, "IconEdit", () => Connections.RequestEdit(Connections.Active!), HasActive),
             new(CommandGroup.Connection, "Refresh schema", string.Empty, "IconRefresh", Explorer.Refresh, HasActive),
             new(CommandGroup.View, "Settings", SettingsKeys, "IconGear", OpenSettings),
-            new(CommandGroup.View, "Change theme", string.Empty, "IconSun", Themes.ApplyNext),
+            .. ThemeService.Themes.Select(t =>
+                new PaletteCommand(CommandGroup.View, $"Theme: {t.Name}", string.Empty, "IconSun", () => Themes.Apply(t))),
             new(CommandGroup.View, "Filter objects", FilterKeys, "IconSearch", FocusExplorerFilter),
             new(CommandGroup.View, "Focus explorer", string.Empty, "IconSchema", () => FocusExplorerRequested?.Invoke(this, EventArgs.Empty)),
             new(CommandGroup.View, "Focus editor", string.Empty, "IconTerminal", () => Queries.Selected?.RequestFocus(), HasTab),
@@ -685,6 +725,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (e.PropertyName == nameof(ThemeService.Current))
         {
             OnPropertyChanged(nameof(ThemeName));
+            OnPropertyChanged(nameof(SelectedTheme));
         }
     }
 }

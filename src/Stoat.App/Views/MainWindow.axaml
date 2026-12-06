@@ -5,6 +5,7 @@
         xmlns:vm="using:Stoat.App.ViewModels"
         xmlns:ctl="using:Stoat.App.Controls"
         xmlns:v="using:Stoat.App.Views"
+        xmlns:th="using:Stoat.App.Themes"
         mc:Ignorable="d"
         x:Class="Stoat.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
@@ -387,8 +388,25 @@
           </StackPanel>
           <TextBlock Classes="ui-dense muted" x:Name="CursorStatus" Text="{Binding CursorText}" />
           <Button x:Name="ThemeButton" Classes="st seg"
-                  Command="{Binding CycleThemeCommand}"
-                  AutomationProperties.Name="Change theme" ToolTip.Tip="Change theme">
+                  AutomationProperties.Name="Theme" AutomationProperties.HelpText="{Binding ThemeName}"
+                  ToolTip.Tip="Choose theme">
+            <Button.Flyout>
+              <Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterClasses="bare">
+                <Border Classes="pop" Padding="0,4" MinWidth="200">
+                  <ListBox x:Name="ThemeList" Classes="menu"
+                           ItemsSource="{x:Static vm:MainWindowViewModel.ThemeChoices}"
+                           SelectedItem="{Binding SelectedTheme}"
+                           AutomationProperties.Name="Theme">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="th:StoatTheme">
+                        <TextBlock Classes="ui-dense" Text="{Binding Name}"
+                                   AutomationProperties.Name="{Binding Name}" />
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </Border>
+              </Flyout>
+            </Button.Flyout>
             <StackPanel Orientation="Horizontal" Spacing="5">
               <ctl:Icon Data="{StaticResource IconSun}" />
               <TextBlock x:Name="ThemeName" Classes="ui-dense"

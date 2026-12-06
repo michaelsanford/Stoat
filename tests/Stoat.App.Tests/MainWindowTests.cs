@@ -5,6 +5,8 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Stoat.App.Themes;
+using Stoat.App.ViewModels;
+using Stoat.Core.Settings;
 using static Stoat.App.Tests.UiTestHelpers;
 
 namespace Stoat.App.Tests;
@@ -91,7 +93,9 @@ public sealed class MainWindowTests
             Assert.Equal(TokenColour(StoatThemes.Default, "SurfaceCanvasBrush"), before);
 
             var next = StoatThemes.Next(StoatThemes.Default);
-            vm.CycleThemeCommand.Execute(null);
+            vm.BeginThemePick();
+            vm.SelectedTheme = next;
+            vm.CommitThemePick();
             Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(next, themes.Current);
@@ -107,21 +111,65 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
-    public void Theme_button_cycles_through_every_theme()
+    public async Task Theme_picker_lists_every_theme_previews_and_keeps_only_a_choice()
+    {
+        var store = new InMemorySettingsStore();
+        var themes = NewThemeService(store);
+        var (window, vm) = ShowMainWindow(StoatThemes.Default, themes);
+        try
+        {
+            var button = Find<Button>(window, "ThemeButton");
+            var flyout = Assert.IsType<Flyout>(button.Flyout);
+            var list = Find<ListBox>(window, "ThemeList");
+            var target = StoatThemes.All[^1];
+
+            // Moving through the list previews; closing without a choice goes back and saves nothing.
+            flyout.ShowAt(button);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(StoatThemes.All, list.Items.Cast<StoatTheme>());
+            Assert.Equal(StoatThemes.Default, list.SelectedItem);
+            list.SelectedItem = target;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(target, themes.Current);
+            Assert.Equal(target.Variant, window.ActualThemeVariant);
+            flyout.Hide();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(StoatThemes.Default, themes.Current);
+            Assert.Equal(StoatThemes.Default.Variant, window.ActualThemeVariant);
+            await themes.WhenSavedAsync();
+            Assert.Null((await store.LoadAsync()).ThemeId);
+
+            // Enter keeps the highlighted theme, saves it and closes the picker.
+            flyout.ShowAt(button);
+            Dispatcher.UIThread.RunJobs();
+            list.SelectedItem = target;
+            Dispatcher.UIThread.RunJobs();
+            list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(flyout.IsOpen);
+            Assert.Equal(target, themes.Current);
+            Assert.Equal(target.Name, Find<TextBlock>(window, "ThemeName").Text);
+            await themes.WhenSavedAsync();
+            Assert.Equal(target.Id, (await store.LoadAsync()).ThemeId);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Palette_offers_one_command_per_theme()
     {
         var themes = NewThemeService();
         var (window, vm) = ShowMainWindow(StoatThemes.Default, themes);
         try
         {
-            var seen = new List<string>();
-            for (var i = 0; i < StoatThemes.All.Count; i++)
-            {
-                seen.Add(vm.ThemeName);
-                Find<Button>(window, "ThemeButton").Command!.Execute(null);
-            }
-
-            Assert.Equal(StoatThemes.All.Select(t => t.Name), seen);
-            Assert.Equal(StoatThemes.Default, themes.Current);
+            vm.Palette.Open(">theme:");
+            var titles = vm.Palette.Rows.OfType<PaletteCommandRow>().Select(r => r.Title).ToList();
+            // The palette ranks its matches, so compare as sets.
+            Assert.Equal(StoatThemes.All.Select(t => $"Theme: {t.Name}").Order(), titles.Order());
+            Assert.Contains("Theme: Campbell PowerShell", titles);
         }
         finally
         {

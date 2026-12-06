@@ -64,6 +64,22 @@ public sealed partial class ThemeService : ObservableObject
         _settings.Update(s => s with { ThemeId = theme.Id });
     }
 
+    /// <summary>
+    /// Shows <paramref name="theme"/> without saving it, while the theme picker moves through the list. Follow with
+    /// <see cref="Apply"/> to keep it, or preview the earlier theme again to go back.
+    /// </summary>
+    public void Preview(StoatTheme theme)
+    {
+        ArgumentNullException.ThrowIfNull(theme);
+        if (theme == Current)
+        {
+            return;
+        }
+
+        Current = theme;
+        _applyTheme(theme);
+    }
+
     /// <summary>Switches to the next theme in token-file order.</summary>
     public void ApplyNext() => Apply(StoatThemes.Next(Current));
 

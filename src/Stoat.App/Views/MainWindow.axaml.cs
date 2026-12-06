@@ -27,6 +27,7 @@ public partial class MainWindow : Window
         EditorTabItems.AddHandler(PointerReleasedEvent, OnTabReleased, RoutingStrategies.Tunnel);
         EditorTabItems.AddHandler(KeyDownEvent, OnTabStripKeyDown, RoutingStrategies.Bubble);
         ReducedMotion.Attach(this);
+        WireThemePicker();
     }
 
     public MainWindow(MainWindowViewModel viewModel)
