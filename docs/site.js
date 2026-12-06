@@ -74,4 +74,80 @@
       })
       .catch(function () {});
   }
+
+  // Translations. English is the page itself; i18n/<file>.json maps each data-i18n key to a string in which
+  // {0}, {1}... stand for the element's child elements in source order. The children are moved back in,
+  // never recreated, so code samples stay identical and nested keys still work. No HTML is ever parsed.
+  var LANGS = { en: { tag: "en-CA" }, fr: { tag: "fr-CA", file: "fr-CA.json" }, de: { tag: "de", file: "de.json" }, sv: { tag: "sv", file: "sv.json" } };
+  var entries = [].map.call(document.querySelectorAll("[data-i18n]"), function (el) {
+    var kids = [], tpl = "";
+    el.childNodes.forEach(function (n) {
+      if (n.nodeType === 1) { tpl += "{" + kids.length + "}"; kids.push(n); }
+      else if (n.nodeType === 3) tpl += n.nodeValue;
+    });
+    return { el: el, key: el.getAttribute("data-i18n"), kids: kids, en: tpl };
+  });
+  var attrs = [];
+  document.querySelectorAll("[data-i18n-attr]").forEach(function (el) {
+    el.getAttribute("data-i18n-attr").split(";").forEach(function (spec) {
+      var p = spec.split(":");
+      attrs.push({ el: el, name: p[0], key: p[1], en: el.getAttribute(p[0]) });
+    });
+  });
+  var cache = { en: {} };
+
+  function fill(e, s) {
+    while (e.el.firstChild) e.el.removeChild(e.el.firstChild);
+    s.split(/(\{\d+\})/).forEach(function (part) {
+      var m = /^\{(\d+)\}$/.exec(part);
+      var kid = m && e.kids[+m[1]];
+      if (kid) e.el.appendChild(kid);
+      else if (part) e.el.appendChild(document.createTextNode(part));
+    });
+  }
+
+  function apply(lang, dict) {
+    entries.forEach(function (e) {
+      var s = typeof dict[e.key] === "string" ? dict[e.key] : e.en;
+      fill(e, s);
+    });
+    attrs.forEach(function (a) {
+      a.el.setAttribute(a.name, typeof dict[a.key] === "string" ? dict[a.key] : a.en);
+    });
+    root.setAttribute("lang", LANGS[lang].tag);
+    root.setAttribute("data-lang", lang);
+    document.querySelectorAll(".langs a").forEach(function (a) {
+      if (a.getAttribute("data-lang") === lang) a.setAttribute("aria-current", "true");
+      else a.removeAttribute("aria-current");
+    });
+  }
+
+  function load(lang) {
+    if (cache[lang]) return Promise.resolve(cache[lang]);
+    return fetch("i18n/" + LANGS[lang].file)
+      .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+      .then(function (d) { cache[lang] = d; return d; });
+  }
+
+  function setLanguage(lang) {
+    if (!LANGS[lang]) lang = "en";
+    return load(lang)
+      .then(function (d) { apply(lang, d); }, function () { apply("en", {}); })
+      .then(function () { root.classList.remove("i18n-wait"); });
+  }
+
+  document.querySelectorAll(".langs a").forEach(function (a) {
+    a.addEventListener("click", function (ev) {
+      var lang = a.getAttribute("data-lang");
+      ev.preventDefault();
+      try { localStorage.setItem("stoat-lang", lang); } catch (e) {}
+      try {
+        var u = new URL(location.href);
+        if (lang === "en") u.searchParams.delete("lang"); else u.searchParams.set("lang", lang);
+        history.replaceState(null, "", u.pathname + u.search + u.hash);
+      } catch (e) {}
+      setLanguage(lang);
+    });
+  });
+  setLanguage(root.getAttribute("data-lang"));
 })();

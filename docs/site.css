@@ -277,7 +277,7 @@ figure { margin: 0; display: grid; gap: var(--space-4); align-content: start; gr
 .exp-pane { border-top-left-radius: 0; font-size: 12px; }
 .h3 { font-size: 18px; font-family: var(--font-sans); margin: 56px 0 0; }
 table.disk .loc { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; font-size: 12px; color: var(--text-muted); }
-table.disk .loc code { justify-self: start; white-space: nowrap; font-size: 11px; }
+table.disk .loc code { justify-self: start; font-size: 11px; overflow-wrap: anywhere; }
 table.disk td:nth-child(2) { width: 46%; }
 table.disk td:nth-child(3) { font-size: 13px; color: var(--text-muted); }
 .name h2 { margin-top: 0; margin-bottom: var(--space-4); }
@@ -290,7 +290,6 @@ table.disk td:nth-child(3) { font-size: 13px; color: var(--text-muted); }
 }
 @media (max-width: 720px) {
   .wrap { padding: 0 var(--space-4); }
-  .top nav a:not(.gh) { display: none; }
   .hero { padding: 56px 0 24px; }
   section.s { padding: 64px 0; }
   .shot { margin-top: 40px; }
@@ -342,3 +341,24 @@ p.last { margin: 0; }
 h1, h2, h3 { overflow-wrap: break-word; }
 html:not(:lang(en)) :is(p, li, dd, td, figcaption, h2, h3) { hyphens: auto; }
 p code, li code, dd code, td code { overflow-wrap: anywhere; }
+
+/* Language links: short codes, full native name as the accessible name; at least 28 px targets */
+.top nav.langs { margin-left: 0; gap: 2px; }
+.top nav.langs a { font-family: var(--font-mono); font-size: 12px; min-width: 28px; height: 28px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-sm); }
+.top nav.langs a[aria-current="true"] { color: var(--text-emphasis); box-shadow: inset 0 -2px 0 var(--syntax-keyword); }
+/* With the language links, the section links (long in German) only fit from 1040 px */
+@media (max-width: 1040px) { .top nav:not(.langs) a:not(.gh) { display: none; } }
+@media (max-width: 420px) {
+  .top .wrap { gap: var(--space-3); }
+  /* Icon only; the text stays as the link's accessible name */
+  .top nav a.gh { min-width: 28px; height: 28px; justify-content: center; }
+  .gh-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* Only shown on translated pages */
+.ui-note { display: none; font-size: 14px; color: var(--text-muted); }
+html:not(:lang(en)) .ui-note { display: block; }
+
+/* Hidden until site.js has applied the translation; shown after 1.5 s even if it never does */
+html.i18n-wait body { visibility: hidden; animation: i18n-reveal 0s 1.5s forwards; }
+@keyframes i18n-reveal { to { visibility: visible; } }
