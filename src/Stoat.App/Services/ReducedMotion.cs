@@ -23,8 +23,16 @@ public static class ReducedMotion
     public static void Attach(TopLevel window)
     {
         ArgumentNullException.ThrowIfNull(window);
+        // Only ever adds the class: the preference is read once, and a late "full motion" answer must not undo a
+        // class set by anything else in the meantime.
         _ = Task.Run(Detect).ContinueWith(
-            t => Dispatcher.UIThread.Post(() => window.Classes.Set(ClassName, t.Result)),
+            t =>
+            {
+                if (t.Result)
+                {
+                    Dispatcher.UIThread.Post(() => window.Classes.Add(ClassName));
+                }
+            },
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnRanToCompletion,
             TaskScheduler.Default);
