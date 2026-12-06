@@ -68,7 +68,7 @@
     <h1 class="hero-title"><svg class="hero-mark" viewBox="4 14 58 41" aria-hidden="true"><use href="#mark" x="-4" y="6" width="74" height="57"/></svg>Stoat</h1>
     <p class="lede">A native desktop client for AWS Aurora DSQL on Windows, macOS and Linux. Written because I wanted a faster, more ergonomic database client. Open source, MIT licence.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/michaelsanford/Stoat/releases/latest"><svg aria-hidden="true"><use href="#i-dl"/></svg>Download</a>
+      <a class="btn primary" id="dl-btn" href="https://github.com/michaelsanford/Stoat/releases/latest"><svg aria-hidden="true"><use href="#i-dl"/></svg><span>Download</span> <span id="latest-version" class="ver-tag"></span></a>
       <a class="btn" href="https://github.com/michaelsanford/Stoat"><svg aria-hidden="true"><use href="#i-gh"/></svg>Source on GitHub</a>
     </div>
     <div class="shot">
@@ -341,14 +341,14 @@ Harbour Analytics,265,64118.72,2026-12-04T22:17:40-05:00</pre>
     </table>
 
     <pre class="term"><span class="cm"># Verify a download: checksums, provenance, signatures, SBOM</span>
-./Verify-Release.ps1 -Tag v1.0.0 -Rid linux-x64
+./Verify-Release.ps1 -Tag <span class="ver">v1.0.0</span> -Rid linux-x64
 
 <span class="cm"># Or by hand</span>
-gh attestation verify stoat-v1.0.0-win-x64-Setup.exe --repo michaelsanford/Stoat
-cosign verify-blob --bundle stoat-v1.0.0-win-x64-Setup.exe.bundle \
-  --certificate-identity "https://github.com/michaelsanford/Stoat/.github/workflows/release.yml@refs/tags/v1.0.0" \
+gh attestation verify stoat-<span class="ver">v1.0.0</span>-win-x64-Setup.exe --repo michaelsanford/Stoat
+cosign verify-blob --bundle stoat-<span class="ver">v1.0.0</span>-win-x64-Setup.exe.bundle \
+  --certificate-identity "https://github.com/michaelsanford/Stoat/.github/workflows/release.yml@refs/tags/<span class="ver">v1.0.0</span>" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  stoat-v1.0.0-win-x64-Setup.exe</pre>
+  stoat-<span class="ver">v1.0.0</span>-win-x64-Setup.exe</pre>
   </div>
 </section>
 <section class="s" id="name">

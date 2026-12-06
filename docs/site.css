@@ -336,3 +336,5 @@ table.disk td:nth-child(3) { font-size: 13px; color: var(--text-muted); }
 .acts-row { display: flex; gap: 8px; }
 .feat.flush { margin-top: 0; }
 p.last { margin: 0; }
+.ver-tag { font-family: var(--font-mono); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.ver-tag:empty { display: none; }

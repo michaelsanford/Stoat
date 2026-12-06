@@ -41,4 +41,34 @@
       selectTab(n); n.focus(); e.preventDefault();
     });
   });
+
+  // Latest release: fills the Download button and the Verify example from the GitHub API.
+  // /releases/latest skips drafts and pre-releases. The tag is API data: it must match vX.Y.Z and is only
+  // written through textContent and encodeURIComponent. Cached for an hour per session, because the
+  // unauthenticated API allows 60 requests an hour per IP. Any failure (no release yet, rate limit,
+  // offline) leaves the page's defaults.
+  var RELEASE_KEY = "stoat-release";
+  var RELEASE_TTL = 3600000;
+  function showRelease(tag) {
+    if (typeof tag !== "string" || !/^v\d+\.\d+\.\d+$/.test(tag)) return;
+    var v = document.getElementById("latest-version");
+    if (v) v.textContent = tag;
+    var dl = document.getElementById("dl-btn");
+    if (dl) dl.href = "https://github.com/michaelsanford/Stoat/releases/tag/" + encodeURIComponent(tag);
+    document.querySelectorAll(".ver").forEach(function (n) { n.textContent = tag; });
+  }
+  var cached = null;
+  try { cached = JSON.parse(sessionStorage.getItem(RELEASE_KEY) || "null"); } catch (e) {}
+  if (cached && typeof cached.at === "number" && Date.now() - cached.at < RELEASE_TTL) {
+    showRelease(cached.tag);
+  } else if (window.fetch) {
+    fetch("https://api.github.com/repos/michaelsanford/Stoat/releases/latest", { headers: { "Accept": "application/vnd.github+json" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (rel) {
+        var tag = rel && rel.tag_name;
+        try { sessionStorage.setItem(RELEASE_KEY, JSON.stringify({ tag: typeof tag === "string" ? tag : null, at: Date.now() })); } catch (e) {}
+        showRelease(tag);
+      })
+      .catch(function () {});
+  }
 })();
