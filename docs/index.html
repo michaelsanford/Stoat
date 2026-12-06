@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en-CA" data-theme="campbell">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stoat: native desktop client for AWS Aurora DSQL</title>
+<meta name="description" content="Stoat is a native, open-source desktop client for AWS Aurora DSQL on Windows, macOS and Linux. It reads your AWS profiles, generates IAM auth tokens, and runs SQL with schema-aware completion.">
+<meta name="color-scheme" content="dark light">
+<meta property="og:title" content="Stoat: a desktop SQL client for AWS Aurora DSQL">
+<meta property="og:description" content="Native, open-source Aurora DSQL client for Windows, macOS and Linux. Reads ~/.aws, handles IAM tokens and SSO, autocompletes from your schema.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="stoat-app-icon-512.png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="stoat-app-icon-512.png">
+<link rel="preload" href="fonts/JetBrainsMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  (function () {
+    var themes = ["campbell", "campbell-light", "campbell-powershell", "monokai", "one-half-dark"];
+    var t = null;
+    try { t = localStorage.getItem("stoat-theme"); } catch (e) {}
+    if (themes.indexOf(t) < 0) {
+      t = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "campbell-light" : "campbell";
+    }
+    document.documentElement.setAttribute("data-theme", t);
+  })();
+</script>
+<style>
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/JetBrainsMono-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/JetBrainsMono-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/JetBrainsMono-Italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+
+/* Design tokens: Stoat design system (tokens.json), five themes */
+:root, [data-theme="campbell"] {
+  --surface-canvas: #0c0c0c; --surface-panel: #141414; --surface-hover: #1c1c1c; --surface-elevated: #1f1f1f; --surface-selection: #3b78ff33;
+  --border-subtle: #262626; --border-default: #6e6e6e; --border-focus: #3b78ff;
+  --text-primary: #cccccc; --text-emphasis: #f2f2f2; --text-muted: #8f8f8f;
+  --accent: #0037da; --on-accent: #f2f2f2; --danger: #c50f1f; --on-danger: #f2f2f2;
+  --status-connected: #16c60c; --status-warning: #c19c00; --status-error: #ea5a66; --status-info: #3a96dd;
+  --syntax-keyword: #3b78ff; --syntax-string: #13a10e; --syntax-number: #d35fc6; --syntax-function: #f9f1a5;
+  --syntax-identifier: #61d6d6; --syntax-type: #3a96dd; --syntax-comment: #8f8f8f; --syntax-operator: #cccccc;
+}
+[data-theme="campbell-light"] {
+  --surface-canvas: #fafafa; --surface-panel: #f3f3f3; --surface-hover: #e9e9e9; --surface-elevated: #ffffff; --surface-selection: #0037da1f;
+  --border-subtle: #e3e3e3; --border-default: #858585; --border-focus: #0037da;
+  --text-primary: #262626; --text-emphasis: #0c0c0c; --text-muted: #5f5f5f;
+  --accent: #0037da; --on-accent: #ffffff; --danger: #c50f1f; --on-danger: #ffffff;
+  --status-connected: #0b7a08; --status-warning: #7d6200; --status-error: #c50f1f; --status-info: #1b64a0;
+  --syntax-keyword: #0037da; --syntax-string: #0b7a08; --syntax-number: #881798; --syntax-function: #6e5600;
+  --syntax-identifier: #1f6fae; --syntax-type: #1f6fae; --syntax-comment: #5f5f5f; --syntax-operator: #262626;
+}
+[data-theme="campbell-powershell"] {
+  --surface-canvas: #012456; --surface-panel: #0a2d63; --surface-hover: #123873; --surface-elevated: #16407f; --surface-selection: #1d4b98;
+  --border-subtle: #1d4282; --border-default: #8ea4c8; --border-focus: #f9f1a5;
+  --text-primary: #cccccc; --text-emphasis: #f2f2f2; --text-muted: #b7c4d8;
+  --accent: #f9f1a5; --on-accent: #012456; --danger: #c50f1f; --on-danger: #f2f2f2;
+  --status-connected: #16c60c; --status-warning: #f9f1a5; --status-error: #ff8a94; --status-info: #61d6d6;
+  --syntax-keyword: #f9f1a5; --syntax-string: #61d6d6; --syntax-number: #e9a6e1; --syntax-function: #e5c84a;
+  --syntax-identifier: #7fb6ff; --syntax-type: #9ccfff; --syntax-comment: #4fc94a; --syntax-operator: #cccccc;
+}
+[data-theme="monokai"] {
+  --surface-canvas: #272822; --surface-panel: #1e1f1c; --surface-hover: #33342c; --surface-elevated: #3e3d32; --surface-selection: #49483e;
+  --border-subtle: #3b3c35; --border-default: #908c75; --border-focus: #66d9ef;
+  --text-primary: #f8f8f2; --text-emphasis: #ffffff; --text-muted: #beb8a0;
+  --accent: #66d9ef; --on-accent: #1e1f1c; --danger: #f92672; --on-danger: #141410;
+  --status-connected: #a6e22e; --status-warning: #fd971f; --status-error: #ff80a0; --status-info: #66d9ef;
+  --syntax-keyword: #f92672; --syntax-string: #e6db74; --syntax-number: #ae81ff; --syntax-function: #a6e22e;
+  --syntax-identifier: #66d9ef; --syntax-type: #66d9ef; --syntax-comment: #75715e; --syntax-operator: #f8f8f2;
+}
+[data-theme="one-half-dark"] {
+  --surface-canvas: #282c34; --surface-panel: #21252b; --surface-hover: #2c313a; --surface-elevated: #353b45; --surface-selection: #3e4451;
+  --border-subtle: #2f343d; --border-default: #858c98; --border-focus: #61afef;
+  --text-primary: #dcdfe4; --text-emphasis: #ffffff; --text-muted: #adb3be;
+  --accent: #61afef; --on-accent: #1e2127; --danger: #e06c75; --on-danger: #1e2127;
+  --status-connected: #98c379; --status-warning: #e5c07b; --status-error: #f0868e; --status-info: #61afef;
+  --syntax-keyword: #c678dd; --syntax-string: #98c379; --syntax-number: #d19a66; --syntax-function: #61afef;
+  --syntax-identifier: #e5c07b; --syntax-type: #56b6c2; --syntax-comment: #969ca7; --syntax-operator: #dcdfe4;
+}
+:root {
+  --env-prod: var(--status-error); --env-staging: var(--status-warning); --env-dev: var(--status-connected);
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
+  --radius-sm: 2px; --radius-md: 4px;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", Ubuntu, system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Display", Ubuntu, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  --page: 1120px;
+}
+
+/* Base */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 64px; }
+body {
+  margin: 0; background: var(--surface-canvas); color: var(--text-primary);
+  font-family: var(--font-sans); font-size: 16px; line-height: 1.6;
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+a { color: var(--syntax-keyword); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+a:hover { color: var(--text-emphasis); }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+code, kbd, pre { font-family: var(--font-mono); }
+code { font-size: 0.875em; color: var(--text-emphasis); background: var(--surface-hover); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 0 5px; }
+kbd { font-size: 12px; color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 1px 6px; white-space: nowrap; }
+h1, h2, h3 { color: var(--text-emphasis); font-family: var(--font-display); margin: 0; }
+p { margin: 0 0 var(--space-4); }
+.wrap { max-width: var(--page); margin: 0 auto; padding: 0 var(--space-6); }
+.skip { position: absolute; left: -9999px; top: 8px; background: var(--surface-elevated); padding: 8px 12px; z-index: 10; }
+.skip:focus { left: 8px; }
+.label { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+
+/* Header */
+.top { position: sticky; top: 0; z-index: 5; background: var(--surface-canvas); border-bottom: 1px solid var(--border-subtle); }
+.top .wrap { display: flex; align-items: center; gap: var(--space-6); height: 56px; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text-emphasis); font-weight: 700; font-size: 17px; }
+.brand svg { width: 30px; height: 24px; }
+.top nav { display: flex; gap: var(--space-6); margin-left: auto; align-items: center; }
+.top nav a { color: var(--text-muted); text-decoration: none; font-size: 14px; }
+.top nav a:hover { color: var(--text-emphasis); }
+.top nav a.gh { color: var(--text-primary); display: inline-flex; gap: 6px; align-items: center; }
+.mark-ink { fill: var(--text-emphasis); }
+.mark-ink-stroke { stroke: var(--text-emphasis); }
+.mark-tip { fill: var(--syntax-keyword); }
+
+/* Buttons */
+.btn { display: inline-flex; align-items: center; gap: var(--space-2); height: 40px; padding: 0 18px; border-radius: var(--radius-sm); font-size: 15px; font-weight: 600; text-decoration: none; border: 1px solid var(--border-default); color: var(--text-emphasis); background: transparent; cursor: pointer; font-family: var(--font-sans); }
+.btn:hover { background: var(--surface-hover); color: var(--text-emphasis); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { filter: brightness(1.12); color: var(--on-accent); }
+.btn svg { width: 16px; height: 16px; }
+
+/* Hero */
+.hero { padding: 64px 0 40px; }
+.hero h1 { font-size: clamp(38px, 6.2vw, 68px); line-height: 1.04; letter-spacing: -0.025em; font-weight: 700; max-width: 15ch; margin: var(--space-4) 0 var(--space-6); }
+.hero .lede { font-size: clamp(17px, 2vw, 20px); max-width: 62ch; color: var(--text-primary); }
+.hero .cta { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-6); }
+
+/* App window mock */
+.shot { margin-top: 56px; }
+.win { border: 1px solid var(--border-default); border-radius: var(--radius-md); overflow: hidden; background: var(--surface-canvas); font-size: 13px; line-height: 18px; user-select: none; }
+.win-body { display: grid; grid-template-columns: 250px 1fr; height: 520px; }
+.ex { background: var(--surface-panel); border-right: 1px solid var(--border-subtle); display: flex; flex-direction: column; font-size: 12px; min-width: 0; }
+.ex-prof { margin: 8px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 6px 8px; display: grid; grid-template-columns: 10px 1fr auto; gap: 0 8px; align-items: center; }
+.ex-prof b { color: var(--text-emphasis); font-weight: 600; font-size: 13px; }
+.ex-prof small { grid-column: 2; color: var(--text-muted); font-size: 11px; line-height: 14px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--status-connected); display: inline-block; }
+.dot.warn { background: var(--status-warning); }
+.dot.off { background: transparent; border: 1px solid var(--text-muted); }
+.ex-h { display: flex; justify-content: space-between; padding: 8px 12px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--text-muted); }
+.ex-filter { margin: 4px 8px 6px; height: 26px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 0 8px; display: flex; align-items: center; color: var(--text-muted); gap: 6px; }
+.tree { list-style: none; margin: 0; padding: 0; }
+.tree li { height: 22px; display: flex; align-items: center; gap: 6px; padding-right: 8px; white-space: nowrap; }
+.tree li.sel { background: var(--surface-selection); }
+.tree .chev { width: 10px; color: var(--text-muted); font-size: 9px; text-align: center; }
+.tree .n { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.tree .m { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }
+.tree .t { color: var(--syntax-identifier); }
+.tree .ty { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }
+.ico { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ico.db { color: var(--status-info); }
+.ico.tb { color: var(--syntax-identifier); }
+.ico.fd { color: var(--text-muted); }
+.badge { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; line-height: 14px; padding: 0 4px; border: 1px solid currentColor; border-radius: var(--radius-sm); font-family: var(--font-sans); }
+.b-prod { color: var(--env-prod); } .b-stg { color: var(--env-staging); } .b-dev { color: var(--env-dev); }
+.kb { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); padding: 0 4px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
+.k-pk { color: var(--status-warning); } .k-fk { color: var(--status-info); }
+
+.main { display: grid; grid-template-rows: 32px 34px 272px 30px 1fr; min-width: 0; }
+.tabs { display: flex; background: var(--surface-panel); border-bottom: 1px solid var(--border-subtle); font-size: 12px; }
+.tab { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-right: 1px solid var(--border-subtle); border-top: 2px solid transparent; color: var(--text-muted); white-space: nowrap; }
+.tab.on { background: var(--surface-canvas); color: var(--text-emphasis); border-top-color: var(--env-prod); margin-bottom: -1px; }
+.tab.stg { border-top-color: var(--env-staging); }
+.tbar { display: flex; align-items: center; gap: 8px; padding: 0 8px; background: var(--surface-panel); border-bottom: 1px solid var(--border-subtle); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.tb-run { background: var(--accent); color: var(--on-accent); border-radius: var(--radius-sm); height: 24px; padding: 0 10px; display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.tb-run kbd { border-color: currentColor; color: inherit; font-size: 10px; padding: 0 4px; opacity: 0.85; }
+.tb-btn { border: 1px solid var(--border-default); border-radius: var(--radius-sm); height: 24px; padding: 0 10px; display: flex; align-items: center; }
+.tb-meta { color: var(--text-muted); }
+.tb-ok { margin-left: auto; color: var(--text-muted); font-family: var(--font-mono); font-size: 11px; }
+.tb-ok b { color: var(--status-connected); font-weight: 400; }
+.ed { display: grid; grid-template-columns: 40px 1fr; font-family: var(--font-mono); font-size: 13px; line-height: 19px; overflow: hidden; position: relative; padding-top: 8px; }
+.gut { color: var(--text-muted); text-align: right; padding-right: 10px; font-size: 12px; border-right: 1px solid var(--border-subtle); }
+.gut .cur { color: var(--text-emphasis); }
+.code { padding-left: 12px; white-space: pre; overflow: hidden; }
+.kw { color: var(--syntax-keyword); } .st { color: var(--syntax-string); } .nu { color: var(--syntax-number); }
+.fn { color: var(--syntax-function); } .id { color: var(--syntax-identifier); } .cm { color: var(--syntax-comment); font-style: italic; } .op { color: var(--syntax-operator); }
+.caret { display: inline-block; width: 2px; height: 16px; background: var(--text-emphasis); vertical-align: -3px; animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.ac { position: absolute; left: 138px; top: 180px; width: 300px; background: var(--surface-elevated); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 4px 0; font-size: 12px; z-index: 2; }
+.ac div { display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; align-items: center; padding: 0 8px; height: 22px; }
+.ac div.on { background: var(--surface-selection); }
+.ac i { font-style: normal; font-size: 10px; color: var(--text-muted); text-align: center; }
+.ac .r { color: var(--text-muted); font-size: 11px; }
+.ac u { text-decoration: none; color: var(--text-emphasis); font-weight: 700; }
+.rtabs { display: flex; align-items: stretch; background: var(--surface-panel); border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); font-size: 12px; }
+.rtabs span { padding: 0 12px; display: flex; align-items: center; color: var(--text-muted); border-right: 1px solid var(--border-subtle); }
+.rtabs span.on { color: var(--text-emphasis); background: var(--surface-canvas); }
+.rtabs .exp { margin-left: auto; gap: 6px; border: 0; }
+.grid { font-family: var(--font-mono); font-size: 12px; overflow: hidden; }
+.grid table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.grid th, .grid td { height: 24px; padding: 0 10px; border-right: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); text-align: left; white-space: nowrap; font-weight: 400; }
+.grid th { color: var(--text-emphasis); background: var(--surface-panel); font-family: var(--font-sans); font-weight: 600; }
+.grid th small { color: var(--text-muted); font-family: var(--font-mono); font-weight: 400; font-size: 10px; margin-left: 4px; }
+.grid td.rn, .grid th.rn { color: var(--text-muted); text-align: right; width: 36px; background: var(--surface-panel); }
+.grid td.num { text-align: right; color: var(--syntax-number); }
+.grid td.cell { outline: 2px solid var(--border-focus); outline-offset: -2px; }
+.null { color: var(--text-muted); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 0 4px; font-size: 10px; }
+.tz { color: var(--text-muted); }
+.sbar { display: flex; gap: 16px; align-items: center; height: 24px; padding: 0 10px; background: var(--surface-panel); border-top: 1px solid var(--border-subtle); font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; }
+.sbar .r { margin-left: auto; display: flex; gap: 16px; }
+.sbar .ok { color: var(--status-connected); }
+
+.themes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-4); }
+.themes .label { margin-right: var(--space-2); }
+.themes button { font-family: var(--font-sans); font-size: 13px; height: 28px; padding: 0 10px; border: 1px solid var(--border-subtle); background: var(--surface-panel); color: var(--text-muted); border-radius: var(--radius-sm); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.themes button:hover { color: var(--text-emphasis); border-color: var(--border-default); }
+.themes button[aria-pressed="true"] { color: var(--text-emphasis); border-color: var(--border-focus); }
+.themes .sw { width: 10px; height: 10px; border-radius: 2px; border: 1px solid #8888; }
+
+/* Sections */
+section.s { padding: 96px 0; border-top: 1px solid var(--border-subtle); }
+.s h2 { font-size: clamp(28px, 4vw, 40px); line-height: 1.12; letter-spacing: -0.02em; font-weight: 700; margin: var(--space-3) 0 var(--space-6); max-width: 22ch; }
+.s .intro { font-size: 18px; max-width: 66ch; }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: start; }
+.split > * { min-width: 0; }
+.feat { list-style: none; padding: 0; margin: var(--space-6) 0 0; display: grid; gap: var(--space-4); }
+.feat li { padding-left: 20px; position: relative; }
+.feat li::before { content: ""; position: absolute; left: 0; top: 0.7em; width: 8px; height: 2px; background: var(--syntax-keyword); }
+.feat b { color: var(--text-emphasis); font-weight: 600; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--border-subtle); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; margin-top: 40px; }
+.card { background: var(--surface-canvas); padding: var(--space-6); }
+.card h3 { font-size: 17px; margin-bottom: var(--space-2); font-family: var(--font-sans); }
+.card p { margin: 0; font-size: 15px; }
+.card .label { display: block; margin-bottom: var(--space-3); }
+
+pre.term { margin: 0; background: var(--surface-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: var(--space-4); font-size: 13px; line-height: 1.6; overflow-x: auto; color: var(--text-primary); }
+.fig-cap { font-size: 13px; color: var(--text-muted); margin-top: var(--space-2); font-family: var(--font-mono); }
+.panel { background: var(--surface-elevated); border: 1px solid var(--border-default); border-radius: var(--radius-md); font-size: 13px; line-height: 18px; }
+.banner { display: grid; grid-template-columns: auto 1fr; gap: 10px 12px; padding: 12px 14px; border-left: 2px solid var(--status-warning); }
+.banner .code-box { font-family: var(--font-mono); font-size: 18px; letter-spacing: 0.12em; color: var(--text-emphasis); }
+.banner .acts { grid-column: 2; display: flex; gap: 8px; flex-wrap: wrap; }
+.mini { height: 26px; padding: 0 10px; font-size: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-default); display: inline-flex; align-items: center; color: var(--text-emphasis); }
+.mini.p { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+.mini.d { background: var(--danger); color: var(--on-danger); border-color: var(--danger); font-weight: 600; }
+.stack { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+.panel pre { overflow-x: auto; }
+
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-6); margin-top: 48px; }
+.stat { border-top: 2px solid var(--syntax-keyword); padding-top: var(--space-4); }
+.stat .v { font-family: var(--font-mono); font-size: clamp(30px, 4vw, 44px); color: var(--text-emphasis); line-height: 1.1; letter-spacing: -0.02em; }
+.stat .v small { font-size: 0.45em; color: var(--text-muted); letter-spacing: 0; }
+.stat p { margin: var(--space-2) 0 0; font-size: 15px; }
+
+.envs { display: grid; gap: 1px; background: var(--border-subtle); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; }
+.env { display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: center; background: var(--surface-canvas); padding: 14px 16px; border-left: 2px solid; font-size: 14px; line-height: 1.45; }
+.env.dev { border-left-color: var(--env-dev); } .env.stg { border-left-color: var(--env-staging); } .env.prod { border-left-color: var(--env-prod); }
+.env .badge { justify-self: start; font-size: 11px; padding: 1px 5px; }
+.guard { padding: 14px; border-left: 2px solid var(--danger); }
+.guard p { margin: 0 0 10px; }
+.guard .in { display: flex; align-items: center; height: 28px; border: 2px solid var(--border-focus); border-radius: var(--radius-sm); padding: 0 8px; font-family: var(--font-mono); color: var(--text-emphasis); margin-bottom: 10px; }
+
+table.plat { width: 100%; border-collapse: collapse; font-size: 15px; margin-top: var(--space-6); }
+table.plat th, table.plat td { text-align: left; padding: 12px 16px 12px 0; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+table.plat th { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); font-weight: 400; }
+table.plat td:first-child { color: var(--text-emphasis); font-weight: 600; white-space: nowrap; }
+table.plat code { font-size: 12px; word-break: break-all; }
+.note { font-size: 14px; color: var(--text-muted); max-width: 70ch; }
+
+.name { display: grid; grid-template-columns: 180px 1fr; gap: 56px; align-items: center; }
+.name svg { width: 100%; height: auto; max-width: 220px; }
+
+footer { border-top: 1px solid var(--border-subtle); padding: 40px 0 56px; font-size: 14px; color: var(--text-muted); }
+footer .wrap { display: flex; flex-wrap: wrap; gap: var(--space-4) 40px; justify-content: space-between; }
+footer a { color: var(--text-primary); }
+footer p { margin: 0; max-width: 60ch; }
+
+
+/* Mark is cropped to its ink; scaled about the cap-height centre so its centre matches the wordmark's */
+.hero-mark { display: inline-block; height: 0.9em; width: 1.27em; vertical-align: -0.09em; height: 1.25cap; width: calc(1.25cap * 58 / 41); vertical-align: -0.125cap; margin-right: 0.3em; overflow: visible; }
+.hero h1 { max-width: none; margin: 0 0 var(--space-4); }
+table.keys { width: 100%; border-collapse: collapse; margin-top: 40px; font-size: 14px; }
+table.keys td { padding: 10px 16px 10px 0; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+table.keys td:nth-child(odd) { white-space: nowrap; width: 1%; }
+.s .term { margin-top: var(--space-6); }
+.s .note { margin-top: var(--space-4); }
+@media (max-width: 960px) { .h2-spacer { display: none; } }
+@media (max-width: 720px) {
+  table.keys, table.keys tbody, table.keys tr { display: block; }
+  table.keys tr { display: grid; grid-template-columns: auto 1fr; }
+  table.keys td { border-bottom: 1px solid var(--border-subtle); }
+}
+
+.mocks { margin-top: 56px; }
+figure { margin: 0; display: grid; gap: var(--space-4); align-content: start; grid-template-columns: minmax(0, 1fr); }
+.s figure .term { margin-top: 0; }
+.palette { padding: 6px 0; }
+.pal-in { margin: 2px 8px 6px; height: 30px; display: flex; align-items: center; padding: 0 10px; border: 2px solid var(--border-focus); border-radius: var(--radius-sm); font-family: var(--font-mono); color: var(--text-emphasis); }
+.pal-row { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; height: 28px; padding: 0 12px; }
+.pal-row.on { background: var(--surface-selection); }
+.pal-row b { color: var(--text-emphasis); }
+.pal-k { color: var(--text-muted); font-size: 12px; font-family: var(--font-mono); }
+.pal-c { color: var(--text-muted); font-size: 10px; text-align: center; }
+.pal-foot { display: flex; gap: 16px; padding: 8px 12px 2px; margin-top: 6px; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: 12px; }
+.pal-foot kbd { font-size: 10px; padding: 0 4px; }
+.exp-tabs { display: flex; border-bottom: 1px solid var(--border-subtle); margin-bottom: -1px; }
+.exp-tabs button { font-family: var(--font-sans); font-size: 13px; height: 32px; padding: 0 14px; background: transparent; color: var(--text-muted); border: 1px solid transparent; border-bottom: 0; border-top: 2px solid transparent; cursor: pointer; }
+.exp-tabs button[aria-selected="true"] { color: var(--text-emphasis); background: var(--surface-panel); border-color: var(--border-subtle); border-top-color: var(--syntax-keyword); }
+.exp-pane { border-top-left-radius: 0; font-size: 12px; }
+.h3 { font-size: 18px; font-family: var(--font-sans); margin: 56px 0 0; }
+table.disk .loc { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; font-size: 12px; color: var(--text-muted); }
+table.disk .loc code { justify-self: start; white-space: nowrap; font-size: 11px; }
+table.disk td:nth-child(2) { width: 46%; }
+table.disk td:nth-child(3) { font-size: 13px; color: var(--text-muted); }
+.name h2 { margin-top: 0; margin-bottom: var(--space-4); }
+
+/* Responsive */
+@media (max-width: 960px) {
+  .split, .name { grid-template-columns: 1fr; gap: 40px; }
+  .cards { grid-template-columns: 1fr; }
+  .win-body { grid-template-columns: 200px 1fr; }
+}
+@media (max-width: 720px) {
+  .wrap { padding: 0 var(--space-4); }
+  .top nav a:not(.gh) { display: none; }
+  .hero { padding: 56px 0 24px; }
+  section.s { padding: 64px 0; }
+  .shot { margin-top: 40px; }
+  .win-body { grid-template-columns: 1fr; height: 470px; }
+  .main { grid-template-rows: 32px 34px 236px 30px 1fr; }
+  .rtabs .exp { display: none; }
+  .ex { display: none; }
+  .tb-meta, .tb-ok, .tab.extra, .sbar .r, .sbar .hide-sm { display: none; }
+  .ed { font-size: 12px; line-height: 17px; grid-template-columns: 30px 1fr; }
+  .gut { font-size: 11px; padding-right: 6px; }
+  .code { padding-left: 8px; }
+  .ac { left: 112px; top: 162px; width: 210px; }
+  .ac .r { display: none; }
+  .stats { grid-template-columns: 1fr; gap: var(--space-6); }
+  .name svg { max-width: 140px; }
+  table.plat thead { display: none; }
+  table.plat, table.plat tbody, table.plat tr, table.plat td { display: block; width: 100%; }
+  table.plat tr { padding: 12px 0; border-bottom: 1px solid var(--border-subtle); }
+  table.plat td { border: 0; padding: 2px 0; }
+  table.disk td:nth-child(2) { width: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .caret { animation: none; }
+  html { scroll-behavior: auto; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="mark" viewBox="-4 6 74 57">
+      <path class="mark-ink-stroke" d="M8 18l16 14-16 14" fill="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect class="mark-ink" x="32" y="14" width="8" height="8" rx="2"/>
+      <rect class="mark-ink" x="43" y="14" width="8" height="8" rx="2"/>
+      <rect class="mark-ink" x="54" y="14" width="8" height="8" rx="2"/>
+      <path class="mark-tip" d="M47 27L50 42 56 50 50 48 47 55 44 48 38 50 44 42z"/>
+    </symbol>
+    <symbol id="i-gh" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></symbol>
+    <symbol id="i-dl" viewBox="0 0 16 16"><path d="M8 2v8M4.5 6.5L8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-db" viewBox="0 0 16 16"><ellipse cx="8" cy="4" rx="5" ry="2"/><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/></symbol>
+    <symbol id="i-fd" viewBox="0 0 16 16"><path d="M2 4.5V12a1 1 0 001 1h10a1 1 0 001-1V6a1 1 0 00-1-1H8L6.5 3.5H3A1 1 0 002 4.5z"/></symbol>
+    <symbol id="i-tb" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1"/><path d="M2 6.5h12M6.5 6.5V13"/></symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="Stoat, home"><svg aria-hidden="true"><use href="#mark"/></svg>Stoat</a>
+    <nav aria-label="Main">
+      <a href="#speed">Speed</a>
+      <a href="#platforms">Platforms</a>
+      <a href="#dx">DX</a>
+      <a href="#export">Export</a>
+      <a href="#environments">Environments</a>
+      <a href="#security">Security</a>
+      <a class="gh" href="https://github.com/michaelsanford/Stoat"><svg width="16" height="16" aria-hidden="true"><use href="#i-gh"/></svg>GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<div class="hero" id="top">
+  <div class="wrap">
+    <h1 class="hero-title"><svg class="hero-mark" viewBox="4 14 58 41" aria-hidden="true"><use href="#mark" x="-4" y="6" width="74" height="57"/></svg>Stoat</h1>
+    <p class="lede">A native desktop client for AWS Aurora DSQL on Windows, macOS and Linux. Written because I wanted a faster, more ergonomic database client. Open source, MIT licence.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/michaelsanford/Stoat/releases/latest"><svg aria-hidden="true"><use href="#i-dl"/></svg>Download</a>
+      <a class="btn" href="https://github.com/michaelsanford/Stoat"><svg aria-hidden="true"><use href="#i-gh"/></svg>Source on GitHub</a>
+    </div>
+    <div class="shot">
+      <div class="win" role="img" aria-label="The Stoat window: an explorer tree of schemas and tables on the left, a SQL editor with an autocomplete list open, and a results grid below with the query's rows.">
+        <div class="win-body" aria-hidden="true">
+          <aside class="ex">
+            <div class="ex-prof"><span class="dot"></span><b>orders-prod</b><span class="badge b-prod">PROD</span><small>data-admin · ca-central-1</small></div>
+            <div class="ex-h"><span>EXPLORER</span></div>
+            <div class="ex-filter">Filter objects</div>
+            <ul class="tree">
+              <li class="sel"><span class="chev">▾</span><svg class="ico db"><use href="#i-db"/></svg><span class="n">orders-prod</span><span class="badge b-prod">PROD</span><span class="dot"></span></li>
+              <li style="padding-left:12px"><span class="chev">▸</span><svg class="ico fd"><use href="#i-fd"/></svg><span class="n">public</span><span class="m">0</span></li>
+              <li style="padding-left:12px"><span class="chev">▾</span><svg class="ico fd"><use href="#i-fd"/></svg><span class="n">sales</span><span class="m">3</span></li>
+              <li style="padding-left:24px"><span class="chev">▾</span><svg class="ico tb"><use href="#i-tb"/></svg><span class="n">orders</span><span class="m">~62,410</span></li>
+              <li style="padding-left:48px"><span class="n">id <span class="ty">uuid</span></span><span class="kb k-pk">PK</span></li>
+              <li style="padding-left:48px"><span class="n">customer_id <span class="ty">uuid</span></span><span class="kb k-fk">FK</span></li>
+              <li style="padding-left:48px"><span class="n">placed_at <span class="ty">timestamptz</span></span></li>
+              <li style="padding-left:48px"><span class="n">total <span class="ty">numeric(12, 2)</span></span></li>
+              <li style="padding-left:48px"><span class="n">notes <span class="ty">text</span> <span class="ty">?</span></span></li>
+              <li style="padding-left:24px"><span class="chev">▸</span><svg class="ico tb"><use href="#i-tb"/></svg><span class="n">customers</span><span class="m">~18,204</span></li>
+              <li style="padding-left:24px"><span class="chev">▸</span><svg class="ico tb"><use href="#i-tb"/></svg><span class="n">order_items</span><span class="m">~214,077</span></li>
+              <li style="padding-left:12px"><span class="chev">▸</span><svg class="ico fd"><use href="#i-fd"/></svg><span class="n">inventory</span><span class="m">2</span></li>
+              <li><span class="chev">▸</span><svg class="ico db"><use href="#i-db"/></svg><span class="n">orders-staging</span><span class="badge b-stg">STG</span><span class="dot warn"></span></li>
+              <li><span class="chev">▸</span><svg class="ico db"><use href="#i-db"/></svg><span class="n">sandbox</span><span class="badge b-dev">DEV</span><span class="dot off"></span></li>
+            </ul>
+          </aside>
+          <div class="main">
+            <div class="tabs"><span class="tab on">top-customers.sql</span><span class="tab stg extra">backfill.sql</span></div>
+            <div class="tbar">
+              <span class="tb-run">▶ Run <kbd>Ctrl+↵</kbd></span><span class="tb-btn">Explain</span>
+              <span class="badge b-prod">PROD</span><span class="tb-meta">orders-prod · data_reader</span>
+              <span class="tb-ok"><b>●</b> 25 rows · 38 ms</span>
+            </div>
+            <div class="ed">
+              <div class="gut">1<br>2<br>3<br>4<br>5<br>6<br>7<br>8<br><span class="cur">9</span><br>10</div>
+<div class="code"><span class="cm">-- Revenue by customer, this quarter</span>
+<span class="kw">SELECT</span> c.display_name,
+       <span class="fn">count</span>(*) <span class="kw">AS</span> orders,
+       <span class="fn">sum</span>(o.total) <span class="kw">AS</span> revenue
+<span class="kw">FROM</span> <span class="id">sales</span>.<span class="id">orders</span> o
+<span class="kw">JOIN</span> <span class="id">sales</span>.<span class="id">customers</span> c <span class="kw">ON</span> c.id = o.customer_id
+<span class="kw">WHERE</span> o.placed_at &gt;= <span class="fn">date_trunc</span>(<span class="st">'quarter'</span>, <span class="fn">now</span>())
+<span class="kw">GROUP BY</span> c.display_name
+<span class="kw">ORDER BY</span> o.pl<span class="caret"></span>
+<span class="kw">LIMIT</span> <span class="nu">25</span>;</div>
+              <div class="ac">
+                <div class="on"><i>col</i><span><u>pl</u>aced_at</span><span class="r">timestamptz</span></div>
+                <div><i>col</i><span><u>pl</u>an_tier</span><span class="r">text</span></div>
+                <div><i>fn</i><span><u>pl</u>ainto_tsquery</span><span class="r">function</span></div>
+              </div>
+            </div>
+            <div class="rtabs"><span class="on">Results</span><span>Messages</span><span>Plan</span><span>History</span><span class="exp tb-meta">CSV · JSON · Markdown</span></div>
+            <div class="grid">
+              <table>
+                <thead><tr><th class="rn"></th><th>display_name<small>text</small></th><th>orders<small>int8</small></th><th>revenue<small>numeric</small></th><th class="hide-sm">last_order<small>timestamptz</small></th></tr></thead>
+                <tbody>
+                  <tr><td class="rn">1</td><td>Northwind Traders</td><td class="num">412</td><td class="num">98,310.40</td><td>2026-12-05 14:02<span class="tz">-05</span></td></tr>
+                  <tr><td class="rn">2</td><td>Lakeshore Supply</td><td class="num">377</td><td class="num cell">91,044.15</td><td>2026-12-05 09:41<span class="tz">-05</span></td></tr>
+                  <tr><td class="rn">3</td><td>Tremblay et Fils</td><td class="num">298</td><td class="num">77,902.00</td><td><span class="null">NULL</span></td></tr>
+                  <tr><td class="rn">4</td><td>Harbour Analytics</td><td class="num">265</td><td class="num">64,118.72</td><td>2026-12-04 22:17<span class="tz">-05</span></td></tr>
+                  <tr><td class="rn">5</td><td>Boréal Outfitters</td><td class="num">241</td><td class="num">59,630.09</td><td>2026-12-04 16:55<span class="tz">-05</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="sbar" aria-hidden="true"><span>data-admin</span><span class="hide-sm">ca-central-1</span><span><span class="badge b-prod">PROD</span> orders-prod</span><span class="ok">Token 12:41</span><span class="r"><span>Ln 9, Col 20</span><span class="theme-name">Campbell</span></span></div>
+      </div>
+      <div class="themes" role="group" aria-label="Theme">
+        <span class="label">Theme</span>
+        <button type="button" data-t="campbell"><span class="sw" style="background:#0c0c0c"></span>Campbell</button>
+        <button type="button" data-t="campbell-light"><span class="sw" style="background:#fafafa"></span>Campbell Light</button>
+        <button type="button" data-t="campbell-powershell"><span class="sw" style="background:#012456"></span>Campbell PowerShell</button>
+        <button type="button" data-t="monokai"><span class="sw" style="background:#272822"></span>Monokai</button>
+        <button type="button" data-t="one-half-dark"><span class="sw" style="background:#282c34"></span>One Half Dark</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section class="s" id="speed">
+  <div class="wrap">
+    <h2>Speed</h2>
+    <p class="intro">Compiled .NET 11 with a Skia-drawn UI: no browser engine, no JVM. Network, introspection and queries never run on the UI thread, and every long operation cancels with <kbd>Esc</kbd>.</p>
+    <div class="stats">
+      <div class="stat"><div class="v">&lt;50<small> ms</small></div><p>Completion, served from the cached catalogue.</p></div>
+      <div class="stat"><div class="v">1<small> query per result set</small></div><p>Whole-database introspection from <code>pg_catalog</code>, run concurrently, never one query per table.</p></div>
+      <div class="stat"><div class="v">Visible<small> rows only</small></div><p>The results grid draws what is on screen, at any result size.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="s" id="platforms">
+  <div class="wrap">
+    <h2>Platforms</h2>
+    <table class="plat">
+      <thead><tr><th>Platform</th><th>Architectures</th><th>Package</th></tr></thead>
+      <tbody>
+        <tr><td>Windows 11</td><td>x64, arm64</td><td>Per-user installer (no admin rights) or portable ZIP</td></tr>
+        <tr><td>macOS 14+</td><td>Apple silicon, Intel</td><td><code>.pkg</code> or portable ZIP</td></tr>
+        <tr><td>Linux</td><td>x64, arm64</td><td>AppImage</td></tr>
+      </tbody>
+    </table>
+    <p class="note">Installers are not signed with a Windows or Apple certificate, so SmartScreen and Gatekeeper warn on first launch. Releases are signed with cosign instead (see <a href="#security">Security</a>).</p>
+    <pre class="term"><span class="cm"># Build from source (.NET SDK 11.0.100+)</span>
+git clone https://github.com/michaelsanford/Stoat.git &amp;&amp; cd Stoat
+dotnet run --project src/Stoat.App</pre>
+  </div>
+</section>
+
+<section class="s" id="dx">
+  <div class="wrap">
+    <h2>Developer experience</h2>
+    <div class="cards">
+      <div class="card"><h3>No setup</h3><p>Reads profiles from <code>~/.aws/config</code> and <code>~/.aws/credentials</code> (SSO, assume-role, <code>credential_process</code>, static keys) and lists the DSQL clusters each can reach. Pasting a cluster ARN fills in region and cluster.</p></div>
+      <div class="card"><h3>IAM tokens and SSO</h3><p>DSQL auth tokens are generated per connection and refreshed before expiry. An expired SSO session starts device sign-in in the app.</p></div>
+      <div class="card"><h3>Completion</h3><p>Tables after <code>FROM</code>, <code>JOIN</code>, <code>UPDATE</code>, <code>INTO</code>; columns after <code>alias.</code>; then columns in scope, functions and keywords.</p></div>
+      <div class="card"><h3>Explorer</h3><p>Schema, table, columns, indexes. Types, PK/FK/UQ, nullability, row estimates, <code>CREATE INDEX ASYNC</code> progress. The filter searches the whole catalogue.</p></div>
+      <div class="card"><h3>Results</h3><p>Typed cells, sort, keyboard navigation, JSON inspector, up to 10,000 rows per result, 25 to 500 per page.</p></div>
+      <div class="card"><h3>Errors</h3><p>SQLSTATE, line and column caret, and one-click fixes such as the closest column name. <code>40001</code> conflicts offer Retry, with opt-in auto-retry.</p></div>
+    </div>
+    <table class="keys">
+      <tbody>
+        <tr><td><kbd>Ctrl+Enter</kbd></td><td>Run selection or statement at caret</td><td><kbd>Ctrl+K</kbd></td><td>Command palette; <code>@</code> for tables and columns</td></tr>
+        <tr><td><kbd>Ctrl+Shift+E</kbd></td><td><code>EXPLAIN ANALYZE</code>, always rolled back</td><td><kbd>Ctrl+Space</kbd></td><td>Completion</td></tr>
+        <tr><td><kbd>Shift+Alt+F</kbd></td><td>Format SQL</td><td><kbd>F6</kbd></td><td>Next pane</td></tr>
+        <tr><td><kbd>Ctrl+T</kbd> / <kbd>Ctrl+W</kbd></td><td>New / close tab</td><td><kbd>Esc</kbd></td><td>Cancel query</td></tr>
+      </tbody>
+    </table>
+    <p class="note">Cmd in place of Ctrl on macOS.</p>
+
+    <div class="split mocks">
+      <figure>
+        <pre class="term"><span class="cm"># ~/.aws/config: Stoat reads it as is</span>
+<span class="kw">[sso-session</span> <span class="id">work</span><span class="kw">]</span>
+sso_start_url = <span class="st">https://example.awsapps.com/start</span>
+sso_region    = <span class="st">ca-central-1</span>
+
+<span class="kw">[profile</span> <span class="id">data-admin</span><span class="kw">]</span>
+sso_session    = <span class="st">work</span>
+sso_account_id = <span class="nu">111122223333</span>
+sso_role_name  = <span class="st">DataAdmin</span></pre>
+        <div class="panel banner" role="img" aria-label="Banner: SSO session expired for profile data-admin, with the device code WDQX-HTKR and buttons to copy the code, open the page again or cancel.">
+          <span class="dot warn" style="margin-top:6px" aria-hidden="true"></span>
+          <div aria-hidden="true"><span style="color:var(--text-emphasis)">SSO session expired for <code>data-admin</code>.</span> Enter this code in the page that opened:<div class="code-box">WDQX-HTKR</div></div>
+          <div class="acts" aria-hidden="true"><span class="mini p">Copy code</span><span class="mini">Open page again</span><span class="mini">Cancel</span></div>
+        </div>
+        <figcaption class="fig-cap">Profiles come from <code>~/.aws</code>. Expired SSO sessions are renewed from a banner above the status bar; open tabs and results are kept.</figcaption>
+      </figure>
+      <figure>
+        <div class="panel palette" role="img" aria-label="Command palette searching @ord: tables sales.orders and sales.order_items, and column customers.ordinal_rank.">
+          <div aria-hidden="true">
+            <div class="pal-in"><span class="kw">@</span>ord<span class="caret"></span></div>
+            <div class="pal-row on"><svg class="ico tb"><use href="#i-tb"/></svg><span><b>ord</b>ers</span><span class="pal-k">sales · table · ~62,410</span></div>
+            <div class="pal-row"><svg class="ico tb"><use href="#i-tb"/></svg><span><b>ord</b>er_items</span><span class="pal-k">sales · table · ~214,077</span></div>
+            <div class="pal-row"><span class="pal-c">col</span><span>customers.<b>ord</b>er_count</span><span class="pal-k">int4</span></div>
+            <div class="pal-row"><span class="pal-c">col</span><span>orders.<b>ord</b>er_ref</span><span class="pal-k">text</span></div>
+            <div class="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>&gt;</kbd> commands</span></div>
+          </div>
+        </div>
+        <div class="panel" style="padding:14px; border-left:2px solid var(--status-error)" role="img" aria-label="Error: column o.plced_at does not exist, SQLSTATE 42703, line 7, column 7, with a fix to use placed_at.">
+          <div aria-hidden="true">
+            <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><span class="badge" style="color:var(--status-error)">ERROR</span><span style="color:var(--text-emphasis)">column <code>o.plced_at</code> does not exist</span><span class="pal-k" style="margin-left:auto">42703 · Ln 7, Col 7</span></div>
+            <pre style="margin:0 0 10px;font-size:12px;line-height:1.5;color:var(--text-primary)"><span class="kw">WHERE</span> o.plced_at &gt;= <span class="fn">date_trunc</span>(<span class="st">'quarter'</span>, <span class="fn">now</span>())
+<span style="color:var(--status-error)">      ^^^^^^^^^^</span></pre>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span>Did you mean <code>placed_at</code>?</span><span class="mini p">Use placed_at</span><span class="mini">Go to line 7</span></div>
+          </div>
+        </div>
+        <figcaption class="fig-cap"><kbd>Ctrl+K</kbd> palette with <code>@</code> catalogue search. Errors point at the line and offer the fix.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="s" id="export">
+  <div class="wrap split">
+    <div>
+      <h2>Export</h2>
+      <p>One click from the results tab writes the result to a file named after the tab and date. Values keep full fidelity, not the grid's display text: timestamps in ISO 8601, JSON as received, <code>bytea</code> as complete <code>\x</code> hex, numbers in the invariant culture. Rows are streamed one at a time.</p>
+      <ul class="feat">
+        <li><b>CSV:</b> RFC 4180, header row, CRLF line endings. <code>NULL</code> is an empty field and an empty string is <code>""</code>, so the two stay distinct. Values are never altered.</li>
+        <li><b>JSON:</b> an array of objects keyed by column name. Numbers, booleans and <code>null</code> are JSON literals with exact decimals; <code>json</code> and <code>jsonb</code> columns are embedded as JSON. Duplicate column names become <code>id</code>, <code>id_2</code>.</li>
+        <li><b>Markdown:</b> a GitHub table with numeric columns right-aligned, <code>|</code> escaped, line breaks as <code>&lt;br&gt;</code> and <code>NULL</code> as <code>*NULL*</code>. Long cells are shortened.</li>
+      </ul>
+    </div>
+    <figure>
+      <div>
+      <div class="exp-tabs" role="tablist" aria-label="Export format">
+        <button type="button" role="tab" id="tab-csv" aria-controls="ex-csv" aria-selected="true">CSV</button>
+        <button type="button" role="tab" id="tab-json" aria-controls="ex-json" aria-selected="false" tabindex="-1">JSON</button>
+        <button type="button" role="tab" id="tab-md" aria-controls="ex-md" aria-selected="false" tabindex="-1">Markdown</button>
+      </div>
+      <pre class="term exp-pane" id="ex-csv" role="tabpanel" aria-labelledby="tab-csv" tabindex="0">display_name,orders,revenue,last_order
+Northwind Traders,412,98310.40,2026-12-05T14:02:11-05:00
+<span class="st">"Tremblay et Fils, Inc."</span>,298,77902.00,
+Harbour Analytics,265,64118.72,2026-12-04T22:17:40-05:00</pre>
+      <pre class="term exp-pane" id="ex-json" role="tabpanel" aria-labelledby="tab-json" tabindex="0" hidden>[
+  {
+    <span class="id">"display_name"</span>: <span class="st">"Northwind Traders"</span>,
+    <span class="id">"orders"</span>: <span class="nu">412</span>,
+    <span class="id">"revenue"</span>: <span class="nu">98310.40</span>,
+    <span class="id">"last_order"</span>: <span class="st">"2026-12-05T14:02:11-05:00"</span>
+  },
+  {
+    <span class="id">"display_name"</span>: <span class="st">"Tremblay et Fils, Inc."</span>,
+    <span class="id">"orders"</span>: <span class="nu">298</span>,
+    <span class="id">"revenue"</span>: <span class="nu">77902.00</span>,
+    <span class="id">"last_order"</span>: <span class="kw">null</span>
+  }
+]</pre>
+      <pre class="term exp-pane" id="ex-md" role="tabpanel" aria-labelledby="tab-md" tabindex="0" hidden>| display_name           | orders | revenue  | last_order                |
+| ---------------------- | -----: | -------: | ------------------------- |
+| Northwind Traders      |    412 | 98310.40 | 2026-12-05T14:02:11-05:00 |
+| Tremblay et Fils, Inc. |    298 | 77902.00 | <span class="cm">*NULL*</span>                    |
+| Harbour Analytics      |    265 | 64118.72 | 2026-12-04T22:17:40-05:00 |</pre>
+      </div>
+      <figcaption class="fig-cap">Exported 25 rows as CSV to ~/Downloads/top-customers-2026-12-05.csv</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="s" id="environments">
+  <div class="wrap split">
+    <div>
+      <h2>Environments</h2>
+      <p>Each saved connection is DEV, STG or PROD, shown as a badge and as the colour of its tab's top edge.</p>
+      <ul class="feat">
+        <li>PROD sessions are read-only by default. Writes, and statements that would make the session read-write, are refused before they are sent.</li>
+        <li>On PROD, and on any connection set to confirm writes, DML and DDL run only after the connection name is typed.</li>
+      </ul>
+    </div>
+    <div class="panel guard" role="img" aria-label="Write guard: this UPDATE will run on PROD connection orders-prod; type the connection name to continue.">
+      <div aria-hidden="true">
+        <p><span class="badge b-prod">PROD</span> This <b style="color:var(--text-emphasis)">UPDATE</b> will run on <code>orders-prod</code>. Type the connection name to continue.</p>
+        <div class="in">orders-prod<span class="caret" style="margin-left:2px"></span></div>
+        <div style="display:flex;gap:8px"><span class="mini d">Run UPDATE</span><span class="mini">Cancel</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="s" id="security">
+  <div class="wrap">
+    <h2>Security</h2>
+    <div class="split">
+      <ul class="feat" style="margin-top:0">
+        <li><b>No stored credentials.</b> Authentication goes through the AWS SDK default credential chain and your existing profiles. SSO tokens stay in the AWS CLI's own cache, <code>~/.aws/sso/cache</code>.</li>
+        <li><b>Auth tokens in memory.</b> DSQL tokens are generated per connection (15 minutes by default, up to one week) and never written to disk, logs or crash reports.</li>
+        <li><b>TLS always verified.</b> Every connection uses <code>sslmode=verify-full</code>, with no option to turn it off.</li>
+        <li><b>Read-only enforced client-side.</b> On a read-only connection, writes and escapes such as <code>SET SESSION CHARACTERISTICS</code>, <code>RESET ALL</code> or <code>set_config(…transaction_read_only…)</code> are refused before anything is sent.</li>
+      </ul>
+      <ul class="feat" style="margin-top:0">
+        <li><b>Signed releases.</b> Each installer has a keyless cosign signature (Sigstore, GitHub OIDC) and GitHub build provenance from the release workflow.</li>
+        <li><b>SBOM and checksums.</b> A CycloneDX SBOM attested against each installer, and an attested <code>SHA256SUMS</code> covering every asset.</li>
+        <li><b>Supply chain.</b> MIT, Apache-2.0, BSD or MPL-2.0 dependencies only, with committed lock files and locked restore in CI. Every GitHub Action pinned to a commit SHA.</li>
+        <li><b>Analysis.</b> CodeQL on the C# code and the workflows, Dependabot, secret scanning with push protection.</li>
+      </ul>
+    </div>
+
+    <h3 class="h3">What Stoat writes to disk</h3>
+    <table class="plat disk">
+      <thead><tr><th>Data</th><th>Contents</th><th>Location</th></tr></thead>
+      <tbody>
+        <tr><td>Settings</td><td>Connection metadata (name, environment, profile, region, cluster, role, token lifetime, read-only) and preferences.</td><td><div class="loc"><span>Windows</span><code>%APPDATA%\Stoat</code><span>macOS</span><code>~/Library/Application Support/Stoat</code><span>Linux</span><code>$XDG_CONFIG_HOME/stoat</code></div></td></tr>
+        <tr><td>History</td><td>Last 500 runs per connection: statement text with credential-like values masked, outcome, time, row count. No result data. Clearable.</td><td><div class="loc"><span>Windows</span><code>%LOCALAPPDATA%\Stoat\History</code><span>macOS</span><code>~/Library/Application Support/Stoat/History</code><span>Linux</span><code>$XDG_DATA_HOME/stoat/history</code></div></td></tr>
+        <tr><td>Logs</td><td>Structured JSON lines. No SQL text or result data at info level; credential-like values redacted.</td><td><div class="loc"><span>Windows</span><code>%LOCALAPPDATA%\Stoat\Logs</code><span>macOS</span><code>~/Library/Logs/Stoat</code><span>Linux</span><code>$XDG_STATE_HOME/stoat/logs</code></div></td></tr>
+        <tr><td>Crash reports</td><td>Version, OS, exception types, error codes (SQLSTATE, AWS) and stack frames. No SQL, results, credentials, host names, profile names or account ids. Newest 10 kept; never sent automatically.</td><td><code>crashes</code> inside the log folder</td></tr>
+        <tr><td>Never</td><td>Access keys, session tokens, DSQL auth tokens, query results (other than files you export).</td><td></td></tr>
+      </tbody>
+    </table>
+
+    <pre class="term"><span class="cm"># Verify a download: checksums, provenance, signatures, SBOM</span>
+./Verify-Release.ps1 -Tag v1.0.0 -Rid linux-x64
+
+<span class="cm"># Or by hand</span>
+gh attestation verify stoat-v1.0.0-win-x64-Setup.exe --repo michaelsanford/Stoat
+cosign verify-blob --bundle stoat-v1.0.0-win-x64-Setup.exe.bundle \
+  --certificate-identity "https://github.com/michaelsanford/Stoat/.github/workflows/release.yml@refs/tags/v1.0.0" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  stoat-v1.0.0-win-x64-Setup.exe</pre>
+  </div>
+</section>
+<section class="s" id="name">
+  <div class="wrap name">
+    <svg viewBox="4 14 58 41" role="img" aria-label="The Stoat logo"><use href="#mark" x="-4" y="6" width="74" height="57"/></svg>
+    <div>
+      <h2>What's in a name?</h2>
+      <p>The stoat (<i>Mustela erminea</i>) is a small weasel found across the northern hemisphere, from Arctic tundra to alpine scree. It is long and narrow enough to follow prey down burrows, climbs and slips through rock piles and stone walls, moves into the dens of the animals it hunts, and takes prey several times its own weight. It is also known for a leaping "war dance" around its quarry.</p>
+      <p style="margin:0">In winter its coat turns white except for the black tip of its tail. That coat is ermine, drawn in heraldry as three dots above a tail tip. The logo is that ermine spot after a shell prompt.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Stoat is open source under the <a href="https://github.com/michaelsanford/Stoat/blob/main/LICENSE">MIT licence</a>. JetBrains Mono is used under the <a href="fonts/OFL.txt">SIL Open Font License</a>.</p>
+    <p>Not affiliated with or endorsed by Amazon Web Services. AWS and Amazon Aurora are trademarks of Amazon.com, Inc. or its affiliates.</p>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var names = { "campbell": "Campbell", "campbell-light": "Campbell Light", "campbell-powershell": "Campbell PowerShell", "monokai": "Monokai", "one-half-dark": "One Half Dark" };
+    var root = document.documentElement;
+    var buttons = document.querySelectorAll(".themes button");
+    function sync() {
+      var t = root.getAttribute("data-theme");
+      buttons.forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-t") === t)); });
+      document.querySelectorAll(".theme-name").forEach(function (n) { n.textContent = names[t] || ""; });
+    }
+    buttons.forEach(function (b) {
+      b.addEventListener("click", function () {
+        var t = b.getAttribute("data-t");
+        root.setAttribute("data-theme", t);
+        try { localStorage.setItem("stoat-theme", t); } catch (e) {}
+        sync();
+      });
+    });
+    sync();
+  })();
+
+  (function () {
+    var tabs = [].slice.call(document.querySelectorAll('.exp-tabs [role="tab"]'));
+    function select(t) {
+      tabs.forEach(function (x) {
+        var on = x === t;
+        x.setAttribute("aria-selected", String(on));
+        x.tabIndex = on ? 0 : -1;
+        document.getElementById(x.getAttribute("aria-controls")).hidden = !on;
+      });
+    }
+    tabs.forEach(function (t, i) {
+      t.addEventListener("click", function () { select(t); });
+      t.addEventListener("keydown", function (e) {
+        var d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+        if (!d) return;
+        var n = tabs[(i + d + tabs.length) % tabs.length];
+        select(n); n.focus(); e.preventDefault();
+      });
+    });
+  })();
+</script>
+</body>
+</html>
