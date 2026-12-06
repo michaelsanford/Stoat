@@ -29,6 +29,7 @@ Licences and versions were verified against each package's nuspec on nuget.org (
 | xunit.v3.mtp-v2 | 3.2.2 | Apache-2.0 | Test only: test framework on Microsoft.Testing.Platform v2. Pinned to 3.x because Avalonia.Headless.XUnit 12.2.1 builds on xunit.v3 extensibility 3.2.2 | https://github.com/xunit/xunit |
 | Microsoft.Testing.Extensions.TrxReport | 2.5.3 | MIT | Test only: TRX result files (`--report-trx`) | https://github.com/microsoft/testfx |
 | coverlet.MTP | 10.1.1 | MIT | Test only: Cobertura code coverage (`--coverlet`) | https://github.com/coverlet-coverage/coverlet |
+| AngleSharp | 1.11.0 | MIT | Test only: parses the project site (`docs/index.html`) to check translations and CSP rules. Added 2026-12-06 | https://github.com/AngleSharp/AngleSharp |
 
 ### Transitive dependencies
 
