@@ -212,7 +212,9 @@ jobs:
 
       - name: Sign with cosign (keyless, GitHub OIDC)
         run: |
+          shopt -s nullglob
           for f in out/stoat-*; do
+            [ -f "$f" ] || continue
             cosign sign-blob --yes "$f" --bundle "$f.bundle"
           done
 
@@ -311,7 +313,12 @@ jobs:
       # Covers every asset, including the Velopack update feed files that carry no signature of their own.
       - name: Write SHA256SUMS
         working-directory: assets
-        run: sha256sum -- * > SHA256SUMS
+        run: LC_ALL=C sha256sum -- * > SHA256SUMS
+
+      - name: Attest SHA256SUMS
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: assets/SHA256SUMS
 
       - name: Attest every release asset
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -319,19 +326,20 @@ jobs:
           subject-checksums: assets/SHA256SUMS
 
       - name: Create the draft release
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          gh release create "$REF_NAME" assets/* \
+          gh release create "$REF_NAME" \
             --repo "$REPO" \
             --title "$REF_NAME" \
             --generate-notes \
-            --draft
+            --draft \
+            -- assets/*
 
       - name: Upload (dry run)
-        if: github.ref_type != 'tag'
+        if: !(github.event_name == 'push' && github.ref_type == 'tag')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-dry-run

@@ -97,4 +97,21 @@ public class TokenLoaderTests
     [Fact]
     public void Unknown_family_fails() =>
         Assert.Throws<InvalidDataException>(() => TokenLoader.Load(Sample.Replace("\"family\": \"mono\"", "\"family\": \"serif\"", StringComparison.Ordinal)));
+
+    [Fact]
+    public void Duplicate_theme_or_colour_fails()
+    {
+        var dupTheme = Sample.Replace("\"id\": \"light-one\"", "\"id\": \"dark-one\"", StringComparison.Ordinal);
+        Assert.Throws<InvalidDataException>(() => TokenLoader.Load(dupTheme));
+
+        var dupColor = Sample.Replace("\"name\": \"surface-panel\"", "\"name\": \"surface-canvas\"", StringComparison.Ordinal);
+        Assert.Throws<InvalidDataException>(() => TokenLoader.Load(dupColor));
+    }
+
+    [Fact]
+    public void Non_finite_dimension_fails()
+    {
+        var nan = Sample.Replace("\"4px\"", "\"NaNpx\"", StringComparison.Ordinal);
+        Assert.Throws<FormatException>(() => TokenLoader.Load(nan));
+    }
 }

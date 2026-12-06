@@ -4,13 +4,13 @@
   "use strict";
 
   // Theme picker
-  var themeNames = { "campbell": "Campbell", "campbell-light": "Campbell Light", "campbell-powershell": "Campbell PowerShell", "monokai": "Monokai", "one-half-dark": "One Half Dark" };
+  var themeNames = Object.assign(Object.create(null), { "campbell": "Campbell", "campbell-light": "Campbell Light", "campbell-powershell": "Campbell PowerShell", "monokai": "Monokai", "one-half-dark": "One Half Dark" });
   var root = document.documentElement;
   var themeButtons = document.querySelectorAll(".themes button");
   function syncTheme() {
     var t = root.getAttribute("data-theme");
     themeButtons.forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-t") === t)); });
-    document.querySelectorAll(".theme-name").forEach(function (n) { n.textContent = themeNames[t] || ""; });
+    document.querySelectorAll(".theme-name").forEach(function (n) { n.textContent = Object.hasOwn(themeNames, t) ? themeNames[t] : ""; });
   }
   themeButtons.forEach(function (b) {
     b.addEventListener("click", function () {
@@ -62,15 +62,22 @@
   }
   var cached = null;
   try { cached = JSON.parse(sessionStorage.getItem(RELEASE_KEY) || "null"); } catch (e) {}
-  if (cached && typeof cached.at === "number" && Date.now() - cached.at < RELEASE_TTL) {
+  var age = cached && typeof cached.at === "number" ? Date.now() - cached.at : -1;
+  if (age >= 0 && age < RELEASE_TTL) {
     showRelease(cached.tag);
   } else if (window.fetch) {
     fetch("https://api.github.com/repos/michaelsanford/Stoat/releases/latest", { headers: { "Accept": "application/vnd.github+json" } })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (rel) {
-        var tag = rel && rel.tag_name;
-        try { sessionStorage.setItem(RELEASE_KEY, JSON.stringify({ tag: typeof tag === "string" ? tag : null, at: Date.now() })); } catch (e) {}
-        showRelease(tag);
+      .then(function (r) {
+        if (r.ok) return r.json().then(function (rel) { return { cacheable: true, tag: rel && rel.tag_name }; });
+        if (r.status === 404) return { cacheable: true, tag: null };
+        return null;
+      })
+      .then(function (res) {
+        if (!res) return;
+        if (res.cacheable) {
+          try { sessionStorage.setItem(RELEASE_KEY, JSON.stringify({ tag: typeof res.tag === "string" ? res.tag : null, at: Date.now() })); } catch (e) {}
+        }
+        showRelease(res.tag);
       })
       .catch(function () {});
   }
@@ -78,7 +85,7 @@
   // Translations. English is the page itself; i18n/<file>.json maps each data-i18n key to a string in which
   // {0}, {1}... stand for the element's child elements in source order. The children are moved back in,
   // never recreated, so code samples stay identical and nested keys still work. No HTML is ever parsed.
-  var LANGS = { en: { tag: "en-CA" }, fr: { tag: "fr-CA", file: "fr-CA.json" }, de: { tag: "de", file: "de.json" }, sv: { tag: "sv", file: "sv.json" } };
+  var LANGS = Object.assign(Object.create(null), { en: { tag: "en-CA" }, fr: { tag: "fr-CA", file: "fr-CA.json" }, de: { tag: "de", file: "de.json" }, sv: { tag: "sv", file: "sv.json" } });
   var entries = [].map.call(document.querySelectorAll("[data-i18n]"), function (el) {
     var kids = [], tpl = "";
     el.childNodes.forEach(function (n) {
@@ -94,7 +101,8 @@
       attrs.push({ el: el, name: p[0], key: p[1], en: el.getAttribute(p[0]) });
     });
   });
-  var cache = { en: {} };
+  var cache = Object.assign(Object.create(null), { en: Object.create(null) });
+  var langReq = 0;
 
   function fill(e, s) {
     while (e.el.firstChild) e.el.removeChild(e.el.firstChild);
@@ -108,11 +116,11 @@
 
   function apply(lang, dict) {
     entries.forEach(function (e) {
-      var s = typeof dict[e.key] === "string" ? dict[e.key] : e.en;
+      var s = dict && Object.hasOwn(dict, e.key) && typeof dict[e.key] === "string" ? dict[e.key] : e.en;
       fill(e, s);
     });
     attrs.forEach(function (a) {
-      a.el.setAttribute(a.name, typeof dict[a.key] === "string" ? dict[a.key] : a.en);
+      a.el.setAttribute(a.name, dict && Object.hasOwn(dict, a.key) && typeof dict[a.key] === "string" ? dict[a.key] : a.en);
     });
     root.setAttribute("lang", LANGS[lang].tag);
     root.setAttribute("data-lang", lang);
@@ -123,22 +131,28 @@
   }
 
   function load(lang) {
-    if (cache[lang]) return Promise.resolve(cache[lang]);
+    if (Object.hasOwn(cache, lang)) return Promise.resolve(cache[lang]);
     return fetch("i18n/" + LANGS[lang].file)
       .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
       .then(function (d) { cache[lang] = d; return d; });
   }
 
   function setLanguage(lang) {
-    if (!LANGS[lang]) lang = "en";
+    if (!Object.hasOwn(LANGS, lang)) lang = "en";
+    var seq = ++langReq;
     return load(lang)
-      .then(function (d) { apply(lang, d); }, function () { apply("en", {}); })
-      .then(function () { root.classList.remove("i18n-wait"); });
+      .then(
+        function (d) { if (seq === langReq) apply(lang, d); },
+        function () { if (seq === langReq) apply("en", {}); }
+      )
+      .then(function () { if (seq === langReq) root.classList.remove("i18n-wait"); });
   }
 
   document.querySelectorAll(".langs a").forEach(function (a) {
     a.addEventListener("click", function (ev) {
+      if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
       var lang = a.getAttribute("data-lang");
+      if (!Object.hasOwn(LANGS, lang)) return;
       ev.preventDefault();
       try { localStorage.setItem("stoat-lang", lang); } catch (e) {}
       try {

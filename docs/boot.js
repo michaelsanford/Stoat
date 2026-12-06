@@ -12,16 +12,16 @@
 
   // Language: ?lang= first, then the stored choice, then the browser's languages, then English.
   // site.js loads the strings; until then the page is hidden (site.css reveals it after 1.5 s regardless).
-  var langs = { en: "en-CA", fr: "fr-CA", de: "de", sv: "sv" };
+  var langs = Object.assign(Object.create(null), { en: "en-CA", fr: "fr-CA", de: "de", sv: "sv" });
   var l = null;
   try { l = new URLSearchParams(location.search).get("lang"); } catch (e) {}
-  if (!langs[l]) { try { l = localStorage.getItem("stoat-lang"); } catch (e) {} }
-  if (!langs[l]) {
+  if (!Object.hasOwn(langs, l)) { try { l = localStorage.getItem("stoat-lang"); } catch (e) {} }
+  if (!Object.hasOwn(langs, l)) {
     l = "en";
     var prefs = navigator.languages || [navigator.language || ""];
     for (var i = 0; i < prefs.length; i++) {
       var p = String(prefs[i]).toLowerCase().split("-")[0];
-      if (langs[p]) { l = p; break; }
+      if (Object.hasOwn(langs, p)) { l = p; break; }
     }
   }
   root.setAttribute("data-lang", l);

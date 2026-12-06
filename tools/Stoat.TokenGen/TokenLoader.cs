@@ -20,11 +20,29 @@ public static class TokenLoader
             throw new InvalidDataException("tokens.json declares no themes.");
         }
 
+        var seenThemes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var theme in themes)
+        {
+            if (!seenThemes.Add(theme.Id))
+            {
+                throw new InvalidDataException($"Duplicate theme id '{theme.Id}'.");
+            }
+        }
+
         var colors = color.GetProperty("tokens").EnumerateArray()
             .Select(t => new ColorToken(
                 t.GetProperty("name").GetString()!,
                 t.GetProperty("value").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!)))
             .ToList();
+
+        var seenColors = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var token in colors)
+        {
+            if (!seenColors.Add(token.Name))
+            {
+                throw new InvalidDataException($"Duplicate colour token '{token.Name}'.");
+            }
+        }
 
         var type = root.GetProperty("type");
         var families = type.GetProperty("families").EnumerateObject()

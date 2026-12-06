@@ -69,7 +69,7 @@ public static partial class Values
             v = v[..^2];
         }
 
-        return double.Parse(v, NumberStyles.Float, CultureInfo.InvariantCulture);
+        return RequireFinite(double.Parse(v, NumberStyles.Float, CultureInfo.InvariantCulture), value);
     }
 
     /// <summary>
@@ -77,7 +77,7 @@ public static partial class Values
     /// </summary>
     public static double ResolveLineHeight(string value, double fontSize, bool isBareNumber) =>
         isBareNumber
-            ? Math.Round(double.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture) * fontSize, 2)
+            ? Math.Round(RequireFinite(double.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture), value) * fontSize, 2)
             : ParsePixels(value);
 
     /// <summary>Resolves "0.06em" against the font size to px; "1px" stays as is.</summary>
@@ -90,7 +90,7 @@ public static partial class Values
 
         var v = value.Trim();
         return v.EndsWith("em", StringComparison.OrdinalIgnoreCase)
-            ? Math.Round(double.Parse(v[..^2], NumberStyles.Float, CultureInfo.InvariantCulture) * fontSize, 2)
+            ? Math.Round(RequireFinite(double.Parse(v[..^2], NumberStyles.Float, CultureInfo.InvariantCulture), value) * fontSize, 2)
             : ParsePixels(v);
     }
 
@@ -136,7 +136,7 @@ public static partial class Values
     private static int ParseChannel(string v, string css)
     {
         var n = double.Parse(v, NumberStyles.Float, CultureInfo.InvariantCulture);
-        return n is < 0 or > 255 ? throw new FormatException($"Channel out of range in '{css}'.") : (int)Math.Round(n);
+        return !double.IsFinite(n) || n is < 0 or > 255 ? throw new FormatException($"Channel out of range in '{css}'.") : (int)Math.Round(n);
     }
 
     private static int ParseAlpha(string v, string css)
@@ -148,8 +148,11 @@ public static partial class Values
             n /= 100;
         }
 
-        return n is < 0 or > 1 ? throw new FormatException($"Alpha out of range in '{css}'.") : (int)Math.Round(n * 255);
+        return !double.IsFinite(n) || n is < 0 or > 1 ? throw new FormatException($"Alpha out of range in '{css}'.") : (int)Math.Round(n * 255);
     }
+
+    private static double RequireFinite(double value, string raw) =>
+        double.IsFinite(value) ? value : throw new FormatException($"Non-finite number '{raw}'.");
 
     [GeneratedRegex("^[0-9a-fA-F]+$")]
     private static partial Regex HexRegex();

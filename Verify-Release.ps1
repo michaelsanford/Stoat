@@ -33,7 +33,9 @@
     ./Verify-Release.ps1 -All
 #>
 param(
+    [ValidatePattern('^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$')]
     [string]$Repo = "michaelsanford/Stoat",
+    [ValidatePattern('^(|v\d+\.\d+\.\d+)$')]
     [string]$Tag = "",
     [ValidateSet("", "win-x64", "win-arm64", "osx-arm64", "osx-x64", "linux-x64", "linux-arm64")]
     [string]$Rid = "",
@@ -43,6 +45,22 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+
+function Invoke-Checked([scriptblock]$Command) {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $output = & $Command 2>&1
+        $code = $LASTEXITCODE
+        return [pscustomobject]@{
+            ExitCode = $code
+            Output   = @($output | ForEach-Object { $_.ToString() })
+        }
+    }
+    finally {
+        $ErrorActionPreference = $prev
+    }
+}
 
 function Write-Pass([string]$msg) { Write-Host "  [PASS] $msg" -ForegroundColor Green }
 function Write-Fail([string]$msg) { Write-Host "  [FAIL] $msg" -ForegroundColor Red }
@@ -107,26 +125,36 @@ Write-Header "Fetching release metadata"
 $viewArgs = @("release", "view")
 if ($Tag) { $viewArgs += $Tag }
 $viewArgs += @("--repo", $Repo, "--json", "tagName,assets")
-$json = & gh @viewArgs 2>&1
-if ($LASTEXITCODE -ne 0) {
-    Write-Fail "Could not read the release$(if ($Tag) { " $Tag" }): $json"
+$viewRes = Invoke-Checked { & gh @viewArgs }
+if ($viewRes.ExitCode -ne 0) {
+    Write-Fail "Could not read the release$(if ($Tag) { " $Tag" }): $($viewRes.Output -join ' ')"
     exit 1
 }
-$release = $json | ConvertFrom-Json
-$Tag = $release.tagName
+$release = ($viewRes.Output -join "`n") | ConvertFrom-Json
+$resolvedTag = if ($release.PSObject.Properties["tagName"]) { [string]$release.tagName } else { "" }
+if ($resolvedTag -notmatch '^v\d+\.\d+\.\d+$') {
+    Write-Fail "Release tag '$resolvedTag' does not match vX.Y.Z"
+    exit 1
+}
+if ($Tag -and ($resolvedTag -cne $Tag)) {
+    Write-Fail "Release tag '$resolvedTag' does not match requested '$Tag'"
+    exit 1
+}
+$Tag = $resolvedTag
 if (-not $Rid) { $Rid = Get-CurrentRid }
 $scope = if ($All) { "every runtime" } else { $Rid }
-Write-Pass "Release $Tag ($($release.assets.Count) assets); verifying $scope"
+$assets = if ($release.PSObject.Properties["assets"] -and $null -ne $release.assets) { @($release.assets) } else { @() }
+Write-Pass "Release $Tag ($($assets.Count) assets); verifying $scope"
 
 # Installers are named stoat-<tag>-<rid>-Setup.exe, -Setup.pkg, -Portable.zip or .AppImage; each has a .bundle.
 $installerPattern = '^stoat-.+-(win|osx|linux)-(x64|arm64)(-Setup\.exe|-Setup\.pkg|-Portable\.zip|\.AppImage)$'
-$wanted = $release.assets | Where-Object {
-    $n = $_.name
+$wanted = @($assets | Where-Object {
+    $n = [string]$_.name
     $base = $n -replace '\.bundle$', ''
     ($n -eq "SHA256SUMS") -or
     ($base -like "*-sbom.cdx.json") -or
     (($base -match $installerPattern) -and ($All -or $base -like "stoat-$Tag-$Rid*"))
-}
+})
 
 $installerCount = @($wanted | Where-Object { $_.name -match $installerPattern }).Count
 if ($installerCount -eq 0) {
@@ -135,65 +163,101 @@ if ($installerCount -eq 0) {
 }
 
 # Download
-$downloadDir = Join-Path $PSScriptRoot "downloads" $Tag
+$downloadDir = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "downloads" $Tag))
+$downloadPrefix = $downloadDir.TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
 Write-Header "Downloading to $downloadDir"
 New-Item -ItemType Directory -Force -Path $downloadDir | Out-Null
+$wantedNames = [System.Collections.Generic.List[string]]::new()
 foreach ($asset in $wanted) {
-    $dest = Join-Path $downloadDir $asset.name
-    if ((Test-Path $dest) -and -not $Force) {
-        Write-Info "Cached:      $($asset.name)"
+    $name = [string]$asset.name
+    if ($name -notmatch '^[A-Za-z0-9._-]+$' -or $name -in @(".", "..")) {
+        Write-Fail "Unsafe asset name: '$name'"
+        exit 1
+    }
+    $dest = [System.IO.Path]::GetFullPath((Join-Path $downloadDir $name))
+    if (-not $dest.StartsWith($downloadPrefix, [System.StringComparison]::Ordinal)) {
+        Write-Fail "Asset path escapes download directory: '$name'"
+        exit 1
+    }
+    $wantedNames.Add($name)
+    if ((Test-Path -LiteralPath $dest -PathType Leaf) -and -not $Force) {
+        Write-Info "Cached:      $name"
         continue
     }
-    Write-Info "Downloading: $($asset.name)"
-    & gh release download $Tag --repo $Repo --pattern $asset.name --dir $downloadDir --clobber 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Fail "Download failed: $($asset.name)"
+    Write-Info "Downloading: $name"
+    $dlRes = Invoke-Checked { & gh release download $Tag --repo $Repo --pattern $name --dir $downloadDir --clobber }
+    if ($dlRes.ExitCode -ne 0) {
+        Write-Fail "Download failed: $name"
+        $dlRes.Output | ForEach-Object { Write-Host "         $_" -ForegroundColor DarkRed }
         exit 1
     }
 }
 
-$installers = Get-ChildItem $downloadDir | Where-Object { $_.Name -match $installerPattern } | Sort-Object Name
-$sbom = Get-ChildItem $downloadDir -Filter "*-sbom.cdx.json" | Select-Object -First 1
+$downloadedFiles = @($wantedNames | ForEach-Object { Get-Item -LiteralPath (Join-Path $downloadDir $_) -ErrorAction SilentlyContinue } | Where-Object { $_ -is [System.IO.FileInfo] })
+$installers = @($downloadedFiles | Where-Object { $_.Name -match $installerPattern } | Sort-Object Name)
+$sbom = $downloadedFiles | Where-Object { $_.Name -like "*-sbom.cdx.json" } | Select-Object -First 1
 $sumsFile = Join-Path $downloadDir "SHA256SUMS"
 
 $checksumsOk = $true
 $attestOk = $true
 $cosignOk = $true
 $sbomOk = $true
+$signerWorkflow = "$Repo/.github/workflows/release.yml"
+$sourceRef = "refs/tags/$Tag"
 
 # 1. Checksums
 Write-Header "1/4  Checksums  (SHA256SUMS)"
-if (-not (Test-Path $sumsFile)) {
+if (-not (Test-Path -LiteralPath $sumsFile -PathType Leaf)) {
     Write-Fail "SHA256SUMS is missing"
     $checksumsOk = $false
 } else {
     $sums = @{}
-    foreach ($line in Get-Content $sumsFile) {
-        if ($line -match '^([0-9a-f]{64})\s+\*?(.+)$') { $sums[$Matches[2]] = $Matches[1] }
+    $lineNo = 0
+    foreach ($line in Get-Content -LiteralPath $sumsFile) {
+        $lineNo++
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        if ($line -notmatch '^([0-9a-f]{64})\s+\*?([^\s/\\][^/\\]*)$') {
+            Write-Fail "Malformed SHA256SUMS line $lineNo"
+            $checksumsOk = $false
+            continue
+        }
+        $fileName = $Matches[2]
+        if ($sums.ContainsKey($fileName)) {
+            Write-Fail "Duplicate SHA256SUMS entry for $fileName"
+            $checksumsOk = $false
+            continue
+        }
+        $sums[$fileName] = $Matches[1]
     }
-    foreach ($file in Get-ChildItem $downloadDir -File | Where-Object Name -ne "SHA256SUMS") {
-        $expected = $sums[$file.Name]
-        if (-not $expected) {
+    foreach ($file in ($downloadedFiles | Where-Object Name -ne "SHA256SUMS" | Sort-Object Name)) {
+        if (-not $sums.ContainsKey($file.Name)) {
             Write-Fail "$($file.Name) is not listed"
             $checksumsOk = $false
             continue
         }
-        $actual = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        $expected = $sums[$file.Name]
+        $actual = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actual -eq $expected) { Write-Pass $file.Name } else { Write-Fail "$($file.Name) does not match"; $checksumsOk = $false }
     }
-    $out = & gh attestation verify $sumsFile --repo $Repo 2>&1
-    if ($LASTEXITCODE -eq 0) { Write-Pass "SHA256SUMS provenance" } else { Write-Fail "SHA256SUMS provenance"; $out | ForEach-Object { Write-Host "         $_" -ForegroundColor DarkRed }; $checksumsOk = $false }
+    $sumAttest = Invoke-Checked { & gh attestation verify $sumsFile --repo $Repo --signer-workflow $signerWorkflow --source-ref $sourceRef }
+    if ($sumAttest.ExitCode -eq 0) {
+        Write-Pass "SHA256SUMS provenance"
+    } else {
+        Write-Fail "SHA256SUMS provenance"
+        $sumAttest.Output | ForEach-Object { Write-Host "         $_" -ForegroundColor DarkRed }
+        $checksumsOk = $false
+    }
 }
 
 # 2. Build provenance
 Write-Header "2/4  Build provenance  (gh attestation verify)"
 foreach ($file in $installers) {
-    $out = & gh attestation verify $file.FullName --repo $Repo 2>&1
-    if ($LASTEXITCODE -eq 0) {
+    $res = Invoke-Checked { & gh attestation verify $file.FullName --repo $Repo --signer-workflow $signerWorkflow --source-ref $sourceRef }
+    if ($res.ExitCode -eq 0) {
         Write-Pass $file.Name
     } else {
         Write-Fail $file.Name
-        $out | ForEach-Object { Write-Host "         $_" -ForegroundColor DarkRed }
+        $res.Output | ForEach-Object { Write-Host "         $_" -ForegroundColor DarkRed }
         $attestOk = $false
     }
 }
@@ -208,17 +272,17 @@ Write-Info "Issuer:   $issuer"
 $signed = @($installers) + @($sbom | Where-Object { $_ })
 foreach ($file in $signed) {
     $bundle = "$($file.FullName).bundle"
-    if (-not (Test-Path $bundle)) {
+    if (-not (Test-Path -LiteralPath $bundle -PathType Leaf)) {
         Write-Fail "$($file.Name): no .bundle"
         $cosignOk = $false
         continue
     }
-    $out = & $cosign verify-blob --bundle $bundle --certificate-identity $identity --certificate-oidc-issuer $issuer $file.FullName 2>&1
-    if ($LASTEXITCODE -eq 0) {
+    $res = Invoke-Checked { & $cosign verify-blob --bundle $bundle --certificate-identity $identity --certificate-oidc-issuer $issuer $file.FullName }
+    if ($res.ExitCode -eq 0) {
         Write-Pass $file.Name
     } else {
         Write-Fail $file.Name
-        $out | ForEach-Object { Write-Host "         $_" -ForegroundColor DarkRed }
+        $res.Output | ForEach-Object { Write-Host "         $_" -ForegroundColor DarkRed }
         $cosignOk = $false
     }
 }
@@ -231,25 +295,45 @@ if (-not $sbom) {
 } else {
     $doc = $null
     try {
-        $doc = Get-Content $sbom.FullName -Raw | ConvertFrom-Json -ErrorAction Stop
+        $doc = Get-Content -LiteralPath $sbom.FullName -Raw | ConvertFrom-Json -ErrorAction Stop
         Write-Pass "Valid JSON"
     } catch {
         Write-Fail "Not valid JSON: $_"
         $sbomOk = $false
     }
     if ($null -ne $doc) {
-        if ($doc.bomFormat -eq "CycloneDX") { Write-Pass "bomFormat = CycloneDX" } else { Write-Fail "bomFormat is '$($doc.bomFormat)'"; $sbomOk = $false }
-        if ($doc.specVersion) { Write-Pass "specVersion = $($doc.specVersion)" } else { Write-Fail "specVersion is missing"; $sbomOk = $false }
-        $count = if ($doc.PSObject.Properties["components"]) { @($doc.components).Count } else { 0 }
+        $bomProp = $doc.PSObject.Properties["bomFormat"]
+        $bomFormat = if ($null -ne $bomProp) { [string]$bomProp.Value } else { "" }
+        if ($bomFormat -eq "CycloneDX") { Write-Pass "bomFormat = CycloneDX" } else { Write-Fail "bomFormat is '$bomFormat'"; $sbomOk = $false }
+
+        $specProp = $doc.PSObject.Properties["specVersion"]
+        $specVersion = if ($null -ne $specProp) { [string]$specProp.Value } else { "" }
+        if ($specVersion) { Write-Pass "specVersion = $specVersion" } else { Write-Fail "specVersion is missing"; $sbomOk = $false }
+
+        $compProp = $doc.PSObject.Properties["components"]
+        $count = if ($null -ne $compProp -and $null -ne $compProp.Value) { @($compProp.Value).Count } else { 0 }
         if ($count -gt 0) { Write-Pass "$count components" } else { Write-Fail "No components"; $sbomOk = $false }
+
         if ($hasCycloneDX) {
-            $out = & cyclonedx validate --input-file $sbom.FullName --input-format json 2>&1
-            if ($LASTEXITCODE -eq 0) { Write-Pass "Schema" } else { Write-Fail "Schema"; $out | ForEach-Object { Write-Host "         $_" -ForegroundColor DarkRed }; $sbomOk = $false }
+            $schemaRes = Invoke-Checked { & cyclonedx validate --input-file $sbom.FullName --input-format json }
+            if ($schemaRes.ExitCode -eq 0) {
+                Write-Pass "Schema"
+            } else {
+                Write-Fail "Schema"
+                $schemaRes.Output | ForEach-Object { Write-Host "         $_" -ForegroundColor DarkRed }
+                $sbomOk = $false
+            }
         }
     }
     foreach ($file in $installers) {
-        $out = & gh attestation verify $file.FullName --repo $Repo --predicate-type "https://cyclonedx.org/bom" 2>&1
-        if ($LASTEXITCODE -eq 0) { Write-Pass "SBOM attested for $($file.Name)" } else { Write-Fail "No SBOM attestation for $($file.Name)"; $sbomOk = $false }
+        $sbomAttest = Invoke-Checked { & gh attestation verify $file.FullName --repo $Repo --predicate-type "https://cyclonedx.org/bom" --signer-workflow $signerWorkflow --source-ref $sourceRef }
+        if ($sbomAttest.ExitCode -eq 0) {
+            Write-Pass "SBOM attested for $($file.Name)"
+        } else {
+            Write-Fail "No SBOM attestation for $($file.Name)"
+            $sbomAttest.Output | ForEach-Object { Write-Host "         $_" -ForegroundColor DarkRed }
+            $sbomOk = $false
+        }
     }
 }
 

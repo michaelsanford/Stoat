@@ -89,4 +89,26 @@ public class EmitterTests
         var b = EmitSample().Select(f => f.Content);
         Assert.Equal(a, b);
     }
+
+    [Fact]
+    public void Invalid_options_or_theme_ids_are_rejected()
+    {
+        var set = TokenLoader.Load(TokenLoaderTests.Sample);
+        Assert.Throws<InvalidDataException>(() => Emitter.Emit(set, new EmitOptions("Bad Assembly", "Stoat.App", "Themes")));
+        Assert.Throws<InvalidDataException>(() => Emitter.Emit(set, new EmitOptions("Stoat.App", "Bad Namespace", "Themes")));
+        Assert.Throws<InvalidDataException>(() => Emitter.Emit(set, new EmitOptions("Stoat.App", "Stoat.Themes", "../escape")));
+
+        var badThemeJson = TokenLoaderTests.Sample.Replace("\"id\": \"dark-one\"", "\"id\": \"bad id!\"", StringComparison.Ordinal);
+        var badSet = TokenLoader.Load(badThemeJson.Replace("\"dark-one\":", "\"bad id!\":", StringComparison.Ordinal));
+        Assert.Throws<InvalidDataException>(() => Emitter.Emit(badSet, Options));
+    }
+
+    [Fact]
+    public void Quotes_and_xml_characters_are_escaped_in_generated_files()
+    {
+        var quoted = TokenLoaderTests.Sample.Replace("\"name\": \"Dark One\"", "\"name\": \"Dark\\\"<One>\"", StringComparison.Ordinal);
+        var set = TokenLoader.Load(quoted);
+        var code = Emitter.Emit(set, Options).Single(f => f.RelativePath == "StoatThemes.g.cs").Content;
+        Assert.Contains("\"Dark\\\"<One>\"", code, StringComparison.Ordinal);
+    }
 }

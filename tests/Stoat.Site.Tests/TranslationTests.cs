@@ -77,21 +77,38 @@ public sealed partial class TranslationTests
             keys.Add(el.GetAttribute("data-i18n")!, el.Children.Length);
         }
 
-        foreach (var el in Site.Page.QuerySelectorAll("[data-i18n-attr]"))
+        foreach (var (el, spec) in Site.Page.QuerySelectorAll("[data-i18n-attr]")
+                     .SelectMany(el => el.GetAttribute("data-i18n-attr")!.Split(';').Select(spec => (el, spec))))
         {
-            foreach (var spec in el.GetAttribute("data-i18n-attr")!.Split(';'))
-            {
-                var parts = spec.Split(':');
-                Assert.True(el.HasAttribute(parts[0]), $"{parts[1]}: element has no {parts[0]} attribute");
-                keys.Add(parts[1], 0);
-            }
+            var parts = spec.Split(':');
+            Assert.True(el.HasAttribute(parts[0]), $"{parts[1]}: element has no {parts[0]} attribute");
+            keys.Add(parts[1], 0);
         }
 
         return keys;
     }
 
     private static Dictionary<string, string> Load(string locale) =>
-        JsonSerializer.Deserialize<Dictionary<string, string>>(Site.Read(Path.Combine("i18n", locale + ".json")))!;
+        JsonSerializer.Deserialize<Dictionary<string, string>>(Site.Read(Path.Join("i18n", locale + ".json")))!;
+
+    [Fact]
+    public void ScriptsGuardAgainstPrototypePropertyLookups()
+    {
+        var boot = Site.Read("boot.js");
+        var site = Site.Read("site.js");
+        Assert.Contains("Object.create(null)", boot, StringComparison.Ordinal);
+        Assert.Contains("Object.hasOwn(langs,", boot, StringComparison.Ordinal);
+        Assert.Contains("Object.create(null)", site, StringComparison.Ordinal);
+        Assert.Contains("Object.hasOwn(LANGS,", site, StringComparison.Ordinal);
+        Assert.Contains("langReq", site, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MonokaiThemeOverridesLinkColourForContrast()
+    {
+        var css = Site.Read("site.css");
+        Assert.Contains("--link: var(--accent);", css, StringComparison.Ordinal);
+    }
 
     [GeneratedRegex(@"\{(\d+)\}")]
     private static partial Regex Placeholder();

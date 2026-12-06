@@ -12,8 +12,14 @@ var input = args[0];
 var output = args[1];
 string assembly = "Stoat.App", ns = "Stoat.App.Themes", folder = "Themes/Generated";
 var embedded = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-for (var i = 2; i < args.Length - 1; i += 2)
+for (var i = 2; i < args.Length; i += 2)
 {
+    if (i + 1 >= args.Length)
+    {
+        Console.Error.WriteLine($"Missing value for option '{args[i]}'.");
+        return 2;
+    }
+
     switch (args[i])
     {
         case "--assembly": assembly = args[i + 1]; break;
@@ -45,11 +51,19 @@ try
 {
     var set = TokenLoader.Load(File.ReadAllText(input), embedded);
     var files = Emitter.Emit(set, new EmitOptions(assembly, ns, folder));
-    Directory.CreateDirectory(output);
+    var outputRoot = Path.GetFullPath(output);
+    Directory.CreateDirectory(outputRoot);
+    var rootWithSep = outputRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+    var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     var written = 0;
     foreach (var f in files)
     {
-        var path = Path.Combine(output, f.RelativePath);
+        var path = Path.GetFullPath(Path.Join(outputRoot, f.RelativePath));
+        if (!path.StartsWith(rootWithSep, pathComparison))
+        {
+            throw new InvalidDataException($"Refusing to write outside output directory: '{f.RelativePath}'.");
+        }
+
         // Write only on change so incremental builds and file timestamps stay stable.
         if (!File.Exists(path) || File.ReadAllText(path) != f.Content)
         {
@@ -61,7 +75,7 @@ try
     Console.WriteLine($"Stoat.TokenGen: {set.Themes.Count} themes, {set.Colors.Count} colours, {files.Count} files ({written} updated).");
     return 0;
 }
-catch (Exception ex) when (ex is FormatException or InvalidDataException or System.Text.Json.JsonException or KeyNotFoundException)
+catch (Exception ex) when (ex is FormatException or InvalidDataException or System.Text.Json.JsonException or KeyNotFoundException or IOException or UnauthorizedAccessException)
 {
     Console.Error.WriteLine($"Stoat.TokenGen: error: {ex.Message}");
     return 1;
