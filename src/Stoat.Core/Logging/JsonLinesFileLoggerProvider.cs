@@ -5,8 +5,8 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
-using Stoat.Core.Settings;
 using Microsoft.Extensions.Logging;
+using Stoat.Core.Settings;
 
 namespace Stoat.Core.Logging;
 

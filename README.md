@@ -16,7 +16,7 @@ Milestones M0 to M5 are complete.
 - **Themes:** five themes ship: Campbell, Campbell Light, Campbell PowerShell (the classic PowerShell console blue with yellow accents), Monokai and One Half Dark. The theme button on the status bar opens a list: the arrows preview each theme, Enter or a click keeps one, Esc goes back. The command palette has a `Theme:` command for each, and Settings has the same list.
 - **M5, settings:** Ctrl+, (Cmd+, on macOS) or Settings in the command palette opens a dialog where every change applies at once and is saved: the theme, the code font and size used by the editor and the results grid (the bundled JetBrains Mono or any installed monospaced font, 10 to 24 points), the default rows per results page, and automatic retry of optimistic-concurrency conflicts (40001). Auto-retry is off by default; when on, Stoat retries up to the chosen limit (1 to 5) after a short, jittered wait, and only when running again cannot repeat committed work: a single statement, a conflict on the first statement, or a batch whose earlier statements all ran inside one explicit transaction that the conflict rolled back. The toolbar and Messages tab say how many times it retried; Esc cancels during the wait; the PROD write guard is asked once, before the first try.
 
-The milestone plan is in [docs/SPEC.md](docs/SPEC.md) and the UI stack decision in [docs/adr/0001-ui-stack.md](docs/adr/0001-ui-stack.md).
+The dependency register is in [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) and the project site lives in [docs/](docs/).
 
 ## Prerequisites
 
@@ -58,7 +58,7 @@ Supported runtime identifiers: `win-x64`, `win-arm64`, `osx-arm64`, `osx-x64`, `
 
 ### Integration tests
 
-Tests against a real DSQL cluster run only when `STOAT_IT_CLUSTER` is set to `<profile>:<region>:<clusterId>`; otherwise they are reported as skipped. They use your AWS profile through the SDK credential chain. The read-only check attempts a `CREATE TABLE` that should be refused; if it succeeds, the table is dropped and the test fails. The introspection tests only read the catalogue, on a read-only session, and print what they find (schemas, columns, indexes and any query that fell back to a simpler form).
+Tests against a real DSQL cluster run only when `STOAT_IT_CLUSTER` is set to `<profile>:<region>:<clusterId>`; otherwise they are reported as skipped. They use your AWS profile through the SDK credential chain. The read-only check attempts a `CREATE TABLE` that should be refused; if it succeeds, the table is dropped and the test fails. `ResetOnCloseBehaviourOnARealCluster` verifies pooled connection reset behaviour (`NoResetOnClose`). The introspection tests only read the catalogue, on a read-only session, and print what they find (schemas, columns, indexes and any query that fell back to a simpler form).
 
 ```sh
 STOAT_IT_CLUSTER=my-profile:ca-central-1:abcdefghijklmnopqrstuvwxyz dotnet test --project tests/Stoat.Data.Tests
@@ -91,7 +91,7 @@ dotnet format Stoat.slnx                       # fix
 | `src/Stoat.Data` | AWS SDK and Npgsql implementations: credentials, DSQL auth tokens, cluster listing, connections, catalogue introspection, query execution |
 | `tools/Stoat.TokenGen` | Build-time generator that turns the design tokens into Avalonia resources |
 | `tests/` | xUnit v3 test projects, including Avalonia headless UI tests |
-| `docs/` | Specification, architecture decision records and the dependency register |
+| `docs/` | Project site and dependency register |
 | `assets/` | Logo and application icons |
 | `licenses/` | Licence texts for bundled third-party assets |
 
@@ -114,7 +114,7 @@ GitHub Actions workflows live in [.github/workflows](.github/workflows):
   - `format`: `dotnet format --verify-no-changes`.
   - `publish`: self-contained builds for each supported runtime identifier, uploaded as `stoat-<rid>` (a tarball on macOS and Linux, to keep file permissions).
 - **Release** (`release.yml`), on a `vX.Y.Z` tag on a commit in `main`: packages every runtime with Velopack, attests build provenance, signs with cosign, generates and attests a CycloneDX SBOM, writes `SHA256SUMS` and drafts a GitHub release. Run it by hand on `main` for a dry run that uploads the same files as workflow artifacts without releasing. See [Releases](#releases).
-- **CodeQL** (`codeql.yml`): `security-and-quality` analysis of the C# code and of the workflows themselves, on pushes, pull requests and weekly.
+- **CodeQL** (`codeql.yml`): `security-and-quality` analysis of the C# code, site JavaScript and GitHub Actions workflows (excluding build output via `.github/codeql/codeql-config.yml`), on pushes, pull requests and weekly.
 - **Dependabot** (`.github/dependabot.yml`): weekly NuGet and GitHub Actions updates, with Avalonia, AWS SDK and test packages grouped.
 
 Every third-party action is pinned to a full commit SHA.
@@ -149,7 +149,7 @@ By hand:
 
 ```sh
 # Build provenance
-gh attestation verify stoat-v1.0.0-win-x64-Setup.exe --repo michaelsanford/Stoat
+gh attestation verify stoat-v1.0.0-win-x64-Setup.exe --repo michaelsanford/Stoat --signer-workflow michaelsanford/Stoat/.github/workflows/release.yml --source-ref refs/tags/v1.0.0
 
 # cosign signature: the identity is the release workflow at that tag
 cosign verify-blob   --bundle stoat-v1.0.0-win-x64-Setup.exe.bundle   --certificate-identity "https://github.com/michaelsanford/Stoat/.github/workflows/release.yml@refs/tags/v1.0.0"   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"   stoat-v1.0.0-win-x64-Setup.exe
@@ -167,9 +167,9 @@ git tag v1.0.0 && git push origin v1.0.0
 
 - Stoat never stores AWS credentials. It uses the AWS SDK default credential chain and your existing profiles in `~/.aws/config` and `~/.aws/credentials` (IAM Identity Center/SSO, assume-role, `credential_process` and static keys). Only connection metadata and preferences (theme, hidden profile names, code font, page size, auto-retry) are saved. SSO sign-in uses the AWS SDK, which keeps its token in the same cache as the AWS CLI (`~/.aws/sso/cache`).
 - DSQL authentication tokens are generated per connection and kept in memory only. Access keys, session tokens and auth tokens are never written to disk, logs or crash reports.
-- Connections to DSQL always use TLS with full certificate verification (`sslmode=verify-full`). There is no option to turn it off.
-- Connections marked PROD open read-only by default and require typed confirmation before running DML or DDL. On a read-only connection, writes and statements that would switch the session back to read-write are refused before anything is sent.
-- Query history is kept per connection on this machine only (`%LOCALAPPDATA%\Stoat\History`, `~/Library/Application Support/Stoat/History`, or `$XDG_DATA_HOME/stoat/history`). It holds statement text, with anything resembling a credential masked, and each run's outcome, time and row count. It never holds result data, and the History tab can clear it.
+- Connections to DSQL always use TLS with full certificate verification (`sslmode=verify-full`), certificate revocation checking (`CheckCertificateRevocation = true`), and endpoint host/region verification. There is no option to turn verification off.
+- Connections marked PROD open read-only by default and require typed confirmation before running DML, DDL, `DO`, `CALL` or `EXECUTE`. On a read-only connection, writes and statements that would switch the session back to read-write are refused before anything is sent, multi-statement semicolons are blocked, and session read-only state (`default_transaction_read_only`) is verified after state-altering statements.
+- Saved settings, connections, query history, structured logs and crash reports use restrictive directory/file permissions on Unix (`0700`/`0600`). Query history is kept per connection on this machine only (`%LOCALAPPDATA%\Stoat\History`, `~/Library/Application Support/Stoat/History`, or `$XDG_DATA_HOME/stoat/history`). It holds statement text, with anything resembling a credential masked, and each run's outcome, time and row count. It never holds result data, and the History tab can clear it.
 - Logs are structured JSON lines kept locally (`%LOCALAPPDATA%\Stoat\Logs`, `~/Library/Logs/Stoat`, or `$XDG_STATE_HOME/stoat/logs`); SQL text and result data are not logged at info level, and anything resembling a credential is redacted.
 - Crash reports: see [Crash reports](#crash-reports). Nothing is sent automatically.
 
@@ -184,7 +184,7 @@ A report holds the Stoat version, operating system, architecture, .NET version, 
 - **Everything works from the keyboard.** F6 and Shift+F6 move between the panes (Explorer, Editor, Results, a banner when one is showing, the status bar); they are also "Next pane" and "Previous pane" in the command palette. Tab moves within a pane; in the editor Tab indents, so F6 is the way out. Dialogs and the command palette keep Tab inside them; Esc closes them and puts focus back where it was. Esc also closes the profile switcher and the completion list. In the results grid the arrows move between cells, Home and End go to the first and last column (with Ctrl, the first and last cell), Page Up and Page Down change page, Enter or Space opens the JSON inspector and Ctrl+C copies the cell (Cmd on macOS).
 - **Focus is always visible.** Keyboard focus draws a 2px ring in the theme's focus colour on every control, including tree rows, tabs, dividers and the results grid; a mouse click does not.
 - **Screen readers** get a name for every control, including icon-only buttons, tabs, explorer rows ("Table sales.orders, about 1,200 rows"), the status bar's connection and token state, and the editor. The results grid reports itself as a data grid with a summary and the selected cell ("Results, 2 rows, 3 columns; row 1, column id: 42"), announced as you move. The run telemetry, notices, the write guard and the auth banner are live regions.
-- **Contrast** follows the rules in the design brief in every theme: text at least 4.5:1 on every surface and on the selection tint, interactive edges and the focus ring at least 3:1. Monokai keeps its canonical keyword pink (3.9:1) and comment grey (3.0:1) in the editor. Status colour is never the only signal: icons and labels go with it. A test checks the generated themes on every build.
+- **Contrast** follows the rules in the design brief in every theme: text at least 4.5:1 on every surface and on the selection tint, interactive edges and the focus ring at least 3:1. Monokai keeps its canonical keyword pink (3.9:1) and comment grey (3.0:1) in the editor and uses accent cyan for links on the project site (>= 4.5:1). Status colour is never the only signal: icons and labels go with it. A test checks the generated themes on every build.
 - **Reduced motion:** the only motion is the explorer chevron's turn and the spinners. Stoat follows the system setting (Windows Animation effects, macOS Reduce motion, GNOME animations) read at start-up; set `STOAT_REDUCE_MOTION=1` (or `0`) to override it, for example on other Linux desktops.
 
 ## Dependencies and licences

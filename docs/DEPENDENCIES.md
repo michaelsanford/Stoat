@@ -65,6 +65,6 @@ Approved by the owner on 2026-12-04:
 
 ## Rejected
 
-- **Avalonia.Controls.TreeDataGrid.** Now part of the commercial Avalonia Accelerate Pro offering; the MIT-licensed original repository is archived and no longer maintained. Replaced by Avalonia.Controls.DataGrid for results and a virtualised `TreeView` for the explorer (see [ADR 0001](adr/0001-ui-stack.md)).
+- **Avalonia.Controls.TreeDataGrid.** Now part of the commercial Avalonia Accelerate Pro offering; the MIT-licensed original repository is archived and no longer maintained. Replaced by custom Skia-drawn `ResultsGrid` for results and a virtualised flat `ListBox` in `ExplorerView` for the explorer.
 - **FluentAssertions.** Commercial licence from version 8. Tests use xUnit's built-in assertions instead.
 - **Microsoft.Testing.Extensions.CodeCoverage.** Proprietary Microsoft .NET Library licence (checked 2026-12-05 in the 18.12.0 package). Coverage uses coverlet.MTP (MIT) instead.

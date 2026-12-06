@@ -331,14 +331,14 @@ Harbour Analytics,265,64118.72,2026-12-04T22:17:40-05:00</pre>
       <ul class="feat flush">
         <li data-i18n="sec.l1"><b data-i18n="sec.l1B">No stored credentials.</b> Authentication goes through the AWS SDK default credential chain and your existing profiles. SSO tokens stay in the AWS CLI's own cache, <code>~/.aws/sso/cache</code>.</li>
         <li data-i18n="sec.l2"><b data-i18n="sec.l2B">Auth tokens in memory.</b> DSQL tokens are generated per connection (15 minutes by default, up to one week) and never written to disk, logs or crash reports.</li>
-        <li data-i18n="sec.l3"><b data-i18n="sec.l3B">TLS always verified.</b> Every connection uses <code>sslmode=verify-full</code>, with no option to turn it off.</li>
-        <li data-i18n="sec.l4"><b data-i18n="sec.l4B">Read-only enforced client-side.</b> On a read-only connection, writes and escapes such as <code>SET SESSION CHARACTERISTICS</code>, <code>RESET ALL</code> or <code>set_config(…transaction_read_only…)</code> are refused before anything is sent.</li>
+        <li data-i18n="sec.l3"><b data-i18n="sec.l3B">TLS always verified.</b> Every connection uses <code>sslmode=verify-full</code> with certificate revocation checking, with no option to turn it off.</li>
+        <li data-i18n="sec.l4"><b data-i18n="sec.l4B">Read-only enforced client-side.</b> On a read-only connection, writes and escapes such as <code>SET SESSION CHARACTERISTICS</code>, <code>RESET ALL</code> or <code>set_config(…transaction_read_only…)</code> are refused before anything is sent, and session state is verified afterwards.</li>
       </ul>
       <ul class="feat flush">
         <li data-i18n="sec.l5"><b data-i18n="sec.l5B">Signed releases.</b> Each installer has a keyless cosign signature (Sigstore, GitHub OIDC) and GitHub build provenance from the release workflow.</li>
         <li data-i18n="sec.l6"><b data-i18n="sec.l6B">SBOM and checksums.</b> A CycloneDX SBOM attested against each installer, and an attested <code>SHA256SUMS</code> covering every asset.</li>
         <li data-i18n="sec.l7"><b data-i18n="sec.l7B">Supply chain.</b> MIT, Apache-2.0, BSD or MPL-2.0 dependencies only, with committed lock files and locked restore in CI. Every GitHub Action pinned to a commit SHA.</li>
-        <li data-i18n="sec.l8"><b data-i18n="sec.l8B">Analysis.</b> CodeQL on the C# code and the workflows, Dependabot, secret scanning with push protection.</li>
+        <li data-i18n="sec.l8"><b data-i18n="sec.l8B">Analysis.</b> CodeQL on the C# code, site scripts and workflows, Dependabot, secret scanning with push protection.</li>
       </ul>
     </div>
 
@@ -358,7 +358,9 @@ Harbour Analytics,265,64118.72,2026-12-04T22:17:40-05:00</pre>
 ./Verify-Release.ps1 -Tag <span class="ver">v1.0.0</span> -Rid linux-x64
 
 <span data-i18n="sec.byHand" class="cm"># Or by hand</span>
-gh attestation verify stoat-<span class="ver">v1.0.0</span>-win-x64-Setup.exe --repo michaelsanford/Stoat
+gh attestation verify stoat-<span class="ver">v1.0.0</span>-win-x64-Setup.exe --repo michaelsanford/Stoat \
+  --signer-workflow michaelsanford/Stoat/.github/workflows/release.yml \
+  --source-ref refs/tags/<span class="ver">v1.0.0</span>
 cosign verify-blob --bundle stoat-<span class="ver">v1.0.0</span>-win-x64-Setup.exe.bundle \
   --certificate-identity "https://github.com/michaelsanford/Stoat/.github/workflows/release.yml@refs/tags/<span class="ver">v1.0.0</span>" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
