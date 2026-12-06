@@ -110,10 +110,55 @@ GitHub Actions workflows live in [.github/workflows](.github/workflows):
   - `build-test`: locked restore, Release build and all tests on Windows, macOS, Linux x64 and Linux arm64. TRX test results and Cobertura coverage are uploaded per runner as `test-results-<runner>`.
   - `format`: `dotnet format --verify-no-changes`.
   - `publish`: self-contained builds for each supported runtime identifier, uploaded as `stoat-<rid>` (a tarball on macOS and Linux, to keep file permissions).
+- **Release** (`release.yml`), on a `vX.Y.Z` tag on a commit in `main`: packages every runtime with Velopack, attests build provenance, signs with cosign, generates and attests a CycloneDX SBOM, writes `SHA256SUMS` and drafts a GitHub release. Run it by hand on `main` for a dry run that uploads the same files as workflow artifacts without releasing. See [Releases](#releases).
 - **CodeQL** (`codeql.yml`): `security-and-quality` analysis of the C# code and of the workflows themselves, on pushes, pull requests and weekly.
 - **Dependabot** (`.github/dependabot.yml`): weekly NuGet and GitHub Actions updates, with Avalonia, AWS SDK and test packages grouped.
 
 Every third-party action is pinned to a full commit SHA.
+
+## Releases
+
+Each release on the [releases page](https://github.com/michaelsanford/Stoat/releases) has, for every runtime:
+
+| Platform | Installer | Portable |
+| --- | --- | --- |
+| Windows (x64, arm64) | `stoat-<tag>-win-<arch>-Setup.exe`: installs per user, no administrator rights needed, with Start menu and desktop shortcuts | `stoat-<tag>-win-<arch>-Portable.zip` |
+| macOS 14 and later (Apple silicon, Intel) | `stoat-<tag>-osx-<arch>-Setup.pkg` | `stoat-<tag>-osx-<arch>-Portable.zip` (Stoat.app) |
+| Linux (x64, arm64) | `stoat-<tag>-linux-<arch>.AppImage`: mark it executable and run it | |
+
+Installers are built with [Velopack](https://velopack.io/). They are not code-signed with a platform certificate, so Windows SmartScreen may warn on first run (More info, then Run anyway) and macOS Gatekeeper blocks the first launch (open System Settings, Privacy and Security, then Open Anyway). Instead, every release is signed and attested so you can check it came from this repository's release workflow:
+
+- **cosign keyless signature**: a `.bundle` next to each installer and the SBOM (Sigstore, GitHub OIDC, no long-lived keys).
+- **GitHub build provenance**: each installer, the SBOM and `SHA256SUMS` are attested; `SHA256SUMS` covers every asset, so every file has provenance.
+- **CycloneDX SBOM** (`stoat-<tag>-sbom.cdx.json`), also attested against each installer.
+
+### Verifying a release
+
+[`Verify-Release.ps1`](Verify-Release.ps1) (PowerShell 7) downloads the assets for your platform and runs every check: checksums, provenance, signatures and the SBOM. It needs [`gh`](https://cli.github.com/) and [`cosign`](https://docs.sigstore.dev/cosign/system_config/installation/) on `PATH` (`winget install GitHub.cli sigstore.cosign`, or `brew install gh cosign`); install `CycloneDX.CLI` as well for formal SBOM schema validation.
+
+```powershell
+./Verify-Release.ps1                              # latest release, this machine's runtime
+./Verify-Release.ps1 -Tag v1.0.0 -Rid linux-x64   # a specific tag and runtime
+./Verify-Release.ps1 -All                         # every runtime (about 1 GB)
+```
+
+By hand:
+
+```sh
+# Build provenance
+gh attestation verify stoat-v1.0.0-win-x64-Setup.exe --repo michaelsanford/Stoat
+
+# cosign signature: the identity is the release workflow at that tag
+cosign verify-blob   --bundle stoat-v1.0.0-win-x64-Setup.exe.bundle   --certificate-identity "https://github.com/michaelsanford/Stoat/.github/workflows/release.yml@refs/tags/v1.0.0"   --certificate-oidc-issuer "https://token.actions.githubusercontent.com"   stoat-v1.0.0-win-x64-Setup.exe
+```
+
+### Making a release
+
+Tag a commit on `main` and push the tag; the workflow refuses tags that are not `vX.Y.Z` or not on `main`, and leaves the release as a draft to review and publish.
+
+```sh
+git tag v1.0.0 && git push origin v1.0.0
+```
 
 ## Security
 

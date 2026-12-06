@@ -12,3 +12,5 @@ TestResults/
 coverage*.xml
 .DS_Store
 Thumbs.db
+releases/
+downloads/

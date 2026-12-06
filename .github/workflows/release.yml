@@ -1,0 +1,339 @@
+name: Release
+
+# Trigger: tag a commit on main, then push the tag:
+#   git tag v1.2.3 && git push origin v1.2.3
+# A manual run (workflow_dispatch) on main builds, signs and uploads everything as workflow artifacts
+# with a 0.0.1-dry.<run> version, without creating a release.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CI: "true"
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  AVALONIA_TELEMETRY_OPTOUT: "1"
+  # The ref reaches shell steps through the environment rather than inline ${{ }} expressions, which are
+  # pasted into the script before the shell parses it; git allows $, ( and backticks in tag names.
+  REF_NAME: ${{ github.ref_name }}
+  REF_TYPE: ${{ github.ref_type }}
+
+jobs:
+  # Releases come only from commits on main, with a vX.Y.Z tag.
+  guard:
+    name: Check the ref
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      label: ${{ steps.version.outputs.label }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the commit is on main
+        run: |
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$REF_NAME is not on main; refusing to release."
+            exit 1
+          fi
+
+      - name: Work out the version
+        id: version
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [[ "$REF_TYPE" == "tag" ]]; then
+            [[ "$REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo "::error::tag '$REF_NAME' is not vX.Y.Z"; exit 1; }
+            version="${BASH_REMATCH[1]}"
+            label="$REF_NAME"
+          else
+            version="0.0.1-dry.${RUN_NUMBER}"
+            label="dry-${RUN_NUMBER}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "label=$label" >> "$GITHUB_OUTPUT"
+          echo "Version $version ($label)"
+
+  package:
+    name: Package (${{ matrix.rid }})
+    needs: guard
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write     # cosign keyless signing and provenance attestation
+      attestations: write # actions/attest-build-provenance
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            runner: windows-latest
+          - rid: win-arm64
+            runner: windows-11-arm
+          - rid: osx-arm64
+            runner: macos-latest
+          # Intel macOS runners are being retired; a self-contained, non-AOT publish cross-builds from Apple silicon.
+          - rid: osx-x64
+            runner: macos-latest
+          - rid: linux-x64
+            runner: ubuntu-latest
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+    env:
+      RID: ${{ matrix.rid }}
+      VERSION: ${{ needs.guard.outputs.version }}
+      LABEL: ${{ needs.guard.outputs.label }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No package cache: a tag build must not restore a cache written by another run.
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: |
+          dotnet restore src/Stoat.App --locked-mode
+          dotnet tool restore
+
+      - name: Publish
+        run: >-
+          dotnet publish src/Stoat.App
+          -c Release
+          -r "$RID"
+          --self-contained
+          --no-restore
+          -p:Version="$VERSION"
+          -o "publish/$RID"
+
+      # Velopack builds the installer for each platform: Setup.exe and a portable zip on Windows,
+      # a .pkg and a portable .app zip on macOS, an AppImage on Linux. Code signing is not configured;
+      # releases are signed with cosign below instead.
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        run: >-
+          dotnet vpk pack
+          --packId Stoat
+          --packVersion "$VERSION"
+          --packTitle Stoat
+          --packAuthors "Michael Sanford"
+          --packDir "publish/$RID"
+          --mainExe Stoat.App.exe
+          --icon assets/logo/icons/stoat.ico
+          --channel "$RID"
+          --runtime "$RID"
+          --outputDir "releases/$RID"
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          plist="$(< packaging/macos/Info.plist)"
+          plist="${plist//'${VERSION}'/${VERSION%%-*}}"
+          plist="${plist//'${BUILD}'/${GITHUB_RUN_NUMBER}}"
+          printf '%s\n' "$plist" > Info.plist
+          dotnet vpk pack \
+            --packId Stoat \
+            --packVersion "$VERSION" \
+            --packTitle Stoat \
+            --packAuthors "Michael Sanford" \
+            --packDir "publish/$RID" \
+            --mainExe Stoat.App \
+            --icon assets/logo/icons/stoat.icns \
+            --bundleId io.github.michaelsanford.stoat \
+            --plist Info.plist \
+            --channel "$RID" \
+            --runtime "$RID" \
+            --outputDir "releases/$RID"
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: >-
+          dotnet vpk pack
+          --packId Stoat
+          --packVersion "$VERSION"
+          --packTitle Stoat
+          --packAuthors "Michael Sanford"
+          --packDir "publish/$RID"
+          --mainExe Stoat.App
+          --icon packaging/linux/icons/hicolor/512x512/apps/stoat.png
+          --categories "Development;Database"
+          --channel "$RID"
+          --runtime "$RID"
+          --outputDir "releases/$RID"
+
+      # Every file Velopack wrote is renamed to carry the version and runtime (stoat-v1.2.3-win-x64-Setup.exe),
+      # except the update feed files, which Velopack looks up by name.
+      - name: Collect the installers
+        run: |
+          mkdir -p out
+          shopt -s nullglob
+          for f in "releases/$RID"/*; do
+            name="$(basename "$f")"
+            case "$name" in
+              *-Setup.exe|*-Setup.pkg|*-Portable.zip|*.AppImage)
+                ext="${name#Stoat-${RID}}"
+                ext="${ext#Stoat}"
+                cp "$f" "out/stoat-${LABEL}-${RID}${ext}" ;;
+              *)
+                cp "$f" "out/$name" ;;
+            esac
+          done
+          ls -l out
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/stoat-*
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign with cosign (keyless, GitHub OIDC)
+        run: |
+          for f in out/stoat-*; do
+            cosign sign-blob --yes "$f" --bundle "$f.bundle"
+          done
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.rid }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  sbom:
+    name: SBOM
+    needs: [guard, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      LABEL: ${{ needs.guard.outputs.label }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Generate CycloneDX SBOM
+        run: |
+          dotnet restore src/Stoat.App --locked-mode
+          dotnet tool restore
+          dotnet CycloneDX src/Stoat.App/Stoat.App.csproj -o sbom -fn "stoat-${LABEL}-sbom.cdx.json" -F Json
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: sbom/stoat-*-sbom.cdx.json
+
+      # Binds the SBOM to the installers themselves, so
+      # gh attestation verify --predicate-type https://cyclonedx.org/bom works on each installer.
+      - name: Download the installers the SBOM describes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          path: packages/
+          merge-multiple: true
+
+      - name: Attest SBOM against the installers
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: |
+            packages/stoat-*-Setup.exe
+            packages/stoat-*-Setup.pkg
+            packages/stoat-*.AppImage
+            packages/stoat-*-Portable.zip
+          sbom-path: sbom/stoat-${{ needs.guard.outputs.label }}-sbom.cdx.json
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign with cosign (keyless, GitHub OIDC)
+        run: |
+          f="sbom/stoat-${LABEL}-sbom.cdx.json"
+          cosign sign-blob --yes "$f" --bundle "$f.bundle"
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Draft the release
+    needs: [guard, package, sbom]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write     # attestation of SHA256SUMS
+      attestations: write
+    steps:
+      - name: Download every artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: assets/
+          merge-multiple: true
+
+      # Covers every asset, including the Velopack update feed files that carry no signature of their own.
+      - name: Write SHA256SUMS
+        working-directory: assets
+        run: sha256sum -- * > SHA256SUMS
+
+      - name: Attest every release asset
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: assets/SHA256SUMS
+
+      - name: Create the draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release create "$REF_NAME" assets/* \
+            --repo "$REPO" \
+            --title "$REF_NAME" \
+            --generate-notes \
+            --draft
+
+      - name: Upload (dry run)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dry-run
+          path: assets/*
+          retention-days: 7
