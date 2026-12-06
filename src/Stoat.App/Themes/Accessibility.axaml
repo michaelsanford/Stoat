@@ -1,0 +1,48 @@
+<!--
+  Focus rings and reduced motion, for every view. BRAND: "Focus is always a 2px border-focus ring." Avalonia shows a
+  control's FocusAdorner only when focus arrives by keyboard (Tab, arrows, F6), which is :focus-visible; a click never
+  draws it. Included from App.axaml after Controls.axaml so these setters win.
+-->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctl="using:Stoat.App.Controls"
+        xmlns:ae="using:AvaloniaEdit.Editing">
+
+  <!-- Default: a ring 3px outside the control (1px gap), on the small radius. -->
+  <Style Selector=":is(Control)">
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <Border Classes="focus-ring"
+                BorderBrush="{DynamicResource BorderFocusBrush}"
+                BorderThickness="2"
+                CornerRadius="{StaticResource RadiusSm}"
+                Margin="-3" />
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+
+  <!--
+    Rows, tabs and panes sit edge to edge or fill a clipped viewport: the ring goes inside them, square, so it is
+    neither clipped away nor drawn over a neighbour.
+  -->
+  <Style Selector="ListBoxItem, TabStripItem, TabItem, ComboBoxItem, MenuItem, TreeViewItem, Button.history-row, ae|TextArea">
+    <Setter Property="FocusAdorner">
+      <FocusAdornerTemplate>
+        <Border Classes="focus-ring"
+                BorderBrush="{DynamicResource BorderFocusBrush}"
+                BorderThickness="2"
+                CornerRadius="0" />
+      </FocusAdornerTemplate>
+    </Setter>
+  </Style>
+
+  <!-- The results grid draws its own ring around the visible viewport. -->
+  <Style Selector="ctl|ResultsGrid">
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+
+  <!-- Reduced motion (Services/ReducedMotion): the spinner rests and the chevron snaps. -->
+  <Style Selector=":is(TopLevel).reduce-motion ctl|Spinner">
+    <Setter Property="IsAnimated" Value="False" />
+  </Style>
+</Styles>

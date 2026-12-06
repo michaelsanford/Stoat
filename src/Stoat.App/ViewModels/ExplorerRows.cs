@@ -101,7 +101,7 @@ public sealed class SchemaRow(string key, string parentKey, SchemaSummary schema
     public bool IsLocked => !Schema.HasUsage;
 
     public override string AutomationName =>
-        $"Schema {Schema.Name}, " + (IsLocked ? "no access" : $"{Schema.TableCount} tables");
+        $"Schema {Schema.Name}, " + (IsLocked ? "no access" : $"{CountText} {(Schema.TableCount == 1 ? "table" : "tables")}");
 }
 
 /// <summary>A table or view with its row estimate.</summary>
@@ -119,7 +119,7 @@ public sealed class TableRow(string key, string parentKey, TableSummary table, s
 
     public override string AutomationName =>
         $"{(IsView ? "View" : "Table")} {Table.Schema}.{Table.Name}"
-        + (Table.RowEstimate is { } n ? $", about {n} rows" : string.Empty)
+        + (Table.RowEstimate is { } n ? $", about {n.ToString("N0", CultureInfo.GetCultureInfo("en-CA"))} rows" : string.Empty)
         + ". Enter opens it in a new tab";
 }
 

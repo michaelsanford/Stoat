@@ -27,6 +27,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private readonly IUiDispatcher _dispatcher;
     private int _paletteRefreshPosted;
     private readonly IQueryExecutorFactory _executors;
+    private readonly SettingsService _settings;
+    private readonly CodeFontService _fonts;
     private ITokenSession? _session;
     private QueryHost? _host;
     private SchemaCatalog? _attached;
@@ -45,7 +47,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
         CommandPaletteViewModel palette,
         ExecutionViewModel execution,
         IQueryExecutorFactory executors,
-        IUiDispatcher dispatcher)
+        IUiDispatcher dispatcher,
+        CrashNoticeViewModel crash,
+        SettingsService settings,
+        CodeFontService fonts)
     {
         ArgumentNullException.ThrowIfNull(themes);
         ArgumentNullException.ThrowIfNull(profiles);
@@ -61,6 +66,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(execution);
         ArgumentNullException.ThrowIfNull(executors);
         ArgumentNullException.ThrowIfNull(dispatcher);
+        ArgumentNullException.ThrowIfNull(crash);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(fonts);
         Themes = themes;
         Profiles = profiles;
         Connections = connections;
@@ -75,6 +83,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Execution = execution;
         _executors = executors;
         _dispatcher = dispatcher;
+        Crash = crash;
+        _settings = settings;
+        _fonts = fonts;
 
         Themes.PropertyChanged += OnThemesChanged;
         Profiles.ClusterChosen += OnClusterChosen;
@@ -142,11 +153,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Run, Explain and Cancel, the results and the history.</summary>
     public ExecutionViewModel Execution { get; }
 
+    /// <summary>The "Stoat closed unexpectedly" banner after a crash.</summary>
+    public CrashNoticeViewModel Crash { get; }
+
     /// <summary>Raised to move focus to the explorer's filter box (Ctrl+Shift+F).</summary>
     public event EventHandler? FocusExplorerFilterRequested;
 
     /// <summary>Raised to move focus to the object tree.</summary>
     public event EventHandler? FocusExplorerRequested;
+
+    /// <summary>Raised to move focus to the next (+1) or previous (-1) pane: F6 and Shift+F6, or the palette.</summary>
+    public event EventHandler<int>? CyclePaneRequested;
+
+    public static string NextPaneKeys => "F6";
+
+    public static string PreviousPaneKeys => "Shift+F6";
 
     /// <summary>Name of the active theme, shown on the status bar button that cycles themes.</summary>
     public string ThemeName => Themes.Current.Name;
@@ -193,7 +214,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsDialogOpen))]
     public partial ConnectionFormViewModel? Dialog { get; private set; }
 
-    public bool IsDialogOpen => Dialog is not null;
+    public bool IsDialogOpen => Dialog is not null || SettingsDialog is not null;
+
+    /// <summary>The Settings dialog while open.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDialogOpen), nameof(IsSettingsOpen))]
+    public partial SettingsViewModel? SettingsDialog { get; private set; }
+
+    public bool IsSettingsOpen => SettingsDialog is not null;
+
+    public static string SettingsKeys => SettingsViewModel.OpenKeys;
 
     /// <summary>No saved connections yet: the explorer lists discovered profiles instead of an empty wizard.</summary>
     public bool ShowZeroConfig => Connections.IsEmpty;
@@ -281,6 +311,31 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private void CycleTheme() => Themes.ApplyNext();
 
+    /// <summary>Ctrl+, / Cmd+, and the palette's Settings command. Changes apply as they are made.</summary>
+    [RelayCommand]
+    public void OpenSettings()
+    {
+        if (IsDialogOpen)
+        {
+            return;
+        }
+
+        Profiles.Close();
+        Queries.Completion.Close();
+        Palette.Close();
+        var settings = new SettingsViewModel(_settings, Themes, _fonts, _dispatcher);
+        settings.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(SettingsDialog, settings))
+            {
+                SettingsDialog = null;
+            }
+
+            settings.Dispose();
+        };
+        SettingsDialog = settings;
+    }
+
     /// <summary>Ctrl+K / Cmd+K.</summary>
     [RelayCommand]
     private void OpenCommandPalette()
@@ -333,11 +388,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
             new(CommandGroup.Connection, "Switch AWS profile or cluster", string.Empty, "IconUser", ToggleSwitcher),
             new(CommandGroup.Connection, "Edit connection", string.Empty, "IconEdit", () => Connections.RequestEdit(Connections.Active!), HasActive),
             new(CommandGroup.Connection, "Refresh schema", string.Empty, "IconRefresh", Explorer.Refresh, HasActive),
+            new(CommandGroup.View, "Settings", SettingsKeys, "IconGear", OpenSettings),
             new(CommandGroup.View, "Change theme", string.Empty, "IconSun", Themes.ApplyNext),
             new(CommandGroup.View, "Filter objects", FilterKeys, "IconSearch", FocusExplorerFilter),
             new(CommandGroup.View, "Focus explorer", string.Empty, "IconSchema", () => FocusExplorerRequested?.Invoke(this, EventArgs.Empty)),
             new(CommandGroup.View, "Focus editor", string.Empty, "IconTerminal", () => Queries.Selected?.RequestFocus(), HasTab),
+            new(CommandGroup.View, "Next pane", NextPaneKeys, "IconChevron", () => CyclePaneRequested?.Invoke(this, 1)),
+            new(CommandGroup.View, "Previous pane", PreviousPaneKeys, "IconChevron", () => CyclePaneRequested?.Invoke(this, -1)),
             new(CommandGroup.View, "Collapse explorer", string.Empty, "IconFolder", Explorer.CollapseAll),
+            new(CommandGroup.View, "Open crash reports folder", string.Empty, "IconFolder", () => _ = Crash.OpenFolderOnlyAsync()),
             new(CommandGroup.Results, "Show results", string.Empty, "IconTable", () => ResultsTabIndex = 0),
             new(CommandGroup.Results, "Show messages", string.Empty, "IconInfo", () => ResultsTabIndex = 1),
             new(CommandGroup.Results, "Show plan", string.Empty, "IconExplain", () => ResultsTabIndex = 2),

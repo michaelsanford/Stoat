@@ -73,6 +73,18 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
 
     public string? RoleText => Connection is { } c ? "role " + c.DbUser : null;
 
+    /// <summary>The status bar's connection segment as one spoken line, e.g. "Profile acme-dev, region ca-central-1, cluster ..., PROD, role admin".</summary>
+    public string StatusAutomationName =>
+        $"Profile {ProfileText}, region {RegionText}, cluster {ClusterText}"
+        + (Environment switch
+        {
+            EnvironmentKind.Prod => ", production",
+            EnvironmentKind.Staging => ", staging",
+            EnvironmentKind.Dev => ", development",
+            _ => string.Empty,
+        })
+        + (RoleText is { } role ? ", " + role : string.Empty);
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasToken), nameof(TokenTone), nameof(IsRefreshing), nameof(IsTokenWarning), nameof(IsTokenError), nameof(TokenAutomationName))]
     public partial TokenState State { get; private set; }
@@ -205,6 +217,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ClusterText));
         OnPropertyChanged(nameof(Environment));
         OnPropertyChanged(nameof(RoleText));
+        OnPropertyChanged(nameof(StatusAutomationName));
         OnPropertyChanged(nameof(CliCommand));
         if (session is null)
         {

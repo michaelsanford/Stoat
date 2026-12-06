@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Stoat.App.Services;
 using Stoat.App.ViewModels;
 
 namespace Stoat.App.Views;
@@ -25,6 +26,7 @@ public partial class MainWindow : Window
         PaletteList.AddHandler(PointerReleasedEvent, OnPaletteRowReleased, RoutingStrategies.Bubble);
         EditorTabItems.AddHandler(PointerReleasedEvent, OnTabReleased, RoutingStrategies.Tunnel);
         EditorTabItems.AddHandler(KeyDownEvent, OnTabStripKeyDown, RoutingStrategies.Bubble);
+        ReducedMotion.Attach(this);
     }
 
     public MainWindow(MainWindowViewModel viewModel)
@@ -51,6 +53,7 @@ public partial class MainWindow : Window
             _vm.Execution.PropertyChanged -= OnExecutionChanged;
             _vm.FocusExplorerFilterRequested -= OnFocusFilterRequested;
             _vm.FocusExplorerRequested -= OnFocusExplorerRequested;
+            _vm.CyclePaneRequested -= OnCyclePaneRequested;
         }
 
         _vm = DataContext as MainWindowViewModel;
@@ -66,10 +69,12 @@ public partial class MainWindow : Window
         _vm.Execution.PropertyChanged += OnExecutionChanged;
         _vm.FocusExplorerFilterRequested += OnFocusFilterRequested;
         _vm.FocusExplorerRequested += OnFocusExplorerRequested;
+        _vm.CyclePaneRequested += OnCyclePaneRequested;
 
         // Ctrl on Windows and Linux, Cmd on macOS.
         var modifiers = Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
         _bindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.K, modifiers), Command = _vm.OpenCommandPaletteCommand });
+        _bindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.OemComma, modifiers), Command = _vm.OpenSettingsCommand });
         _bindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.N, modifiers | KeyModifiers.Shift), Command = _vm.NewConnectionCommand });
         _bindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.T, modifiers), Command = _vm.NewTabCommand });
         _bindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.W, modifiers), Command = _vm.CloseTabCommand });
@@ -88,7 +93,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_vm is not null && !_vm.IsDialogOpen && !_vm.Palette.IsOpen && HandleRunKeys(_vm, e))
+        if (_vm is not null && !_vm.IsDialogOpen && !_vm.Palette.IsOpen && (HandleRunKeys(_vm, e) || HandlePaneKeys(e)))
         {
             e.Handled = true;
             return;
@@ -142,6 +147,11 @@ public partial class MainWindow : Window
 
     private void OnPaletteChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(CommandPaletteViewModel.Highlighted))
+        {
+            DescribeHighlightedPaletteRow();
+        }
+
         if (e.PropertyName != nameof(CommandPaletteViewModel.IsOpen) || _vm is null)
         {
             return;
@@ -149,13 +159,14 @@ public partial class MainWindow : Window
 
         if (_vm.Palette.IsOpen)
         {
+            RememberPaletteReturn();
             Dispatcher.UIThread.Post(() =>
             {
                 PaletteInput.Focus(NavigationMethod.Tab);
                 PaletteInput.CaretIndex = PaletteInput.Text?.Length ?? 0;
             }, DispatcherPriority.Input);
         }
-        else if (_vm.Queries.Selected is { } tab)
+        else if (!Restore(ref _paletteReturn) && _vm.Queries.Selected is { } tab)
         {
             tab.RequestFocus();
         }
@@ -257,10 +268,20 @@ public partial class MainWindow : Window
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MainWindowViewModel.IsDialogOpen) && _vm?.IsDialogOpen == false)
+        if (e.PropertyName == nameof(MainWindowViewModel.IsDialogOpen) && _vm?.IsDialogOpen == true)
         {
-            // Return focus to the shell when the dialog closes.
-            Dispatcher.UIThread.Post(() => ContextButton.Focus(NavigationMethod.Tab), DispatcherPriority.Input);
+            RememberDialogReturn();
+        }
+        else if (e.PropertyName == nameof(MainWindowViewModel.IsDialogOpen) && _vm?.IsDialogOpen == false)
+        {
+            // Return focus where it was before the dialog, or to the shell.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!Restore(ref _dialogReturn))
+                {
+                    ContextButton.Focus(NavigationMethod.Tab);
+                }
+            }, DispatcherPriority.Input);
         }
     }
 

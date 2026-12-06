@@ -1,0 +1,102 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Stoat.App.ViewModels"
+             xmlns:ctl="using:Stoat.App.Controls"
+             xmlns:th="using:Stoat.App.Themes"
+             x:Class="Stoat.App.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel"
+             KeyboardNavigation.TabNavigation="Cycle">
+  <!-- Preferences. Every change applies at once and is saved; Esc or Done closes. -->
+  <Border x:Name="SettingsFrame" Classes="pop" Width="460" HorizontalAlignment="Center" VerticalAlignment="Top">
+    <DockPanel>
+      <Border DockPanel.Dock="Top" Classes="dialog-h">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Space2}">
+          <ctl:Icon Grid.Column="0" Foreground="{DynamicResource TextEmphasisBrush}" Data="{StaticResource IconGear}" VerticalAlignment="Center" />
+          <TextBlock x:Name="SettingsTitle" Grid.Column="1" Classes="ui-title emphasis" VerticalAlignment="Center" Text="Settings" />
+          <Button Grid.Column="2" Classes="st icon ghost" Command="{Binding CloseCommand}"
+                  AutomationProperties.Name="Close settings" ToolTip.Tip="Close (Esc)">
+            <ctl:Icon Width="14" Height="14" Data="{StaticResource IconClose}" />
+          </Button>
+        </Grid>
+      </Border>
+
+      <Border DockPanel.Dock="Bottom" Classes="dialog-f">
+        <DockPanel>
+          <Button x:Name="DoneButton" DockPanel.Dock="Right" Classes="st primary" Command="{Binding CloseCommand}"
+                  AutomationProperties.Name="Done" Content="Done" />
+          <TextBlock Classes="hint" VerticalAlignment="Center" Text="Changes apply at once and are saved." />
+        </DockPanel>
+      </Border>
+
+      <StackPanel x:Name="SettingsBody" Margin="16" Spacing="{StaticResource Space4}">
+
+        <!-- Appearance -->
+        <StackPanel Spacing="{StaticResource Space3}">
+          <TextBlock Classes="ui-label muted" Text="APPEARANCE" />
+          <StackPanel Spacing="{StaticResource Space1}">
+            <TextBlock Classes="label" Text="Theme" />
+            <ComboBox x:Name="ThemeBox" Classes="st" HorizontalAlignment="Stretch"
+                      ItemsSource="{x:Static vm:SettingsViewModel.Themes}" SelectedItem="{Binding SelectedTheme}"
+                      AutomationProperties.Name="Theme">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="th:StoatTheme">
+                  <TextBlock Text="{Binding Name}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
+          <Grid ColumnDefinitions="*,96" ColumnSpacing="{StaticResource Space4}">
+            <StackPanel Grid.Column="0" Spacing="{StaticResource Space1}">
+              <TextBlock Classes="label" Text="Code font" />
+              <ComboBox x:Name="FontBox" Classes="st" HorizontalAlignment="Stretch"
+                        ItemsSource="{Binding Fonts}" SelectedItem="{Binding SelectedFont}"
+                        AutomationProperties.Name="Code font"
+                        AutomationProperties.HelpText="Used in the SQL editor and the results grid">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:FontOption">
+                    <TextBlock Text="{Binding Label}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="{StaticResource Space1}">
+              <TextBlock Classes="label" Text="Size" />
+              <ComboBox x:Name="FontSizeBox" Classes="st" HorizontalAlignment="Stretch"
+                        ItemsSource="{x:Static vm:SettingsViewModel.FontSizes}" SelectedItem="{Binding SelectedFontSize}"
+                        AutomationProperties.Name="Code font size in points" />
+            </StackPanel>
+          </Grid>
+          <TextBlock Classes="hint" Text="Used in the SQL editor and the results grid. Installed monospaced fonts are listed after the bundled one." />
+        </StackPanel>
+
+        <!-- Results -->
+        <StackPanel Spacing="{StaticResource Space3}">
+          <TextBlock Classes="ui-label muted" Text="RESULTS" />
+          <StackPanel Spacing="{StaticResource Space1}">
+            <TextBlock Classes="label" Text="Rows per page" />
+            <ComboBox x:Name="PageSizeSettingBox" Classes="st" Width="120" HorizontalAlignment="Left"
+                      ItemsSource="{x:Static vm:SettingsViewModel.PageSizes}" SelectedItem="{Binding SelectedPageSize}"
+                      AutomationProperties.Name="Default rows per results page" />
+            <TextBlock Classes="hint" Text="Applies to new results. Each grid can still change its own page size." />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Conflicts -->
+        <StackPanel Spacing="{StaticResource Space3}">
+          <TextBlock Classes="ui-label muted" Text="CONFLICTS" />
+          <CheckBox x:Name="AutoRetryBox" Classes="st" IsChecked="{Binding AutoRetry}"
+                    Content="Retry optimistic-concurrency conflicts (40001) automatically"
+                    AutomationProperties.Name="Retry optimistic-concurrency conflicts automatically" />
+          <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}" IsEnabled="{Binding AutoRetry}">
+            <TextBlock Classes="label" VerticalAlignment="Center" Text="Retries at most" />
+            <ComboBox x:Name="RetryAttemptsBox" Classes="st" Width="72"
+                      ItemsSource="{x:Static vm:SettingsViewModel.RetryAttemptOptions}" SelectedItem="{Binding RetryAttempts}"
+                      AutomationProperties.Name="Automatic retries at most" />
+          </StackPanel>
+          <TextBlock Classes="hint"
+                     Text="Only when running again cannot repeat committed work: a single statement, or one explicit transaction that was rolled back. Waits briefly between tries; Esc cancels." />
+        </StackPanel>
+      </StackPanel>
+    </DockPanel>
+  </Border>
+</UserControl>

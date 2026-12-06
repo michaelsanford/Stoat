@@ -95,6 +95,21 @@ public sealed partial class QueryRunViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(TelemetryText), nameof(IsSlow), nameof(ElapsedText))]
     public partial TimeSpan Elapsed { get; set; }
 
+    /// <summary>Automatic retries after 40001 conflicts so far (see <see cref="ConflictRetry"/>).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TelemetryText), nameof(HasRetried), nameof(RetryText))]
+    public partial int Retries { get; set; }
+
+    public bool HasRetried => Retries > 0;
+
+    /// <summary>"Retried once", "Retried 2 times"; empty before any retry.</summary>
+    public string RetryText => Retries switch
+    {
+        0 => string.Empty,
+        1 => "Retried once",
+        var n => $"Retried {n} times",
+    };
+
     public bool IsRunning => State == RunState.Running;
 
     public bool IsDone => State != RunState.Running;
@@ -109,14 +124,19 @@ public sealed partial class QueryRunViewModel : ObservableObject
     /// <summary>"1.2 s" while running; "340 ms" after.</summary>
     public string ElapsedText => IsRunning ? Seconds(Elapsed) : ResultSetViewModel.Milliseconds(Elapsed);
 
-    /// <summary>The toolbar's telemetry: "Running 1.2 s", "SELECT · 4 rows · 340 ms", "Error · 120 ms", "Cancelled · 50 ms".</summary>
+    /// <summary>
+    /// The toolbar's telemetry: "Running 1.2 s", "SELECT · 4 rows · 340 ms", "Error · 120 ms", "Cancelled · 50 ms";
+    /// after automatic retries, " · retried 2 times" (or "retry 2" while running) follows.
+    /// </summary>
     public string TelemetryText => State switch
     {
-        RunState.Running => "Running " + Seconds(Elapsed),
-        RunState.Cancelled => "Cancelled · " + ResultSetViewModel.Milliseconds(Elapsed),
-        RunState.Failed => (IsConflict ? "Conflict · " : "Error · ") + ResultSetViewModel.Milliseconds(Elapsed),
-        _ => SuccessSummary() + " · " + ResultSetViewModel.Milliseconds(Elapsed),
+        RunState.Running => "Running " + Seconds(Elapsed) + (HasRetried ? $" · retry {Retries}" : string.Empty),
+        RunState.Cancelled => "Cancelled · " + ResultSetViewModel.Milliseconds(Elapsed) + RetrySuffix,
+        RunState.Failed => (IsConflict ? "Conflict · " : "Error · ") + ResultSetViewModel.Milliseconds(Elapsed) + RetrySuffix,
+        _ => SuccessSummary() + " · " + ResultSetViewModel.Milliseconds(Elapsed) + RetrySuffix,
     };
+
+    private string RetrySuffix => HasRetried ? " · " + RetryText.ToLowerInvariant() : string.Empty;
 
     /// <summary>The slow-query note shown inline after two seconds.</summary>
     public string SlowText => Mode == QueryMode.Explain
@@ -261,6 +281,15 @@ public sealed partial class QueryRunViewModel : ObservableObject
         }
 
         var outcomes = new List<OutcomeLine>();
+        if (HasRetried)
+        {
+            outcomes.Add(new OutcomeLine(
+                result.Error is { Kind: QueryErrorKind.Conflict }
+                    ? $"{RetryText} after optimistic-concurrency conflicts (40001); the conflict persisted."
+                    : $"{RetryText} after optimistic-concurrency conflicts (40001).",
+                false));
+        }
+
         foreach (var r in result.Completed)
         {
             var prefix = Statements.Count > 1 ? $"Statement {r.StatementIndex + 1}: " : string.Empty;
@@ -294,7 +323,10 @@ public sealed partial class QueryRunViewModel : ObservableObject
 
     public void Cancel(TimeSpan elapsed)
     {
-        Outcomes = [new OutcomeLine($"Cancelled after {ResultSetViewModel.Milliseconds(elapsed)}. Nothing from the cancelled statement was kept.", false)];
+        var cancelled = new OutcomeLine($"Cancelled after {ResultSetViewModel.Milliseconds(elapsed)}. Nothing from the cancelled statement was kept.", false);
+        Outcomes = HasRetried
+            ? [new OutcomeLine($"{RetryText} after optimistic-concurrency conflicts (40001).", false), cancelled]
+            : [cancelled];
         Elapsed = elapsed;
         State = RunState.Cancelled;
         RaiseOutcome();

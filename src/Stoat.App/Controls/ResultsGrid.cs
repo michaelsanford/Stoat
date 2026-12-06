@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -15,6 +16,8 @@ namespace Stoat.App.Controls;
 /// a muted NULL pill, booleans in the number colour, timestamps with a muted offset, a one-line JSON preview that opens
 /// an inspector row under its row, and right-aligned tabular numbers. Click selects a cell, arrows move within the page,
 /// Space or Enter inspects JSON, Ctrl+C copies the cell. Place it in a <see cref="ScrollViewer"/>.
+/// Keyboard focus draws the 2px border-focus ring around the visible viewport (the stock focus adorner would wrap the
+/// whole scrolled extent), and <see cref="ResultsGridAutomationPeer"/> speaks the result and the selected cell.
 /// </summary>
 public sealed class ResultsGrid : Control
 {
@@ -36,6 +39,7 @@ public sealed class ResultsGrid : Control
     private Typeface _sans;
     private Typeface _sansBold;
     private double _fontSize = 12;
+    private ResultsGridAutomationPeer? _peer;
 
     static ResultsGrid()
     {
@@ -50,7 +54,8 @@ public sealed class ResultsGrid : Control
 
     public ResultSetViewModel? ResultSet { get => GetValue(ResultSetProperty); set => SetValue(ResultSetProperty, value); }
 
-    private double RowHeight => Resource("RowGrid") is double h ? h : 24;
+    /// <summary>The token row height, taller when the code font setting makes the text too big for it.</summary>
+    private double RowHeight => Math.Max(Resource("RowGrid") is double h ? h : 24, Math.Ceiling(_fontSize * 1.5) + 6);
 
     private double HeaderHeight => RowHeight;
 
@@ -76,6 +81,7 @@ public sealed class ResultsGrid : Control
             _widths.Clear();
             InvalidateMeasure();
             InvalidateVisual();
+            _peer?.Refresh();
         }
     }
 
@@ -89,6 +95,7 @@ public sealed class ResultsGrid : Control
         }
 
         ActualThemeVariantChanged += OnThemeChanged;
+        ResourcesChanged += OnResourcesChanged;
         ResolveFonts();
     }
 
@@ -101,6 +108,7 @@ public sealed class ResultsGrid : Control
         }
 
         ActualThemeVariantChanged -= OnThemeChanged;
+        ResourcesChanged -= OnResourcesChanged;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -192,6 +200,11 @@ public sealed class ResultsGrid : Control
 
         context.FillRectangle(line!, new Rect(left + _rowNumberWidth - 1, visible.Top, 1, visible.Height));
         DrawHeader(context, set, visible, panel, line, Math.Max(totalWidth, visible.Right));
+        if (ShowsFocusRing && Brush("BorderFocusBrush") is { } focus)
+        {
+            var radius = Resource("RadiusSm") is CornerRadius r ? r.TopLeft : 0;
+            context.DrawRectangle(null, new Pen(focus, 2), visible.Deflate(1), radius, radius);
+        }
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -292,9 +305,29 @@ public sealed class ResultsGrid : Control
     {
         InvalidateMeasure();
         InvalidateVisual();
+        _peer?.Refresh();
     }
 
+    protected override AutomationPeer OnCreateAutomationPeer() => _peer = new ResultsGridAutomationPeer(this);
+
+    protected override void OnGotFocus(FocusChangedEventArgs e)
+    {
+        base.OnGotFocus(e);
+        InvalidateVisual();
+    }
+
+    protected override void OnLostFocus(FocusChangedEventArgs e)
+    {
+        base.OnLostFocus(e);
+        InvalidateVisual();
+    }
+
+    /// <summary>True while focus arrived by keyboard: the ring shows then, not after a click.</summary>
+    internal bool ShowsFocusRing => IsFocused && Classes.Contains(":focus-visible");
+
     private void OnScrollChanged(object? sender, ScrollChangedEventArgs e) => InvalidateVisual();
+
+    private void OnResourcesChanged(object? sender, ResourcesChangedEventArgs e) => OnThemeChanged(sender, EventArgs.Empty);
 
     private void OnThemeChanged(object? sender, EventArgs e)
     {

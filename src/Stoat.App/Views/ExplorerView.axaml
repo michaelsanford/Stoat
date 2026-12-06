@@ -14,7 +14,9 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Padding" Value="0,2" />
     </Style>
-    <Style Selector="ListBox.tree ListBoxItem">
+    <!-- The focusable item is the container, so it carries the row's spoken name. -->
+    <Style Selector="ListBox.tree ListBoxItem" x:DataType="vm:ExplorerRow">
+      <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="MinHeight" Value="{StaticResource RowTree}" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -28,10 +30,6 @@
                      ListBox.tree ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource SurfaceSelectionBrush}" />
     </Style>
-    <Style Selector="ListBox.tree ListBoxItem:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="BorderBrush" Value="{DynamicResource BorderFocusBrush}" />
-      <Setter Property="BorderThickness" Value="1" />
-    </Style>
     <Style Selector="ListBox.tree ListBoxItem TextBlock">
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
@@ -41,7 +39,7 @@
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
-    <!-- Chevron: points right when closed, down when open. -->
+    <!-- Chevron: points right when closed, down when open; a 120 ms turn unless motion is reduced. -->
     <Style Selector="Button.chevron">
       <Setter Property="Width" Value="16" />
       <Setter Property="Height" Value="16" />
@@ -56,6 +54,14 @@
       <Setter Property="Height" Value="12" />
       <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
       <Setter Property="RenderTransform" Value="rotate(0deg)" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector=":is(TopLevel).reduce-motion Button.chevron ctl|Icon">
+      <Setter Property="Transitions" Value="{x:Null}" />
     </Style>
     <Style Selector="Button.chevron.open ctl|Icon">
       <Setter Property="RenderTransform" Value="rotate(90deg)" />

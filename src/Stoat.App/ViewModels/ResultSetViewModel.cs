@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Stoat.App.Services;
 using Stoat.Core.Execution;
+using Stoat.Core.Settings;
 
 namespace Stoat.App.ViewModels;
 
@@ -12,7 +13,7 @@ namespace Stoat.App.ViewModels;
 /// </summary>
 public sealed partial class ResultSetViewModel : ObservableObject
 {
-    public static IReadOnlyList<int> PageSizes { get; } = [25, 50, 100, 500];
+    public static IReadOnlyList<int> PageSizes => UserSettings.PageSizes;
 
     private static readonly CultureInfo Canada = CultureInfo.GetCultureInfo("en-CA");
     private readonly IExportSaver? _exports;
@@ -62,7 +63,7 @@ public sealed partial class ResultSetViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PageCount), nameof(PageText), nameof(CanGoBack), nameof(CanGoForward))]
-    public partial int PageSize { get; set; } = 100;
+    public partial int PageSize { get; set; } = UserSettings.DefaultPageSize;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PageText), nameof(CanGoBack), nameof(CanGoForward))]

@@ -31,9 +31,9 @@
       <Setter Property="Padding" Value="0,6" />
     </Style>
     <Style Selector="Border.excerpt TextBlock">
-      <Setter Property="FontFamily" Value="{StaticResource CodeGridFontFamily}" />
-      <Setter Property="FontSize" Value="{StaticResource CodeGridFontSize}" />
-      <Setter Property="LineHeight" Value="18" />
+      <Setter Property="FontFamily" Value="{DynamicResource CodeGridFontFamily}" />
+      <Setter Property="FontSize" Value="{DynamicResource CodeGridFontSize}" />
+      <Setter Property="LineHeight" Value="{DynamicResource CodeGridLineHeight}" />
     </Style>
     <Style Selector="Button.history-row">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -76,7 +76,8 @@
           <ctl:Spinner VerticalAlignment="Center" />
           <TextBlock Classes="ui-dense" VerticalAlignment="Center" Text="{Binding Execution.TelemetryText}" />
         </StackPanel>
-        <Button x:Name="ResultsCancel" Classes="st" HorizontalAlignment="Center" Command="{Binding Execution.CancelCommand}">
+        <Button x:Name="ResultsCancel" Classes="st" HorizontalAlignment="Center" Command="{Binding Execution.CancelCommand}"
+                AutomationProperties.Name="Cancel query">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <ctl:Icon Width="14" Height="14" IsFilled="True" Data="{StaticResource IconStop}" />
             <TextBlock VerticalAlignment="Center" Text="Cancel" />
@@ -237,8 +238,8 @@
                    Text="Press Explain to see the plan. EXPLAIN ANALYZE runs the statement, then rolls it back." />
       </StackPanel>
       <ScrollViewer IsVisible="{Binding Execution.Current.HasPlan}" HorizontalScrollBarVisibility="Auto">
-        <SelectableTextBlock x:Name="PlanText" Margin="12,8" FontFamily="{StaticResource CodeGridFontFamily}"
-                             FontSize="{StaticResource CodeGridFontSize}" LineHeight="18"
+        <SelectableTextBlock x:Name="PlanText" Margin="12,8" FontFamily="{DynamicResource CodeGridFontFamily}"
+                             FontSize="{DynamicResource CodeGridFontSize}" LineHeight="{DynamicResource CodeGridLineHeight}"
                              Text="{Binding Execution.Current.PlanText}" />
       </ScrollViewer>
     </Panel>
@@ -269,7 +270,7 @@
                                 Classes.tone-error="{Binding Failed}" Classes.tone-warning="{Binding Cancelled}">
                       <TextBlock Classes="ui-dense" Classes.muted="{Binding !Failed}" Text="{Binding Summary}" />
                     </StackPanel>
-                    <TextBlock FontFamily="{StaticResource CodeGridFontFamily}" FontSize="{StaticResource CodeGridFontSize}"
+                    <TextBlock FontFamily="{DynamicResource CodeGridFontFamily}" FontSize="{DynamicResource CodeGridFontSize}"
                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="{Binding Preview}" />
                   </DockPanel>
                 </Button>

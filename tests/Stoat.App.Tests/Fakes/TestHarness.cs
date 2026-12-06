@@ -6,6 +6,7 @@ using Stoat.Core.Auth;
 using Stoat.Core.Aws;
 using Stoat.Core.Clusters;
 using Stoat.Core.Connections;
+using Stoat.Core.Diagnostics;
 using Stoat.Core.History;
 using Stoat.Core.Settings;
 
@@ -58,6 +59,8 @@ internal sealed class TestHarness : IDisposable
             .AddSingleton<TimeProvider>(Time)
             .AddSingleton<IBrowserLauncher>(Browser)
             .AddSingleton<ITextClipboard>(Clipboard)
+            .AddSingleton<IFolderLauncher>(Folders)
+            .AddSingleton<ICrashReportStore>(Crashes)
             .AddSingleton<ISqlFileSaver>(Saver)
             .AddSingleton<IExportSaver>(Exports);
         if (dispatcher is not null)
@@ -69,6 +72,9 @@ internal sealed class TestHarness : IDisposable
         {
             services.AddSingleton(themes);
         }
+
+        // Code fonts apply to no resources unless a headless test asks for the application's.
+        services.AddSingleton(sp => new CodeFontService(sp.GetRequiredService<SettingsService>(), () => FontResources(), () => MonospacedFonts));
 
         services
             .AddStoatUi()
@@ -112,7 +118,17 @@ internal sealed class TestHarness : IDisposable
 
     public FakeClipboard Clipboard { get; } = new();
 
+    public FakeFolderLauncher Folders { get; } = new();
+
+    public FakeCrashReportStore Crashes { get; } = new();
+
     public FakeSqlFileSaver Saver { get; } = new();
+
+    /// <summary>What the font list finds installed.</summary>
+    public IReadOnlyList<string> MonospacedFonts { get; set; } = ["Cascadia Code", "Consolas", "JetBrains Mono"];
+
+    /// <summary>Where code font overrides go; none by default.</summary>
+    public Func<Avalonia.Controls.IResourceDictionary?> FontResources { get; set; } = () => null;
 
     public FakeSsoSignIn Sso => (FakeSsoSignIn)_provider.GetRequiredService<ISsoSignIn>();
 

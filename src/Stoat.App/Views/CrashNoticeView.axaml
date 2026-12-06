@@ -1,0 +1,57 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Stoat.App.ViewModels"
+             xmlns:ctl="using:Stoat.App.Controls"
+             x:Class="Stoat.App.Views.CrashNoticeView"
+             x:DataType="vm:CrashNoticeViewModel">
+  <!-- After a crash: docked full width above the auth banner and status bar, like it. Never a dialog. -->
+  <Border x:Name="CrashFrame" Classes="banner docked warn"
+          AutomationProperties.LiveSetting="Polite"
+          AutomationProperties.Name="{x:Static vm:CrashNoticeViewModel.Lead}">
+    <StackPanel Spacing="{StaticResource Space1}">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button x:Name="OpenCrashFolderButton" Classes="st ghost" Command="{Binding OpenFolderCommand}"
+                  AutomationProperties.Name="Open crash reports folder" ToolTip.Tip="Open crash reports folder">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <ctl:Icon Width="14" Height="14" Data="{StaticResource IconFolder}" />
+              <TextBlock VerticalAlignment="Center" Text="Open folder" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="CopyCrashReportButton" Classes="st ghost" Command="{Binding CopyReportCommand}"
+                  AutomationProperties.Name="Copy crash report">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <ctl:Icon Width="14" Height="14" Data="{StaticResource IconCopy}" />
+              <TextBlock VerticalAlignment="Center" Text="{Binding CopyLabel}" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="ReportOnGitHubButton" Classes="st primary" Command="{Binding ReportOnGitHubCommand}"
+                  AutomationProperties.Name="Report on GitHub"
+                  ToolTip.Tip="Opens a prefilled issue in your browser. Review it before you submit.">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <ctl:Icon Width="14" Height="14" Data="{StaticResource IconExternal}" />
+              <TextBlock VerticalAlignment="Center" Text="Report on GitHub" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="DismissCrashButton" Classes="st icon ghost" Command="{Binding DismissCommand}"
+                  AutomationProperties.Name="Dismiss crash notice" ToolTip.Tip="Dismiss">
+            <ctl:Icon Width="14" Height="14" Data="{StaticResource IconClose}" />
+          </Button>
+        </StackPanel>
+
+        <WrapPanel VerticalAlignment="Center" ItemSpacing="{StaticResource Space2}">
+          <StackPanel Classes="lead">
+            <ctl:Icon Data="{StaticResource IconWarn}" />
+            <TextBlock x:Name="CrashLeadText" Text="{x:Static vm:CrashNoticeViewModel.Lead}" />
+          </StackPanel>
+          <TextBlock x:Name="CrashDetailText" Classes="muted" Text="{Binding Detail}" TextWrapping="Wrap" />
+        </WrapPanel>
+      </DockPanel>
+
+      <StackPanel Classes="err" Margin="20,0,0,0" IsVisible="{Binding HasActionError}">
+        <ctl:Icon Data="{StaticResource IconError}" />
+        <TextBlock Text="{Binding ActionError}" TextWrapping="Wrap" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

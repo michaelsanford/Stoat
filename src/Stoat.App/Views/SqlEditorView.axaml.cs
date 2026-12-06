@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -33,6 +34,10 @@ public partial class SqlEditorView : UserControl
     {
         InitializeComponent();
         var area = Editor.TextArea;
+        // The text area takes focus, not the editor around it, so it carries the spoken name. Tab indents here:
+        // F6 is the way out to the next pane.
+        AutomationProperties.SetName(area, "SQL editor");
+        AutomationProperties.SetHelpText(area, "Tab indents. F6 moves to the next pane, Shift+F6 to the previous one");
         Editor.Options.ConvertTabsToSpaces = true;
         Editor.Options.IndentationSize = 2;
         Editor.Options.EnableHyperlinks = false;
@@ -54,6 +59,16 @@ public partial class SqlEditorView : UserControl
         CompletionList.AddHandler(PointerPressedEvent, OnCompletionPressed, RoutingStrategies.Tunnel);
         CompletionPopup.SizeChanged += (_, _) => PlacePopup();
         ActualThemeVariantChanged += (_, _) => ApplyTheme();
+
+        // The code font setting changes the editor's font live; the line numbers follow it.
+        Editor.PropertyChanged += (_, e) =>
+        {
+            if (e.Property.Name is nameof(AvaloniaEdit.TextEditor.FontFamily) or nameof(AvaloniaEdit.TextEditor.FontSize))
+            {
+                _gutter.FontFamily = Editor.FontFamily;
+                _gutter.FontSize = Editor.FontSize;
+            }
+        };
     }
 
     /// <summary>The editor control, for tests.</summary>

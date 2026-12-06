@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
+using System.Security.Cryptography;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Stoat.App.Services;
@@ -134,6 +135,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
     private readonly IExportSaver _exports;
     private readonly ITextClipboard _clipboard;
     private readonly IBrowserLauncher _browser;
+    private readonly SettingsService _settings;
     private readonly TimeProvider _time;
     private readonly IUiDispatcher _ui;
     private readonly Dictionary<QueryTabViewModel, CancellationTokenSource> _running = [];
@@ -151,6 +153,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         IExportSaver exports,
         ITextClipboard clipboard,
         IBrowserLauncher browser,
+        SettingsService settings,
         TimeProvider time,
         IUiDispatcher ui)
     {
@@ -161,6 +164,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         ArgumentNullException.ThrowIfNull(exports);
         ArgumentNullException.ThrowIfNull(clipboard);
         ArgumentNullException.ThrowIfNull(browser);
+        ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(ui);
         _tabs = tabs;
@@ -170,6 +174,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         _exports = exports;
         _clipboard = clipboard;
         _browser = browser;
+        _settings = settings;
         _time = time;
         _ui = ui;
         _tabs.PropertyChanged += OnTabsChanged;
@@ -518,17 +523,52 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         EnsureTicker();
         ResultsTabRequested?.Invoke(this, mode == QueryMode.Explain ? ResultsTab.Plan : ResultsTab.Results);
         RaiseRunState();
-        LastRun = RunAsync(tab, run, connection, lease, cts);
+
+        // Settings are read once per run: a change while it runs applies to the next one.
+        var settings = _settings.Current;
+        LastRun = RunAsync(tab, run, connection, lease, cts, settings.EffectiveRetryAttempts, settings.EffectivePageSize);
     }
 
-    private async Task RunAsync(QueryTabViewModel tab, QueryRunViewModel run, ConnectionProfile connection, QueryHost.Lease lease, CancellationTokenSource cts)
+    /// <summary>
+    /// Runs the request, then re-runs it after a 40001 conflict while auto-retry allows and
+    /// <see cref="ConflictRetry.IsSafeToRetry"/> holds (nothing before the conflict was committed), waiting a short
+    /// jittered backoff on <see cref="_time"/> first. Cancel stops the wait too. The write guard was passed once, before
+    /// the first attempt, for exactly this request; retries never change it.
+    /// </summary>
+    private async Task RunAsync(
+        QueryTabViewModel tab,
+        QueryRunViewModel run,
+        ConnectionProfile connection,
+        QueryHost.Lease lease,
+        CancellationTokenSource cts,
+        int maxRetries,
+        int pageSize)
     {
         QueryBatchResult? result = null;
         Exception? failure = null;
+        var retries = 0;
         try
         {
             var executor = lease.Executor;
-            result = await Task.Run(() => executor.ExecuteAsync(run.Request, cts.Token), CancellationToken.None).ConfigureAwait(false);
+            var token = cts.Token;
+            while (true)
+            {
+                result = await Task.Run(() => executor.ExecuteAsync(run.Request, token), CancellationToken.None).ConfigureAwait(false);
+                if (retries >= maxRetries || !ConflictRetry.IsSafeToRetry(run.Request, result))
+                {
+                    break;
+                }
+
+                retries++;
+                var attempt = retries;
+                _ui.Post(() =>
+                {
+                    run.Retries = attempt;
+                    RaiseRunState();
+                });
+                var jitter = RandomNumberGenerator.GetInt32(1_000) / 1_000d;
+                await Task.Delay(ConflictRetry.Delay(attempt, jitter), _time, token).ConfigureAwait(false);
+            }
         }
         catch (Exception ex) when (ex is OperationCanceledException or AuthException or ObjectDisposedException)
         {
@@ -545,7 +585,8 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         {
             try
             {
-                Finish(tab, run, connection, result, failure, elapsed);
+                run.Retries = retries;
+                Finish(tab, run, connection, result, failure, elapsed, pageSize);
             }
             finally
             {
@@ -555,7 +596,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         await done.Task.ConfigureAwait(false);
     }
 
-    private void Finish(QueryTabViewModel tab, QueryRunViewModel run, ConnectionProfile connection, QueryBatchResult? result, Exception? failure, TimeSpan elapsed)
+    private void Finish(QueryTabViewModel tab, QueryRunViewModel run, ConnectionProfile connection, QueryBatchResult? result, Exception? failure, TimeSpan elapsed, int pageSize)
     {
         if (_running.Remove(tab, out var cts))
         {
@@ -576,7 +617,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
                 run.Fail("The connection closed while the statement was running.", elapsed, Advise);
                 break;
             default:
-                run.Complete(result!, elapsed, Advise, r => new ResultSetViewModel(r, _exports, _clipboard, tab.Title));
+                run.Complete(result!, elapsed, Advise, r => new ResultSetViewModel(r, _exports, _clipboard, tab.Title) { PageSize = pageSize });
                 break;
         }
 

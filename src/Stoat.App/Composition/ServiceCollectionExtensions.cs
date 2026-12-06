@@ -8,6 +8,7 @@ using Stoat.Core.Auth;
 using Stoat.Core.Aws;
 using Stoat.Core.Clusters;
 using Stoat.Core.Connections;
+using Stoat.Core.Diagnostics;
 using Stoat.Core.Execution;
 using Stoat.Core.History;
 using Stoat.Core.Schema;
@@ -33,6 +34,10 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IUiDispatcher, AvaloniaUiDispatcher>();
         services.TryAddSingleton<ITextClipboard, AvaloniaTextClipboard>();
         services.TryAddSingleton<IBrowserLauncher, AvaloniaBrowserLauncher>();
+        services.TryAddSingleton<IFolderLauncher, AvaloniaFolderLauncher>();
+
+        // The desktop registers the real store first; the designer and headless runs never see a report.
+        services.TryAddSingleton<ICrashReportStore>(NullCrashReportStore.Instance);
         services.TryAddSingleton<AvaloniaSqlFileSaver>();
         services.TryAddSingleton<ISqlFileSaver>(sp => sp.GetRequiredService<AvaloniaSqlFileSaver>());
         services.TryAddSingleton<IExportSaver>(sp => sp.GetRequiredService<AvaloniaSqlFileSaver>());
@@ -42,6 +47,10 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton(sp => new ThemeService(
             sp.GetRequiredService<SettingsService>(),
             theme => StoatThemes.Apply(Application.Current ?? throw new InvalidOperationException("No application."), theme)));
+        services.TryAddSingleton(sp => new CodeFontService(
+            sp.GetRequiredService<SettingsService>(),
+            () => Application.Current?.Resources,
+            CodeFontService.ListSystemMonospaced));
 
         services.AddSingleton<SsoSignInPromptViewModel>();
         services.AddSingleton<ISsoSignInPrompt>(sp => sp.GetRequiredService<SsoSignInPromptViewModel>());
@@ -55,6 +64,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<QueryTabsViewModel>();
         services.AddSingleton<CommandPaletteViewModel>();
         services.AddSingleton<ExecutionViewModel>();
+        services.AddSingleton<CrashNoticeViewModel>();
         services.AddSingleton<MainWindowViewModel>();
         return services;
     }

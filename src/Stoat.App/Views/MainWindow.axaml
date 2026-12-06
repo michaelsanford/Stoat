@@ -17,7 +17,7 @@
         FontFamily="{StaticResource UiBodyFontFamily}"
         FontSize="{StaticResource UiBodyFontSize}">
   <Panel>
-  <Grid x:Name="Shell" RowDefinitions="*,Auto,Auto" IsHitTestVisible="{Binding !IsDialogOpen}">
+  <Grid x:Name="Shell" RowDefinitions="*,Auto,Auto,Auto" IsHitTestVisible="{Binding !IsDialogOpen}">
 
     <!-- Three panes: Explorer | divider | Editor over Results. -->
     <Grid x:Name="PaneGrid" Grid.Row="0">
@@ -180,6 +180,8 @@
             </Button>
             <StackPanel x:Name="Telemetry" DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" Margin="0,0,8,0"
                         VerticalAlignment="Center"
+                        AutomationProperties.LiveSetting="Polite"
+                        AutomationProperties.Name="{Binding Execution.TelemetryText}"
                         Classes.tone-info="{Binding Execution.IsRunning}"
                         Classes.tone-ok="{Binding Execution.IsTelemetryOk}"
                         Classes.tone-warning="{Binding Execution.IsTelemetryWarning}"
@@ -246,6 +248,8 @@
         <!-- Editor canvas, with the inline close confirmation and save errors above it. -->
         <DockPanel x:Name="EditorCanvas" Grid.Row="2" Background="{DynamicResource SurfaceCanvasBrush}">
           <Border x:Name="CloseBar" DockPanel.Dock="Top" Classes="banner docked-bottom"
+                  AutomationProperties.LiveSetting="Assertive"
+                  AutomationProperties.Name="{Binding Queries.Closing.ClosePrompt}"
                   IsVisible="{Binding Queries.IsConfirmingClose}">
             <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
@@ -260,6 +264,8 @@
             </DockPanel>
           </Border>
           <Border x:Name="SaveErrorBar" DockPanel.Dock="Top" Classes="banner docked-bottom"
+                  AutomationProperties.LiveSetting="Assertive"
+                  AutomationProperties.Name="{Binding Queries.SaveError}"
                   IsVisible="{Binding Queries.SaveError, Converter={x:Static ObjectConverters.IsNotNull}}">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <ctl:Icon Data="{StaticResource IconError}" Foreground="{DynamicResource StatusErrorBrush}" />
@@ -267,6 +273,8 @@
             </StackPanel>
           </Border>
           <Border x:Name="WriteGuard" DockPanel.Dock="Top" Classes="banner docked-bottom err"
+                  AutomationProperties.LiveSetting="Assertive"
+                  AutomationProperties.Name="{Binding Execution.Guard.Lead}"
                   IsVisible="{Binding Execution.HasGuard}">
             <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
@@ -288,6 +296,8 @@
             </DockPanel>
           </Border>
           <Border x:Name="RunNotice" DockPanel.Dock="Top" Classes="banner docked-bottom"
+                  AutomationProperties.LiveSetting="Polite"
+                  AutomationProperties.Name="{Binding Execution.Notice}"
                   IsVisible="{Binding Execution.HasNotice}">
             <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
@@ -339,11 +349,14 @@
                     AutomationProperties.Name="Resize explorer" />
     </Grid>
 
+    <!-- After a crash: offers the saved report on the next start. Above the auth banner, never over the editor. -->
+    <v:CrashNoticeView x:Name="CrashNotice" Grid.Row="1" DataContext="{Binding Crash}" IsVisible="{Binding IsVisible}" />
+
     <!-- Auth banner: docked full width directly above the status bar; never over the editor. -->
-    <v:AuthBannerView x:Name="AuthBanner" Grid.Row="1" DataContext="{Binding Auth}" IsVisible="{Binding IsBannerVisible}" />
+    <v:AuthBannerView x:Name="AuthBanner" Grid.Row="2" DataContext="{Binding Auth}" IsVisible="{Binding IsBannerVisible}" />
 
     <!-- Status bar -->
-    <Border x:Name="StatusBar" Grid.Row="2" Height="{StaticResource BarH}"
+    <Border x:Name="StatusBar" Grid.Row="3" Height="{StaticResource BarH}"
             Background="{DynamicResource SurfacePanelBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
             Padding="8,0">
@@ -358,12 +371,15 @@
             <Setter Property="VerticalAlignment" Value="Center" />
           </Style>
         </DockPanel.Styles>
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="{StaticResource Space3}">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="{StaticResource Space3}"
+                    KeyboardNavigation.TabIndex="1">
           <StackPanel x:Name="TokenSegment" Orientation="Horizontal" Spacing="5"
                       IsVisible="{Binding Auth.HasToken}"
                       Classes.tone-warning="{Binding Auth.IsTokenWarning}"
                       Classes.tone-info="{Binding Auth.IsRefreshing}"
                       Classes.tone-error="{Binding Auth.IsTokenError}"
+                      Focusable="True" Background="Transparent"
+                      AutomationProperties.LiveSetting="Polite"
                       AutomationProperties.Name="{Binding Auth.TokenAutomationName}">
             <ctl:StatusDot Kind="{Binding Auth.TokenTone}" IsVisible="{Binding !Auth.IsRefreshing}" />
             <ctl:Spinner IsVisible="{Binding Auth.IsRefreshing}" VerticalAlignment="Center" />
@@ -385,7 +401,10 @@
             <ctl:KeyCap Text="{x:Static vm:MainWindowViewModel.PaletteKeys}" />
           </Button>
         </StackPanel>
-        <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space3}">
+        <!-- One tab stop that reads the whole connection context; the switcher itself is the explorer's top button. -->
+        <StackPanel x:Name="StatusContext" Orientation="Horizontal" Spacing="{StaticResource Space3}"
+                    Focusable="True" Background="Transparent" KeyboardNavigation.TabIndex="0"
+                    AutomationProperties.Name="{Binding Auth.StatusAutomationName}">
           <StackPanel Orientation="Horizontal" Spacing="5">
             <ctl:Icon Data="{StaticResource IconUser}" Foreground="{DynamicResource TextMutedBrush}" />
             <TextBlock x:Name="StatusProfile" Classes="ui-dense muted" Text="{Binding Auth.ProfileText}" />
@@ -407,18 +426,30 @@
   </Grid>
 
   <!-- Connection dialog: modal over a scrim, inside the window. -->
-  <Border x:Name="DialogScrim" Classes="scrim" IsVisible="{Binding IsDialogOpen}" Padding="0,48,0,24">
-    <ContentControl x:Name="DialogHost" Content="{Binding Dialog}" HorizontalAlignment="Center" VerticalAlignment="Top">
-      <ContentControl.DataTemplates>
-        <DataTemplate DataType="vm:ConnectionFormViewModel">
-          <v:ConnectionFormView />
-        </DataTemplate>
-      </ContentControl.DataTemplates>
-    </ContentControl>
+  <Border x:Name="DialogScrim" Classes="scrim" IsVisible="{Binding IsDialogOpen}" Padding="0,48,0,24"
+          KeyboardNavigation.TabNavigation="Cycle">
+    <Panel>
+      <ContentControl x:Name="DialogHost" Content="{Binding Dialog}" HorizontalAlignment="Center" VerticalAlignment="Top">
+        <ContentControl.DataTemplates>
+          <DataTemplate DataType="vm:ConnectionFormViewModel">
+            <v:ConnectionFormView />
+          </DataTemplate>
+        </ContentControl.DataTemplates>
+      </ContentControl>
+      <!-- Settings: the same modal frame; changes apply live, Esc closes. -->
+      <ContentControl x:Name="SettingsHost" Content="{Binding SettingsDialog}" HorizontalAlignment="Center" VerticalAlignment="Top">
+        <ContentControl.DataTemplates>
+          <DataTemplate DataType="vm:SettingsViewModel">
+            <v:SettingsView />
+          </DataTemplate>
+        </ContentControl.DataTemplates>
+      </ContentControl>
+    </Panel>
   </Border>
 
   <!-- Command palette: on the scrim, at surface-elevated with radius-md. -->
-  <Border x:Name="PaletteScrim" Classes="scrim" IsVisible="{Binding Palette.IsOpen}" Padding="16,72,16,24">
+  <Border x:Name="PaletteScrim" Classes="scrim" IsVisible="{Binding Palette.IsOpen}" Padding="16,72,16,24"
+          KeyboardNavigation.TabNavigation="Cycle">
     <Border x:Name="PalettePanel" Classes="pop" Width="560" HorizontalAlignment="Center" VerticalAlignment="Top"
             ClipToBounds="True">
       <DockPanel>

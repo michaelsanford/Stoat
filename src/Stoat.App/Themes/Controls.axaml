@@ -212,17 +212,7 @@
     </ResourceDictionary>
   </Styles.Resources>
 
-  <!-- Focus: always a 2px border-focus ring, shown for keyboard focus. -->
-  <Style Selector=":is(Control)">
-    <Setter Property="FocusAdorner">
-      <FocusAdornerTemplate>
-        <Border BorderBrush="{DynamicResource BorderFocusBrush}"
-                BorderThickness="2"
-                CornerRadius="{StaticResource RadiusSm}"
-                Margin="-3" />
-      </FocusAdornerTemplate>
-    </Setter>
-  </Style>
+  <!-- Focus rings and reduced motion live in Themes/Accessibility.axaml. -->
 
   <!-- Buttons: .st is the base; add .primary, .ghost, .icon, .seg, .tab-add, .context. -->
   <Style Selector="Button.st">

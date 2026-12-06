@@ -74,6 +74,8 @@ public partial class App : Application
     {
         try
         {
+            // Crash reports from an earlier run; the banner shows when there is one.
+            _ = vm.Crash.LoadAsync();
             await vm.InitializeAsync();
         }
         catch (OperationCanceledException)

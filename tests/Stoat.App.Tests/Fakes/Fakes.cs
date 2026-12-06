@@ -53,9 +53,23 @@ internal sealed class QueueDispatcher : IUiDispatcher
 /// <summary>A clock the test moves by hand. Timers never fire on their own; tests call Tick.</summary>
 internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
 {
+    private readonly List<OneShotTimer> _oneShots = [];
+
     public DateTimeOffset Now { get; set; } = start;
 
     public int TimersCreated { get; private set; }
+
+    /// <summary>One-shot timers (such as <see cref="Task.Delay(TimeSpan, TimeProvider, CancellationToken)"/>) still waiting.</summary>
+    public int PendingOneShots
+    {
+        get
+        {
+            lock (_oneShots)
+            {
+                return _oneShots.Count;
+            }
+        }
+    }
 
     public override DateTimeOffset GetUtcNow() => Now;
 
@@ -64,12 +78,53 @@ internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
-    public void Advance(TimeSpan by) => Now += by;
+    /// <summary>Moves the clock on and fires the one-shot timers that are now due. Periodic timers never fire.</summary>
+    public void Advance(TimeSpan by)
+    {
+        Now += by;
+        List<OneShotTimer> due;
+        lock (_oneShots)
+        {
+            due = [.. _oneShots.Where(t => t.DueAt <= Now)];
+            foreach (var t in due)
+            {
+                _oneShots.Remove(t);
+            }
+        }
+
+        foreach (var t in due)
+        {
+            t.Fire();
+        }
+    }
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         TimersCreated++;
-        return new NoopTimer();
+        if (period != Timeout.InfiniteTimeSpan || dueTime == Timeout.InfiniteTimeSpan)
+        {
+            return new NoopTimer();
+        }
+
+        var timer = new OneShotTimer(this, callback, state, Now + dueTime);
+        Add(timer);
+        return timer;
+    }
+
+    private void Add(OneShotTimer timer)
+    {
+        lock (_oneShots)
+        {
+            _oneShots.Add(timer);
+        }
+    }
+
+    private void Remove(OneShotTimer timer)
+    {
+        lock (_oneShots)
+        {
+            _oneShots.Remove(timer);
+        }
     }
 
     private sealed class NoopTimer : ITimer
@@ -81,6 +136,33 @@ internal sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class OneShotTimer(ManualTimeProvider owner, TimerCallback callback, object? state, DateTimeOffset dueAt) : ITimer
+    {
+        public DateTimeOffset DueAt { get; private set; } = dueAt;
+
+        public void Fire() => callback(state);
+
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            owner.Remove(this);
+            if (dueTime != Timeout.InfiniteTimeSpan && period == Timeout.InfiniteTimeSpan)
+            {
+                DueAt = owner.Now + dueTime;
+                owner.Add(this);
+            }
+
+            return true;
+        }
+
+        public void Dispose() => owner.Remove(this);
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return ValueTask.CompletedTask;
+        }
     }
 }
 
