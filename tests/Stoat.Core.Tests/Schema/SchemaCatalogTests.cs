@@ -161,10 +161,12 @@ public sealed class SchemaCatalogTests : IAsyncDisposable
     [Fact]
     public async Task Invalidate_discards_in_flight_stale_load()
     {
-        _introspector.Gate = new TaskCompletionSource();
+        _introspector.Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _introspector.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _catalog.Attach(_introspector);
 
         var staleLoad = _catalog.GetSchemasAsync(Ct);
+        await _introspector.Entered.Task.WaitAsync(Ct);
         _catalog.Invalidate();
         _introspector.Gate.SetResult();
 
@@ -190,6 +192,8 @@ public sealed class SchemaCatalogTests : IAsyncDisposable
         private readonly Dictionary<string, int> _calls = [];
 
         public ConnectionProfile Connection => SchemaCatalogTests.Connection;
+
+        public TaskCompletionSource? Entered { get; set; }
 
         public TaskCompletionSource? Gate { get; set; }
 
@@ -246,6 +250,8 @@ public sealed class SchemaCatalogTests : IAsyncDisposable
             {
                 _calls[key] = _calls.GetValueOrDefault(key) + 1;
             }
+
+            Entered?.TrySetResult();
 
             if (Gate is { } gate)
             {

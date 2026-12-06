@@ -399,9 +399,11 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
             failure = ex;
         }
 
+        bool stale;
         lock (_gate)
         {
-            if (failure is null && !_disposed && generation == _generation && ReferenceEquals(introspector, _introspector))
+            stale = _disposed || generation != _generation || !ReferenceEquals(introspector, _introspector);
+            if (failure is null && !stale)
             {
                 store(result);
             }
@@ -413,7 +415,7 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
         }
 
         // Cache and loading state are updated before any waiter resumes.
-        if (failure is OperationCanceledException)
+        if (failure is OperationCanceledException || (failure is null && stale))
         {
             completion.TrySetCanceled(lifetime.IsCancellationRequested ? lifetime : CancellationToken.None);
         }

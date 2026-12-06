@@ -16,6 +16,7 @@ public static class GitHubIssueLink
     public const int DefaultMaxLength = 7500;
 
     private const int MaxTitleLength = 200;
+    private static readonly char[] PathSeparators = ['/', '\\'];
 
     /// <summary>Builds the link for a report.</summary>
     /// <param name="summary">The report's one-line summary; the title becomes "Crash: summary".</param>
@@ -49,7 +50,8 @@ public static class GitHubIssueLink
             return new Uri(prefix + encoded);
         }
 
-        var safeName = Path.GetFileName(fileName);
+        var lastSeparator = fileName.LastIndexOfAny(PathSeparators);
+        var safeName = lastSeparator >= 0 ? fileName[(lastSeparator + 1)..] : fileName;
         var note = string.IsNullOrEmpty(safeName)
             ? "[Report cut to fit the link. Please attach the full file from the crash reports folder.]"
             : $"[Report cut to fit the link. Please attach the full file, {safeName}, from the crash reports folder.]";

@@ -67,16 +67,18 @@ public sealed class GitHubIssueLinkTests
         Assert.Equal(200, TitleOf(uri).Length);
     }
 
-    [Fact]
-    public void Embedded_backticks_expand_fence_and_paths_strip_to_filename()
+    [Theory]
+    [InlineData(@"C:\secret\folder\crash-1.txt", "crash-1.txt", @"C:\secret")]
+    [InlineData("/home/secret/folder/crash-2.txt", "crash-2.txt", "/home/secret")]
+    public void Embedded_backticks_expand_fence_and_paths_strip_to_filename(string path, string expectedName, string forbiddenPrefix)
     {
         var report = "line\n```\nbreakout attempt\n" + new string('x', 8000);
-        var uri = GitHubIssueLink.ForReport("Summary", report, @"C:\secret\folder\crash-1.txt");
+        var uri = GitHubIssueLink.ForReport("Summary", report, path);
         var body = BodyOf(uri);
 
         Assert.True(uri.AbsoluteUri.Length <= GitHubIssueLink.DefaultMaxLength);
         Assert.Contains("````text\n", body, StringComparison.Ordinal);
-        Assert.Contains("crash-1.txt", body, StringComparison.Ordinal);
-        Assert.DoesNotContain(@"C:\secret", body, StringComparison.Ordinal);
+        Assert.Contains(expectedName, body, StringComparison.Ordinal);
+        Assert.DoesNotContain(forbiddenPrefix, body, StringComparison.Ordinal);
     }
 }

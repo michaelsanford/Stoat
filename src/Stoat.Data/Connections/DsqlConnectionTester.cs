@@ -82,13 +82,7 @@ public sealed class DsqlConnectionTester : IConnectionTester
 
             stage = ConnectionTestStage.Connecting;
             progress?.Report(stage);
-            var probeProgress = progress is null
-                ? null
-                : new Progress<ConnectionTestStage>(reported =>
-                {
-                    stage = reported;
-                    progress.Report(reported);
-                });
+            var probeProgress = new StageProgress(progress, reported => stage = reported);
             var probe = await _probe.RunAsync(connection, token, probeProgress, cancellationToken).ConfigureAwait(false);
 
             Log.TestSucceeded(
@@ -222,6 +216,15 @@ public sealed class DsqlConnectionTester : IConnectionTester
             {
                 return null; // The version is informational; never fail the test over it.
             }
+        }
+    }
+
+    private sealed class StageProgress(IProgress<ConnectionTestStage>? inner, Action<ConnectionTestStage> onStage) : IProgress<ConnectionTestStage>
+    {
+        public void Report(ConnectionTestStage value)
+        {
+            onStage(value);
+            inner?.Report(value);
         }
     }
 }
