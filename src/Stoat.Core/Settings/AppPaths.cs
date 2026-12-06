@@ -53,6 +53,22 @@ public static class AppPaths
     }
 
     /// <summary>
+    /// The per-user crash report folder, inside the log folder: machine-local, never roamed. Reports hold no SQL,
+    /// result data, credentials or connection details. Not created by this call.
+    /// </summary>
+    public static string CrashDirectory => ResolveCrashes(
+        CurrentPlatform,
+        Environment.GetEnvironmentVariable,
+        Environment.GetFolderPath);
+
+    /// <summary>Resolves the crash report folder for a platform; the lookups are injectable for tests.</summary>
+    internal static string ResolveCrashes(
+        HostPlatform platform,
+        Func<string, string?> getEnvironmentVariable,
+        Func<Environment.SpecialFolder, string> getFolderPath) =>
+        Path.Combine(ResolveLogs(platform, getEnvironmentVariable, getFolderPath), "crashes");
+
+    /// <summary>
     /// The per-user query history folder: machine-local data, never roamed. History holds statement text (with
     /// credential-looking content masked) and outcomes, never result data. Not created by this call.
     /// </summary>

@@ -85,6 +85,29 @@ public sealed class AppPathsTests
     }
 
     [Fact]
+    public void Windows_crashes_sit_inside_the_log_folder()
+    {
+        var local = Path.Combine(Home, "Local");
+        Assert.Equal(Path.Combine(local, "Stoat", "Logs", "crashes"), AppPaths.ResolveCrashes(HostPlatform.Windows, Env(("LOCALAPPDATA", local)), Folder));
+    }
+
+    [Fact]
+    public void MacOS_crashes_sit_inside_library_logs() =>
+        Assert.Equal(Path.Combine(Home, "Library", "Logs", "Stoat", "crashes"), AppPaths.ResolveCrashes(HostPlatform.MacOS, Env(), Folder));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("relative/state")]
+    public void Linux_crashes_fall_back_to_local_state(string? xdg) =>
+        Assert.Equal(
+            Path.Combine(Home, ".local", "state", "stoat", "logs", "crashes"),
+            AppPaths.ResolveCrashes(HostPlatform.Linux, xdg is null ? Env() : Env(("XDG_STATE_HOME", xdg)), Folder));
+
+    [Fact]
+    public void Current_platform_crash_folder_is_inside_the_log_folder() =>
+        Assert.Equal(Path.Combine(AppPaths.LogDirectory, "crashes"), AppPaths.CrashDirectory);
+
+    [Fact]
     public void Windows_history_uses_local_appdata()
     {
         var local = Path.Combine(Home, "Local");
