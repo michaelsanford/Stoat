@@ -94,6 +94,56 @@ public sealed class JsonSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Fonts_page_size_and_retry_round_trip()
+    {
+        var saved = new UserSettings("monokai", null, "Cascadia Code", 15, 500, AutoRetryConflicts: true, AutoRetryAttempts: 4);
+        await _store.SaveAsync(saved, Ct);
+
+        var loaded = await new JsonSettingsStore(_dir.Path).LoadAsync(Ct);
+
+        Assert.Equal(saved, loaded);
+        var json = await File.ReadAllTextAsync(_store.FilePath, Ct);
+        Assert.Contains("\"codeFontFamily\": \"Cascadia Code\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"autoRetryConflicts\": true", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("effective", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task A_file_from_before_these_settings_loads_with_their_defaults()
+    {
+        Directory.CreateDirectory(_dir.Path);
+        await File.WriteAllTextAsync(_store.FilePath, "{\n  \"themeId\": \"monokai\",\n  \"hiddenProfiles\": [\"sandbox\"]\n}", Ct);
+
+        var loaded = await _store.LoadAsync(Ct);
+
+        Assert.Equal("monokai", loaded.ThemeId);
+        Assert.Equal(["sandbox"], loaded.HiddenProfiles);
+        Assert.Null(loaded.CodeFontFamily);
+        Assert.Null(loaded.EffectiveCodeFontSize);
+        Assert.Equal(UserSettings.DefaultPageSize, loaded.EffectivePageSize);
+        Assert.False(loaded.AutoRetryConflicts);
+        Assert.Equal(0, loaded.EffectiveRetryAttempts);
+    }
+
+    [Fact]
+    public async Task Out_of_range_values_are_clamped_rather_than_rejected()
+    {
+        Directory.CreateDirectory(_dir.Path);
+        await File.WriteAllTextAsync(
+            _store.FilePath,
+            "{ \"codeFontFamily\": \"  \", \"codeFontSize\": 99, \"resultsPageSize\": 7, \"autoRetryConflicts\": true, \"autoRetryAttempts\": 50 }",
+            Ct);
+
+        var loaded = await _store.LoadAsync(Ct);
+
+        Assert.Null(loaded.EffectiveCodeFontFamily);
+        Assert.Equal(UserSettings.MaxCodeFontSize, loaded.EffectiveCodeFontSize);
+        Assert.Equal(UserSettings.DefaultPageSize, loaded.EffectivePageSize);
+        Assert.Equal(UserSettings.MaxRetryAttempts, loaded.EffectiveRetryAttempts);
+        Assert.Equal(UserSettings.DefaultRetryAttempts, (loaded with { AutoRetryAttempts = null }).EffectiveRetryAttempts);
+    }
+
+    [Fact]
     public async Task Concurrent_saves_leave_a_valid_file()
     {
         var ids = new[] { "campbell", "campbell-light", "monokai", "one-half-dark" };
