@@ -23,9 +23,11 @@ internal sealed class FakeTokenProvider(FakeTimeProvider time) : IAuthTokenProvi
         Func<CancellationToken, Task<AuthToken>>? next;
         lock (_gate)
         {
-            _calls++;
             Tokens.Add(cancellationToken);
             _script.TryDequeue(out next);
+
+            // Published last: a test that waits for Calls may then read Tokens without the lock.
+            Interlocked.Increment(ref _calls);
         }
 
         return next is null ? Task.FromResult(Issue()) : next(cancellationToken);
