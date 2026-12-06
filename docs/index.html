@@ -190,14 +190,16 @@ dotnet run --project src/Stoat.App</pre>
       <div class="card"><h3>Results</h3><p>Typed cells, sort, keyboard navigation, JSON inspector, up to 10,000 rows per result, 25 to 500 per page.</p></div>
       <div class="card"><h3>Errors</h3><p>SQLSTATE, line and column caret, and one-click fixes such as the closest column name. <code>40001</code> conflicts offer Retry, with opt-in auto-retry.</p></div>
     </div>
-    <table class="keys">
-      <tbody>
-        <tr><td><kbd>Ctrl+Enter</kbd></td><td>Run selection or statement at caret</td><td><kbd>Ctrl+K</kbd></td><td>Command palette; <code>@</code> for tables and columns</td></tr>
-        <tr><td><kbd>Ctrl+Shift+E</kbd></td><td><code>EXPLAIN ANALYZE</code>, always rolled back</td><td><kbd>Ctrl+Space</kbd></td><td>Completion</td></tr>
-        <tr><td><kbd>Shift+Alt+F</kbd></td><td>Format SQL</td><td><kbd>F6</kbd></td><td>Next pane</td></tr>
-        <tr><td><kbd>Ctrl+T</kbd> / <kbd>Ctrl+W</kbd></td><td>New / close tab</td><td><kbd>Esc</kbd></td><td>Cancel query</td></tr>
-      </tbody>
-    </table>
+    <dl class="keys">
+      <div><dt><kbd>Ctrl+Enter</kbd></dt><dd>Run selection or statement at caret</dd></div>
+      <div><dt><kbd>Ctrl+K</kbd></dt><dd>Command palette; <code>@</code> for tables and columns</dd></div>
+      <div><dt><kbd>Ctrl+Shift+E</kbd></dt><dd><code>EXPLAIN ANALYZE</code>, always rolled back</dd></div>
+      <div><dt><kbd>Ctrl+Space</kbd></dt><dd>Completion</dd></div>
+      <div><dt><kbd>Shift+Alt+F</kbd></dt><dd>Format SQL</dd></div>
+      <div><dt><kbd>F6</kbd></dt><dd>Next pane</dd></div>
+      <div><dt><kbd>Ctrl+T</kbd> / <kbd>Ctrl+W</kbd></dt><dd>New / close tab</dd></div>
+      <div><dt><kbd>Esc</kbd></dt><dd>Cancel query</dd></div>
+    </dl>
     <p class="note">Cmd in place of Ctrl on macOS.</p>
 
     <div class="split mocks">

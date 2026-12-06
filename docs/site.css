@@ -248,16 +248,15 @@ footer p { margin: 0; max-width: 60ch; }
 /* Mark is cropped to its ink; scaled about the cap-height centre so its centre matches the wordmark's */
 .hero-mark { display: inline-block; height: 0.9em; width: 1.27em; vertical-align: -0.09em; height: 1.25cap; width: calc(1.25cap * 58 / 41); vertical-align: -0.125cap; margin-right: 0.3em; overflow: visible; }
 .hero h1 { max-width: none; margin: 0 0 var(--space-4); }
-table.keys { width: 100%; border-collapse: collapse; margin-top: 40px; font-size: 14px; }
-table.keys td { padding: 10px 16px 10px 0; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
-table.keys td:nth-child(odd) { white-space: nowrap; width: 1%; }
+dl.keys { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); margin: 40px 0 0; font-size: 14px; }
+dl.keys > div { display: contents; }
+dl.keys dt, dl.keys dd { margin: 0; padding: 10px 16px 10px 0; border-bottom: 1px solid var(--border-subtle); }
+dl.keys dt { white-space: nowrap; }
 .s .term { margin-top: var(--space-6); }
 .s .note { margin-top: var(--space-4); }
 @media (max-width: 960px) { .h2-spacer { display: none; } }
 @media (max-width: 720px) {
-  table.keys, table.keys tbody, table.keys tr { display: block; }
-  table.keys tr { display: grid; grid-template-columns: auto 1fr; }
-  table.keys td { border-bottom: 1px solid var(--border-subtle); }
+  dl.keys { grid-template-columns: max-content minmax(0, 1fr); }
 }
 
 .mocks { margin-top: 56px; }
@@ -338,3 +337,8 @@ table.disk td:nth-child(3) { font-size: 13px; color: var(--text-muted); }
 p.last { margin: 0; }
 .ver-tag { font-family: var(--font-mono); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .ver-tag:empty { display: none; }
+
+/* Long words (German compounds, paths) wrap, or hyphenate outside English, instead of overflowing at 320 px or 400% zoom */
+h1, h2, h3 { overflow-wrap: break-word; }
+html:not(:lang(en)) :is(p, li, dd, td, figcaption, h2, h3) { hyphens: auto; }
+p code, li code, dd code, td code { overflow-wrap: anywhere; }
