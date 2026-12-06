@@ -12,10 +12,9 @@ namespace Stoat.Data.Tests.Integration;
 /// <summary>
 /// Query execution against a real Aurora DSQL cluster, gated like <see cref="DsqlClusterIntegrationTests"/>: they run
 /// only when <c>STOAT_IT_CLUSTER=&lt;profile&gt;:&lt;region&gt;:&lt;clusterId&gt;</c> is set and report as skipped
-/// otherwise. They never change the cluster: only SELECTs of literals, catalogue views and <c>generate_series</c>,
-/// deliberate errors, <c>EXPLAIN ANALYZE</c> of a SELECT, and one <c>CREATE TABLE</c> on a read-only connection that
-/// must be refused (dropped and failed if it is not). Where DSQL behaviour is unconfirmed the assertion is loose and
-/// the outcome is written to the test output.
+/// otherwise. Most tests never change the cluster: SELECTs, deliberate errors, EXPLAIN ANALYZE, and read-only
+/// refusals; <see cref="ExplainAnalyzeOfWriteRollsBackCompletely"/> creates and cleans up a scratch table in
+/// <c>finally</c>. Where DSQL behaviour is unconfirmed the outcome is written to the test output.
 /// </summary>
 public sealed class DsqlQueryExecutorIntegrationTests
 {
@@ -258,6 +257,93 @@ public sealed class DsqlQueryExecutorIntegrationTests
         Dump(result);
         Assert.True(result.Succeeded, result.Error?.Message);
         Assert.Equal(["BEGIN", "SELECT 1", "COMMIT"], result.Completed.Select(s => s.CommandTag));
+    }
+
+    [Fact]
+    public async Task ReadOnlySessionAllowsBenignSetAndStaysReadOnly()
+    {
+        await using var executor = Create(Connection(readOnly: true));
+
+        var setResult = await Run(executor, "SET search_path TO public", "SELECT 1");
+        Dump(setResult);
+        Assert.True(setResult.Succeeded, setResult.Error?.Message);
+        Assert.Equal(2, setResult.Completed.Count);
+
+        var configResult = await Run(executor, "SELECT set_config('search_path', 'public', false)", "SHOW default_transaction_read_only");
+        Dump(configResult);
+        Assert.True(configResult.Succeeded, configResult.Error?.Message);
+        Assert.Equal("on", Assert.Single(configResult.Completed[1].Rows)[0]);
+    }
+
+    [Fact]
+    public async Task ReadOnlySemicolonAndSetConfigEscapeRefusedPreFlight()
+    {
+        await using var executor = Create(Connection(readOnly: true));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => Run(executor, "SELECT 1; SELECT 2"));
+
+        var escape = await Run(executor, "SELECT set_config('default_transaction_read_only', 'off', false)");
+        Dump(escape);
+        Assert.Empty(escape.Completed);
+        Assert.Equal(QueryErrorKind.ReadOnly, escape.Error?.Kind);
+        Assert.Null(escape.Error?.SqlState);
+
+        // Probe whether DSQL accepts anonymous DO blocks on a read-only session while keeping the executor healthy.
+        var doBlock = await Run(executor, "DO $$ BEGIN PERFORM 1; END $$");
+        Dump(doBlock);
+
+        var after = await Run(executor, "SELECT 1");
+        Dump(after);
+        Assert.True(after.Succeeded, after.Error?.Message);
+    }
+
+    [Fact]
+    public async Task ExplainErrorRollbackLeavesPoolClean()
+    {
+        await using var executor = Create(Connection(readOnly: true));
+
+        var failed = await executor.ExecuteAsync(new QueryRequest([$"SELECT * FROM stoat_missing_{Guid.NewGuid():N}"], QueryMode.Explain), Ct);
+        Dump(failed);
+        Assert.Equal(QueryErrorKind.UndefinedObject, failed.Error?.Kind);
+
+        var after = await Run(executor, "SELECT 1");
+        Dump(after);
+        Assert.True(after.Succeeded, after.Error?.Message);
+        Assert.Equal(1L, Assert.Single(after.Completed[0].Rows)[0]);
+    }
+
+    [Fact]
+    public async Task ExplainAnalyzeOfWriteRollsBackCompletely()
+    {
+        await using var executor = Create(Connection(readOnly: false));
+        var table = $"stoat_it_explain_{Guid.NewGuid():N}";
+
+        try
+        {
+            var setup = await Run(
+                executor,
+                $"CREATE TABLE {table} (id int PRIMARY KEY, note text)",
+                $"INSERT INTO {table} (id, note) VALUES (1, 'before')");
+            Dump(setup);
+            Assert.True(setup.Succeeded, setup.Error?.Message);
+
+            var explain = await executor.ExecuteAsync(new QueryRequest([$"UPDATE {table} SET note = 'after' WHERE id = 1"], QueryMode.Explain), Ct);
+            Dump(explain);
+            Assert.True(explain.Succeeded, explain.Error?.Message);
+            var plan = Assert.Single(explain.Completed);
+            Assert.Equal("EXPLAIN", plan.CommandTag);
+            Assert.NotEmpty(plan.Rows);
+
+            var check = await Run(executor, $"SELECT note FROM {table} WHERE id = 1");
+            Dump(check);
+            Assert.True(check.Succeeded, check.Error?.Message);
+            Assert.Equal("before", Assert.Single(check.Completed[0].Rows)[0]);
+        }
+        finally
+        {
+            var cleanup = await executor.ExecuteAsync(new QueryRequest([$"DROP TABLE IF EXISTS {table}"]), CancellationToken.None);
+            Dump(cleanup);
+        }
     }
 
     /// <summary>A minimal token session: a fresh token per request, no background refresh.</summary>

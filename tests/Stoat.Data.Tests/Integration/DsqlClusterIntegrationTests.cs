@@ -173,16 +173,14 @@ public sealed class DsqlClusterIntegrationTests
             Assert.Equal("1", await Scalar(db1, "SELECT 1"));
         }
 
-        try
+        var ex = await Assert.ThrowsAsync<PostgresException>(async () =>
         {
             await using var db2 = await ds.OpenConnectionAsync(Ct);
             var roAfterReset = await Scalar(db2, "SHOW transaction_read_only");
             Write($"{label} NoResetOnClose=false reuse succeeded; transaction_read_only={roAfterReset}");
-        }
-        catch (PostgresException ex)
-        {
-            Write($"{label} NoResetOnClose=false reuse failed with SQLSTATE {ex.SqlState}: {ex.MessageText}");
-        }
+        });
+        Write($"{label} NoResetOnClose=false reuse failed with SQLSTATE {ex.SqlState}: {ex.MessageText}");
+        Assert.Equal(PostgresErrorCodes.FeatureNotSupported, ex.SqlState);
     }
 
     private static async Task Exec(NpgsqlConnection db, string sql)

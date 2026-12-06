@@ -76,6 +76,7 @@ public sealed class DsqlDataSourceFactory
             CommandTimeout = (int)DefaultCommandTimeout.TotalSeconds,
             KeepAlive = (int)KeepAlive.TotalSeconds,
             Pooling = pooling,
+            // Aurora DSQL rejects Npgsql's pool reset (DISCARD ALL -> SQLSTATE 0A000, verified 2026-12-06).
             NoResetOnClose = true,
             IncludeErrorDetail = false,
             LogParameters = false,
