@@ -22,8 +22,8 @@
   <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FFF8F8F2" />
   <Color x:Key="TextEmphasisColor">#FFFFFFFF</Color>
   <SolidColorBrush x:Key="TextEmphasisBrush" Color="#FFFFFFFF" />
-  <Color x:Key="TextMutedColor">#FFB8B29A</Color>
-  <SolidColorBrush x:Key="TextMutedBrush" Color="#FFB8B29A" />
+  <Color x:Key="TextMutedColor">#FFBEB8A0</Color>
+  <SolidColorBrush x:Key="TextMutedBrush" Color="#FFBEB8A0" />
   <Color x:Key="AccentColor">#FF66D9EF</Color>
   <SolidColorBrush x:Key="AccentBrush" Color="#FF66D9EF" />
   <Color x:Key="OnAccentColor">#FF1E1F1C</Color>

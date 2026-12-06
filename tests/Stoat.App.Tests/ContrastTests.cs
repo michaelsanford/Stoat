@@ -83,16 +83,20 @@ public sealed class ContrastTests
 
     [AvaloniaTheory]
     [MemberData(nameof(Themes))]
-    public void Primary_text_stays_readable_on_the_selection_tint(string themeId)
+    public void Text_tokens_meet_4_5_to_1_on_the_selection_tint(string themeId)
     {
+        // BRAND: selected rows keep their text colour, so muted text (NULL, offsets, types) must stay readable too.
         // The selection token is translucent in some themes: composite it over the canvas and panel it sits on.
         var theme = Theme(themeId);
         var selection = TokenColour(theme, "SurfaceSelectionBrush");
         foreach (var bg in new[] { "SurfaceCanvasBrush", "SurfacePanelBrush" })
         {
             var composite = Over(selection, TokenColour(theme, bg));
-            var ratio = Ratio(TokenColour(theme, "TextPrimaryBrush"), composite);
-            Assert.True(ratio >= Text, $"{themeId}: TextPrimaryBrush on selection over {bg} is {ratio:F2}:1, needs {Text}:1");
+            foreach (var fg in new[] { "TextPrimaryBrush", "TextEmphasisBrush", "TextMutedBrush" })
+            {
+                var ratio = Ratio(TokenColour(theme, fg), composite);
+                Assert.True(ratio >= Text, $"{themeId}: {fg} on selection over {bg} is {ratio:F2}:1, needs {Text}:1");
+            }
         }
     }
 

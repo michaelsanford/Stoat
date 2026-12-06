@@ -18,11 +18,12 @@ public static partial class StoatThemes
 {
     public static readonly StoatTheme Campbell = new("campbell", "Campbell", new ThemeVariant("campbell", ThemeVariant.Dark), true);
     public static readonly StoatTheme CampbellLight = new("campbell-light", "Campbell Light", new ThemeVariant("campbell-light", ThemeVariant.Light), false);
+    public static readonly StoatTheme CampbellPowershell = new("campbell-powershell", "Campbell PowerShell", new ThemeVariant("campbell-powershell", ThemeVariant.Dark), true);
     public static readonly StoatTheme Monokai = new("monokai", "Monokai", new ThemeVariant("monokai", ThemeVariant.Dark), true);
     public static readonly StoatTheme OneHalfDark = new("one-half-dark", "One Half Dark", new ThemeVariant("one-half-dark", ThemeVariant.Dark), true);
 
     /// <summary>All themes in token-file order. The first is the default.</summary>
-    public static IReadOnlyList<StoatTheme> All { get; } = [Campbell, CampbellLight, Monokai, OneHalfDark];
+    public static IReadOnlyList<StoatTheme> All { get; } = [Campbell, CampbellLight, CampbellPowershell, Monokai, OneHalfDark];
 
     public static StoatTheme Default => Campbell;
 
@@ -33,6 +34,7 @@ public static partial class StoatThemes
         ArgumentNullException.ThrowIfNull(fluent);
         resources.ThemeDictionaries[Campbell.Variant] = (ResourceDictionary)AvaloniaXamlLoader.Load(new Uri("avares://Stoat.App/Themes/Generated/Campbell.axaml"));
         resources.ThemeDictionaries[CampbellLight.Variant] = (ResourceDictionary)AvaloniaXamlLoader.Load(new Uri("avares://Stoat.App/Themes/Generated/CampbellLight.axaml"));
+        resources.ThemeDictionaries[CampbellPowershell.Variant] = (ResourceDictionary)AvaloniaXamlLoader.Load(new Uri("avares://Stoat.App/Themes/Generated/CampbellPowershell.axaml"));
         resources.ThemeDictionaries[Monokai.Variant] = (ResourceDictionary)AvaloniaXamlLoader.Load(new Uri("avares://Stoat.App/Themes/Generated/Monokai.axaml"));
         resources.ThemeDictionaries[OneHalfDark.Variant] = (ResourceDictionary)AvaloniaXamlLoader.Load(new Uri("avares://Stoat.App/Themes/Generated/OneHalfDark.axaml"));
         ApplyFluentPalette(fluent, Default);
@@ -93,13 +95,13 @@ public static partial class StoatThemes
                 AltLow = Color.Parse("#FFF3F3F3"),
                 BaseHigh = Color.Parse("#FF0C0C0C"),
                 BaseMediumHigh = Color.Parse("#FF262626"),
-                BaseMedium = Color.Parse("#FF636363"),
+                BaseMedium = Color.Parse("#FF5F5F5F"),
                 BaseMediumLow = Color.Parse("#FF858585"),
                 BaseLow = Color.Parse("#FFE3E3E3"),
                 ChromeAltLow = Color.Parse("#FF262626"),
                 ChromeDisabledHigh = Color.Parse("#FFE3E3E3"),
-                ChromeDisabledLow = Color.Parse("#FF636363"),
-                ChromeGray = Color.Parse("#FF636363"),
+                ChromeDisabledLow = Color.Parse("#FF5F5F5F"),
+                ChromeGray = Color.Parse("#FF5F5F5F"),
                 ChromeHigh = Color.Parse("#FF858585"),
                 ChromeLow = Color.Parse("#FFFFFFFF"),
                 ChromeMedium = Color.Parse("#FFF3F3F3"),
@@ -108,6 +110,33 @@ public static partial class StoatThemes
                 ErrorText = Color.Parse("#FFC50F1F"),
                 ListLow = Color.Parse("#FFE9E9E9"),
                 ListMedium = Color.Parse("#1F0037DA"),
+            },
+            "campbell-powershell" => new ColorPaletteResources
+            {
+                Accent = Color.Parse("#FFF9F1A5"),
+                RegionColor = Color.Parse("#FF012456"),
+                AltHigh = Color.Parse("#FF012456"),
+                AltMediumHigh = Color.Parse("#FF012456"),
+                AltMedium = Color.Parse("#FF0A2D63"),
+                AltMediumLow = Color.Parse("#FF0A2D63"),
+                AltLow = Color.Parse("#FF0A2D63"),
+                BaseHigh = Color.Parse("#FFF2F2F2"),
+                BaseMediumHigh = Color.Parse("#FFCCCCCC"),
+                BaseMedium = Color.Parse("#FFB7C4D8"),
+                BaseMediumLow = Color.Parse("#FF8EA4C8"),
+                BaseLow = Color.Parse("#FF1D4282"),
+                ChromeAltLow = Color.Parse("#FFCCCCCC"),
+                ChromeDisabledHigh = Color.Parse("#FF1D4282"),
+                ChromeDisabledLow = Color.Parse("#FFB7C4D8"),
+                ChromeGray = Color.Parse("#FFB7C4D8"),
+                ChromeHigh = Color.Parse("#FF8EA4C8"),
+                ChromeLow = Color.Parse("#FF16407F"),
+                ChromeMedium = Color.Parse("#FF0A2D63"),
+                ChromeMediumLow = Color.Parse("#FF0A2D63"),
+                ChromeWhite = Color.Parse("#FFF2F2F2"),
+                ErrorText = Color.Parse("#FFFF8A94"),
+                ListLow = Color.Parse("#FF123873"),
+                ListMedium = Color.Parse("#FF1D4B98"),
             },
             "monokai" => new ColorPaletteResources
             {
@@ -120,13 +149,13 @@ public static partial class StoatThemes
                 AltLow = Color.Parse("#FF1E1F1C"),
                 BaseHigh = Color.Parse("#FFFFFFFF"),
                 BaseMediumHigh = Color.Parse("#FFF8F8F2"),
-                BaseMedium = Color.Parse("#FFB8B29A"),
+                BaseMedium = Color.Parse("#FFBEB8A0"),
                 BaseMediumLow = Color.Parse("#FF908C75"),
                 BaseLow = Color.Parse("#FF3B3C35"),
                 ChromeAltLow = Color.Parse("#FFF8F8F2"),
                 ChromeDisabledHigh = Color.Parse("#FF3B3C35"),
-                ChromeDisabledLow = Color.Parse("#FFB8B29A"),
-                ChromeGray = Color.Parse("#FFB8B29A"),
+                ChromeDisabledLow = Color.Parse("#FFBEB8A0"),
+                ChromeGray = Color.Parse("#FFBEB8A0"),
                 ChromeHigh = Color.Parse("#FF908C75"),
                 ChromeLow = Color.Parse("#FF3E3D32"),
                 ChromeMedium = Color.Parse("#FF1E1F1C"),
@@ -147,13 +176,13 @@ public static partial class StoatThemes
                 AltLow = Color.Parse("#FF21252B"),
                 BaseHigh = Color.Parse("#FFFFFFFF"),
                 BaseMediumHigh = Color.Parse("#FFDCDFE4"),
-                BaseMedium = Color.Parse("#FFA7ADB8"),
+                BaseMedium = Color.Parse("#FFADB3BE"),
                 BaseMediumLow = Color.Parse("#FF858C98"),
                 BaseLow = Color.Parse("#FF2F343D"),
                 ChromeAltLow = Color.Parse("#FFDCDFE4"),
                 ChromeDisabledHigh = Color.Parse("#FF2F343D"),
-                ChromeDisabledLow = Color.Parse("#FFA7ADB8"),
-                ChromeGray = Color.Parse("#FFA7ADB8"),
+                ChromeDisabledLow = Color.Parse("#FFADB3BE"),
+                ChromeGray = Color.Parse("#FFADB3BE"),
                 ChromeHigh = Color.Parse("#FF858C98"),
                 ChromeLow = Color.Parse("#FF353B45"),
                 ChromeMedium = Color.Parse("#FF21252B"),

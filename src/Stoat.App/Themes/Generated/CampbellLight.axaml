@@ -22,8 +22,8 @@
   <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FF262626" />
   <Color x:Key="TextEmphasisColor">#FF0C0C0C</Color>
   <SolidColorBrush x:Key="TextEmphasisBrush" Color="#FF0C0C0C" />
-  <Color x:Key="TextMutedColor">#FF636363</Color>
-  <SolidColorBrush x:Key="TextMutedBrush" Color="#FF636363" />
+  <Color x:Key="TextMutedColor">#FF5F5F5F</Color>
+  <SolidColorBrush x:Key="TextMutedBrush" Color="#FF5F5F5F" />
   <Color x:Key="AccentColor">#FF0037DA</Color>
   <SolidColorBrush x:Key="AccentBrush" Color="#FF0037DA" />
   <Color x:Key="OnAccentColor">#FFFFFFFF</Color>
@@ -58,8 +58,8 @@
   <SolidColorBrush x:Key="SyntaxIdentifierBrush" Color="#FF1F6FAE" />
   <Color x:Key="SyntaxTypeColor">#FF1F6FAE</Color>
   <SolidColorBrush x:Key="SyntaxTypeBrush" Color="#FF1F6FAE" />
-  <Color x:Key="SyntaxCommentColor">#FF636363</Color>
-  <SolidColorBrush x:Key="SyntaxCommentBrush" Color="#FF636363" />
+  <Color x:Key="SyntaxCommentColor">#FF5F5F5F</Color>
+  <SolidColorBrush x:Key="SyntaxCommentBrush" Color="#FF5F5F5F" />
   <Color x:Key="SyntaxOperatorColor">#FF262626</Color>
   <SolidColorBrush x:Key="SyntaxOperatorBrush" Color="#FF262626" />
 </ResourceDictionary>

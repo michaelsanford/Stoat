@@ -1,0 +1,65 @@
+<!-- Generated from design/tokens.json by tools/Stoat.TokenGen. Do not edit. -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Color x:Key="SurfaceCanvasColor">#FF012456</Color>
+  <SolidColorBrush x:Key="SurfaceCanvasBrush" Color="#FF012456" />
+  <Color x:Key="SurfacePanelColor">#FF0A2D63</Color>
+  <SolidColorBrush x:Key="SurfacePanelBrush" Color="#FF0A2D63" />
+  <Color x:Key="SurfaceHoverColor">#FF123873</Color>
+  <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#FF123873" />
+  <Color x:Key="SurfaceElevatedColor">#FF16407F</Color>
+  <SolidColorBrush x:Key="SurfaceElevatedBrush" Color="#FF16407F" />
+  <Color x:Key="SurfaceSelectionColor">#FF1D4B98</Color>
+  <SolidColorBrush x:Key="SurfaceSelectionBrush" Color="#FF1D4B98" />
+  <Color x:Key="ScrimColor">#99000818</Color>
+  <SolidColorBrush x:Key="ScrimBrush" Color="#99000818" />
+  <Color x:Key="BorderSubtleColor">#FF1D4282</Color>
+  <SolidColorBrush x:Key="BorderSubtleBrush" Color="#FF1D4282" />
+  <Color x:Key="BorderDefaultColor">#FF8EA4C8</Color>
+  <SolidColorBrush x:Key="BorderDefaultBrush" Color="#FF8EA4C8" />
+  <Color x:Key="BorderFocusColor">#FFF9F1A5</Color>
+  <SolidColorBrush x:Key="BorderFocusBrush" Color="#FFF9F1A5" />
+  <Color x:Key="TextPrimaryColor">#FFCCCCCC</Color>
+  <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FFCCCCCC" />
+  <Color x:Key="TextEmphasisColor">#FFF2F2F2</Color>
+  <SolidColorBrush x:Key="TextEmphasisBrush" Color="#FFF2F2F2" />
+  <Color x:Key="TextMutedColor">#FFB7C4D8</Color>
+  <SolidColorBrush x:Key="TextMutedBrush" Color="#FFB7C4D8" />
+  <Color x:Key="AccentColor">#FFF9F1A5</Color>
+  <SolidColorBrush x:Key="AccentBrush" Color="#FFF9F1A5" />
+  <Color x:Key="OnAccentColor">#FF012456</Color>
+  <SolidColorBrush x:Key="OnAccentBrush" Color="#FF012456" />
+  <Color x:Key="DangerColor">#FFC50F1F</Color>
+  <SolidColorBrush x:Key="DangerBrush" Color="#FFC50F1F" />
+  <Color x:Key="OnDangerColor">#FFF2F2F2</Color>
+  <SolidColorBrush x:Key="OnDangerBrush" Color="#FFF2F2F2" />
+  <Color x:Key="StatusConnectedColor">#FF16C60C</Color>
+  <SolidColorBrush x:Key="StatusConnectedBrush" Color="#FF16C60C" />
+  <Color x:Key="StatusWarningColor">#FFF9F1A5</Color>
+  <SolidColorBrush x:Key="StatusWarningBrush" Color="#FFF9F1A5" />
+  <Color x:Key="StatusErrorColor">#FFFF8A94</Color>
+  <SolidColorBrush x:Key="StatusErrorBrush" Color="#FFFF8A94" />
+  <Color x:Key="StatusInfoColor">#FF61D6D6</Color>
+  <SolidColorBrush x:Key="StatusInfoBrush" Color="#FF61D6D6" />
+  <Color x:Key="EnvProdColor">#FFFF8A94</Color>
+  <SolidColorBrush x:Key="EnvProdBrush" Color="#FFFF8A94" />
+  <Color x:Key="EnvStagingColor">#FFF9F1A5</Color>
+  <SolidColorBrush x:Key="EnvStagingBrush" Color="#FFF9F1A5" />
+  <Color x:Key="EnvDevColor">#FF16C60C</Color>
+  <SolidColorBrush x:Key="EnvDevBrush" Color="#FF16C60C" />
+  <Color x:Key="SyntaxKeywordColor">#FFF9F1A5</Color>
+  <SolidColorBrush x:Key="SyntaxKeywordBrush" Color="#FFF9F1A5" />
+  <Color x:Key="SyntaxStringColor">#FF61D6D6</Color>
+  <SolidColorBrush x:Key="SyntaxStringBrush" Color="#FF61D6D6" />
+  <Color x:Key="SyntaxNumberColor">#FFE9A6E1</Color>
+  <SolidColorBrush x:Key="SyntaxNumberBrush" Color="#FFE9A6E1" />
+  <Color x:Key="SyntaxFunctionColor">#FFE5C84A</Color>
+  <SolidColorBrush x:Key="SyntaxFunctionBrush" Color="#FFE5C84A" />
+  <Color x:Key="SyntaxIdentifierColor">#FF7FB6FF</Color>
+  <SolidColorBrush x:Key="SyntaxIdentifierBrush" Color="#FF7FB6FF" />
+  <Color x:Key="SyntaxTypeColor">#FF9CCFFF</Color>
+  <SolidColorBrush x:Key="SyntaxTypeBrush" Color="#FF9CCFFF" />
+  <Color x:Key="SyntaxCommentColor">#FF4FC94A</Color>
+  <SolidColorBrush x:Key="SyntaxCommentBrush" Color="#FF4FC94A" />
+  <Color x:Key="SyntaxOperatorColor">#FFCCCCCC</Color>
+  <SolidColorBrush x:Key="SyntaxOperatorBrush" Color="#FFCCCCCC" />
+</ResourceDictionary>
