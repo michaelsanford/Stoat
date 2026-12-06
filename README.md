@@ -114,7 +114,7 @@ GitHub Actions workflows live in [.github/workflows](.github/workflows):
   - `format`: `dotnet format --verify-no-changes`.
   - `publish`: self-contained builds for each supported runtime identifier, uploaded as `stoat-<rid>` (a tarball on macOS and Linux, to keep file permissions).
 - **Release** (`release.yml`), on a `vX.Y.Z` tag on a commit in `main`: packages every runtime with Velopack, attests build provenance, signs with cosign, generates and attests a CycloneDX SBOM, writes `SHA256SUMS` and drafts a GitHub release. Run it by hand on `main` for a dry run that uploads the same files as workflow artifacts without releasing. See [Releases](#releases).
-- **CodeQL** (`codeql.yml`): `security-and-quality` analysis of the C# code, site JavaScript and GitHub Actions workflows (excluding build output via `.github/codeql/codeql-config.yml`), on pushes, pull requests and weekly.
+- **CodeQL** (`codeql.yml`): `security-and-quality` analysis of the C# code, site JavaScript and GitHub Actions workflows (excluding `obj/` build output via `.github/codeql/codeql-config.yml` and SARIF filtering for traced C# builds), on pushes, pull requests and weekly.
 - **Dependabot** (`.github/dependabot.yml`): weekly NuGet and GitHub Actions updates, with Avalonia, AWS SDK and test packages grouped.
 
 Every third-party action is pinned to a full commit SHA.
