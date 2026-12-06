@@ -27,29 +27,68 @@ public static partial class Redactor
             return text ?? string.Empty;
         }
 
-        var result = SigV4Pattern().Replace(text, "${key}" + Mask);
+        var result = PemPrivateKeyPattern().Replace(text, Mask);
+        result = UriUserInfoPattern().Replace(result, "${prefix}" + Mask);
+        result = SqlPasswordPattern().Replace(result, "${key}'" + Mask + "'");
+        result = ConnectionStringPasswordPattern().Replace(result, "${key}" + Mask);
+        result = SigV4Pattern().Replace(result, "${key}" + Mask);
         result = NamedSecretPattern().Replace(result, "${key}" + Mask);
         result = BearerPattern().Replace(result, "${key}" + Mask);
         result = AccessKeyIdPattern().Replace(result, "${prefix}" + Mask);
         return result;
     }
 
-    // X-Amz-Signature=, X-Amz-Credential=, X-Amz-Security-Token= in URLs, and Credential=/Signature= in an
-    // Authorization header. Values run to the next separator.
+    private const int MatchTimeoutMs = 500;
+
     [GeneratedRegex(
-        @"(?<key>\b(?:X-Amz-(?:Signature|Credential|Security-Token)|Credential|Signature)=)[^&\s""',;]+",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+        @"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: MatchTimeoutMs)]
+    private static partial Regex PemPrivateKeyPattern();
+
+    [GeneratedRegex(
+        @"(?<prefix>\b[a-z][a-z0-9+.\-]*://[^/\s:@]+:)[^/\s@]+(?=@)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: MatchTimeoutMs)]
+    private static partial Regex UriUserInfoPattern();
+
+    [GeneratedRegex(
+        @"(?<key>\bPASSWORD\s+)'(?:[^']|'')*'",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: MatchTimeoutMs)]
+    private static partial Regex SqlPasswordPattern();
+
+    // Connection string Password=/Pwd= followed by ';', allowing '&' or ',' inside unquoted passwords.
+    [GeneratedRegex(
+        @"(?<key>(?:^|;\s*)\b(?:password|pwd)\s*=\s*)(?:""(?:[^""\\]|\\.)*""|'(?:[^']|'')*'|[^;\r\n""']+)(?=;)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: MatchTimeoutMs)]
+    private static partial Regex ConnectionStringPasswordPattern();
+
+    // X-Amz-Signature=, X-Amz-Credential=, X-Amz-Security-Token= in URLs/headers/URL-encoded forms, and
+    // Credential=/Signature= in an Authorization header. Values run to the next separator.
+    [GeneratedRegex(
+        @"(?<key>\b(?:X-Amz-(?:Signature|Credential|Security-Token)|Credential|Signature)(?:=|:\s*|%3D))[^&\s""',;]+",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex SigV4Pattern();
 
-    // key=value, key: value, "key": "value", key = 'value'. Quoted values may contain separators.
+    // key=value, key: value, "key": "value", \"key\":\"value\", key = 'value'. Quoted values may contain escapes/separators.
     [GeneratedRegex(
-        @"(?<key>\b(?:aws_secret_access_key|aws_session_token|aws_security_token|secret_?access_?key|session_?token|security_?token|auth_?token|access_?token|refresh_?token|client_?secret|password|passwd|pwd)[""']?\s*[:=]\s*)(?:""[^""]*""|'[^']*'|[^\s""',;&]+)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+        @"(?<key>(?:\\?[""'])?\b(?:aws_secret_access_key|aws_session_token|aws_security_token|secret[_-]?access[_-]?key|session[_-]?token|security[_-]?token|auth[_-]?token|access[_-]?token|refresh[_-]?token|client[_-]?secret|x[_-]?api[_-]?key|password|passwd|pwd)(?:\\?[""'])?\s*[:=]\s*)(?:\\?""(?:[^""\\]|\\.)*\\?""|'(?:[^']|'')*'|[^\s""',;&]+)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex NamedSecretPattern();
 
-    [GeneratedRegex(@"(?<key>\bBearer\s+)[A-Za-z0-9\-._~+/]+=*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(
+        @"(?<key>\b(?:Bearer|Basic)\s+)[A-Za-z0-9\-._~+/]+=*",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex BearerPattern();
 
-    [GeneratedRegex(@"(?<![A-Za-z0-9])(?<prefix>AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(
+        @"(?<![A-Za-z0-9])(?<prefix>AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}(?![A-Za-z0-9])",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex AccessKeyIdPattern();
 }

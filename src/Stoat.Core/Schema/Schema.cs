@@ -121,6 +121,7 @@ public sealed class IntrospectionException : Exception
     {
     }
 
+    /// <summary>Creates an introspection exception with SQLSTATE, message, hint and inner driver exception.</summary>
     /// <param name="sqlState">The five-character SQLSTATE, e.g. <c>42501</c>; null for connection failures.</param>
     /// <param name="message">The server's message, safe to show (never contains credentials).</param>
     /// <param name="hint">The server's hint or Stoat's suggestion, if any.</param>

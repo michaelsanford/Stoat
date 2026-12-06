@@ -124,7 +124,7 @@ public sealed partial class JsonConnectionStoreTests : IDisposable
         var loaded = await _store.LoadAsync(Ct);
 
         Assert.Empty(loaded);
-        var preserved = Path.Combine(_dir.Path, "connections.json.corrupt-20261204T130509123Z");
+        var preserved = Path.Join(_dir.Path, "connections.json.corrupt-20261204T130509123Z");
         Assert.Equal([preserved], Directory.GetFiles(_dir.Path));
         Assert.Equal(content, await File.ReadAllTextAsync(preserved, Ct));
     }
@@ -186,6 +186,26 @@ public sealed partial class JsonConnectionStoreTests : IDisposable
 
         Assert.Equal(Stoat.Core.Settings.AppPaths.ConfigDirectory, store.Directory);
         Assert.Equal(JsonConnectionStore.FileName, Path.GetFileName(store.FilePath));
+    }
+
+    [Fact]
+    public async Task Unsafe_or_invalid_stored_connections_are_treated_as_corrupt()
+    {
+        Directory.CreateDirectory(_dir.Path);
+        await File.WriteAllTextAsync(
+            _store.FilePath,
+            """
+            {
+              "schemaVersion": 1,
+              "connections": [
+                { "id": "8d3c1a4e-2f6b-4c55-9a77-0b1e2d3f4a5b", "name": "x", "environment": "Prod", "awsProfile": "p",
+                  "region": "us-east-1", "clusterId": "c", "endpoint": "bad.host:5432" }
+              ]
+            }
+            """,
+            Ct);
+
+        Assert.Empty(await _store.LoadAsync(Ct));
     }
 
     private static IEnumerable<PropertyInfo> WritableProperties() =>

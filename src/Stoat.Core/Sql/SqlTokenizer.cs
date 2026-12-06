@@ -74,11 +74,14 @@ public static class SqlTokenizer
     private static readonly SearchValues<char> OperatorSpecials = SearchValues.Create("~!@#%^&|`?");
 
     /// <summary>Tokenizes a whole text.</summary>
-    public static IReadOnlyList<SqlToken> Tokenize(string text)
+    public static IReadOnlyList<SqlToken> Tokenize(string text) => Tokenize(text, out _);
+
+    /// <summary>Tokenizes a whole text and outputs the lexer state at the end of the text.</summary>
+    public static IReadOnlyList<SqlToken> Tokenize(string text, out SqlLexState endState)
     {
         ArgumentNullException.ThrowIfNull(text);
         var tokens = new List<SqlToken>();
-        Scan(text.AsSpan(), 0, SqlLexState.Normal, tokens);
+        endState = Scan(text.AsSpan(), 0, SqlLexState.Normal, tokens);
         return tokens;
     }
 
@@ -109,8 +112,11 @@ public static class SqlTokenizer
             case SqlLexMode.QuotedIdentifier:
                 i = QuotedIdentifier(s, i, i, tokens, out state);
                 break;
+            case SqlLexMode.DollarString when !string.IsNullOrEmpty(state.DollarTag):
+                i = DollarBody(s, i, i, state.DollarTag, tokens, out state);
+                break;
             case SqlLexMode.DollarString:
-                i = DollarBody(s, i, i, state.DollarTag!, tokens, out state);
+                state = SqlLexState.Normal;
                 break;
             default:
                 break;
@@ -429,15 +435,41 @@ public static class SqlTokenizer
 
     private static int Number(ReadOnlySpan<char> s, int i)
     {
-        if (s[i] == '0' && (Peek(s, i + 1) | 0x20) is 'x' or 'o' or 'b')
+        if (s[i] == '0')
         {
-            i += 2;
-            while (i < s.Length && (char.IsAsciiHexDigit(s[i]) || s[i] == '_'))
+            var radix = Peek(s, i + 1) | 0x20;
+            if (radix == 'x')
             {
-                i++;
+                i += 2;
+                while (i < s.Length && (char.IsAsciiHexDigit(s[i]) || s[i] == '_'))
+                {
+                    i++;
+                }
+
+                return i;
             }
 
-            return i;
+            if (radix == 'o')
+            {
+                i += 2;
+                while (i < s.Length && (s[i] is (>= '0' and <= '7') or '_'))
+                {
+                    i++;
+                }
+
+                return i;
+            }
+
+            if (radix == 'b')
+            {
+                i += 2;
+                while (i < s.Length && (s[i] is '0' or '1' or '_'))
+                {
+                    i++;
+                }
+
+                return i;
+            }
         }
 
         while (i < s.Length && (char.IsAsciiDigit(s[i]) || s[i] == '_'))

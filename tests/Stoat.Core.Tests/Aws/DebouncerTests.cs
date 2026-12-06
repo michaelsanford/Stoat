@@ -70,7 +70,7 @@ public sealed class DebouncerTests
     [Fact]
     public void Dispose_cancels_pending_call_and_ignores_later_triggers()
     {
-        var debouncer = Create();
+        using var debouncer = Create();
         debouncer.Trigger();
 
         debouncer.Dispose();

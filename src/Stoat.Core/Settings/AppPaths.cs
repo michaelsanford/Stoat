@@ -42,13 +42,13 @@ public static class AppPaths
                     localAppData = getFolderPath(Environment.SpecialFolder.LocalApplicationData);
                 }
 
-                return Path.Combine(localAppData, AppName, "Logs");
+                return Path.Join(localAppData, AppName, "Logs");
             case HostPlatform.MacOS:
-                return Path.Combine(home, "Library", "Logs", AppName);
+                return Path.Join(home, "Library", "Logs", AppName);
             default:
                 var xdg = getEnvironmentVariable("XDG_STATE_HOME");
-                var root = !string.IsNullOrWhiteSpace(xdg) && Path.IsPathRooted(xdg) ? xdg : Path.Combine(home, ".local", "state");
-                return Path.Combine(root, XdgAppName, "logs");
+                var root = !string.IsNullOrWhiteSpace(xdg) && Path.IsPathRooted(xdg) ? xdg : Path.Join(home, ".local", "state");
+                return Path.Join(root, XdgAppName, "logs");
         }
     }
 
@@ -66,7 +66,7 @@ public static class AppPaths
         HostPlatform platform,
         Func<string, string?> getEnvironmentVariable,
         Func<Environment.SpecialFolder, string> getFolderPath) =>
-        Path.Combine(ResolveLogs(platform, getEnvironmentVariable, getFolderPath), "crashes");
+        Path.Join(ResolveLogs(platform, getEnvironmentVariable, getFolderPath), "crashes");
 
     /// <summary>
     /// The per-user query history folder: machine-local data, never roamed. History holds statement text (with
@@ -95,13 +95,13 @@ public static class AppPaths
                     localAppData = getFolderPath(Environment.SpecialFolder.LocalApplicationData);
                 }
 
-                return Path.Combine(localAppData, AppName, "History");
+                return Path.Join(localAppData, AppName, "History");
             case HostPlatform.MacOS:
-                return Path.Combine(home, "Library", "Application Support", AppName, "History");
+                return Path.Join(home, "Library", "Application Support", AppName, "History");
             default:
                 var xdg = getEnvironmentVariable("XDG_DATA_HOME");
-                var root = !string.IsNullOrWhiteSpace(xdg) && Path.IsPathRooted(xdg) ? xdg : Path.Combine(home, ".local", "share");
-                return Path.Combine(root, XdgAppName, "history");
+                var root = !string.IsNullOrWhiteSpace(xdg) && Path.IsPathRooted(xdg) ? xdg : Path.Join(home, ".local", "share");
+                return Path.Join(root, XdgAppName, "history");
         }
     }
 
@@ -128,14 +128,14 @@ public static class AppPaths
                     appData = getFolderPath(Environment.SpecialFolder.ApplicationData);
                 }
 
-                return Path.Combine(appData, AppName);
+                return Path.Join(appData, AppName);
             case HostPlatform.MacOS:
-                return Path.Combine(home, "Library", "Application Support", AppName);
+                return Path.Join(home, "Library", "Application Support", AppName);
             default:
                 // The XDG base directory spec says relative values must be ignored.
                 var xdg = getEnvironmentVariable("XDG_CONFIG_HOME");
-                var root = !string.IsNullOrWhiteSpace(xdg) && Path.IsPathRooted(xdg) ? xdg : Path.Combine(home, ".config");
-                return Path.Combine(root, XdgAppName);
+                var root = !string.IsNullOrWhiteSpace(xdg) && Path.IsPathRooted(xdg) ? xdg : Path.Join(home, ".config");
+                return Path.Join(root, XdgAppName);
         }
     }
 }

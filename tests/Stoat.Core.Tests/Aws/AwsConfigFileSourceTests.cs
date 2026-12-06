@@ -14,7 +14,7 @@ public sealed class AwsConfigFileSourceTests : IDisposable
     public AwsConfigFileSourceTests()
     {
         Directory.CreateDirectory(_dir.Path);
-        Paths = new AwsConfigFilePaths(Path.Combine(_dir.Path, "config"), Path.Combine(_dir.Path, "credentials"));
+        Paths = new AwsConfigFilePaths(Path.Join(_dir.Path, "config"), Path.Join(_dir.Path, "credentials"));
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -196,7 +196,7 @@ public sealed class AwsConfigFileSourceTests : IDisposable
     [Fact]
     public async Task Dispose_stops_and_later_calls_are_safe()
     {
-        var source = CreateUnwatched();
+        using var source = CreateUnwatched();
         var raised = 0;
         source.Changed += (_, _) => raised++;
         await WriteConfigAsync(ProfileConfig("a"));
@@ -215,8 +215,8 @@ public sealed class AwsConfigFileSourceTests : IDisposable
     [Fact]
     public void Constructor_with_missing_folders_does_not_throw()
     {
-        var deep = Path.Combine(_dir.Path, "a", "b", "c");
-        using var source = new AwsConfigFileSource(Path.Combine(deep, "config"), Path.Combine(deep, "credentials"), _time, Debounce);
+        var deep = Path.Join(_dir.Path, "a", "b", "c");
+        using var source = new AwsConfigFileSource(Path.Join(deep, "config"), Path.Join(deep, "credentials"), _time, Debounce);
 
         Assert.Empty(source.Current.Profiles);
     }
@@ -243,7 +243,7 @@ public sealed class AwsConfigFileSourceTests : IDisposable
         await source.ReloadAsync(Ct);
         var seen = WaitForProfile(source, "after");
 
-        var temp = Path.Combine(_dir.Path, "config.tmp~");
+        var temp = Path.Join(_dir.Path, "config.tmp~");
         await File.WriteAllTextAsync(temp, ProfileConfig("after"), Ct);
         File.Move(temp, Paths.ConfigFile, overwrite: true);
 
@@ -253,8 +253,8 @@ public sealed class AwsConfigFileSourceTests : IDisposable
     [Fact]
     public async Task Watcher_handles_folder_created_after_start()
     {
-        var awsDir = Path.Combine(_dir.Path, "home", ".aws");
-        var paths = new AwsConfigFilePaths(Path.Combine(awsDir, "config"), Path.Combine(awsDir, "credentials"));
+        var awsDir = Path.Join(_dir.Path, "home", ".aws");
+        var paths = new AwsConfigFilePaths(Path.Join(awsDir, "config"), Path.Join(awsDir, "credentials"));
         using var source = new AwsConfigFileSource(paths, TimeProvider.System, TimeSpan.FromMilliseconds(50));
         await source.ReloadAsync(Ct);
         var seen = WaitForProfile(source, "late");

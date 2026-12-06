@@ -60,13 +60,33 @@ internal sealed class StoredConnection
         ConfirmWrites = profile.ConfirmWrites,
     };
 
-    /// <exception cref="JsonException">A required field is missing.</exception>
+    /// <summary>Converts this persisted connection record into a validated <see cref="ConnectionProfile"/>.</summary>
+    /// <exception cref="JsonException">A required field is missing or invalid.</exception>
     public ConnectionProfile ToProfile()
     {
-        if (Id == Guid.Empty || Name is null || AwsProfile is null || Region is null || ClusterId is null)
+        if (Id == Guid.Empty
+            || string.IsNullOrWhiteSpace(Name)
+            || string.IsNullOrWhiteSpace(AwsProfile)
+            || string.IsNullOrWhiteSpace(Region)
+            || string.IsNullOrWhiteSpace(ClusterId)
+            || !Enum.IsDefined(Environment)
+            || !Enum.IsDefined(RoleKind))
         {
-            throw new JsonException("A saved connection is missing a required field.");
+            throw new JsonException("A saved connection is missing or has an invalid required field.");
         }
+
+        if (HasUnsafeText(Name) || HasUnsafeText(AwsProfile) || HasUnsafeText(Region) || HasUnsafeText(ClusterId)
+            || (Endpoint is not null && !IsSafeEndpoint(Endpoint))
+            || (CustomRole is not null && HasUnsafeText(CustomRole)))
+        {
+            throw new JsonException("A saved connection contains invalid characters.");
+        }
+
+        var lifetime = TokenLifetime == TimeSpan.Zero
+            ? ConnectionProfile.DefaultTokenLifetime
+            : TokenLifetime < ConnectionValidator.MinTokenLifetime ? ConnectionValidator.MinTokenLifetime
+            : TokenLifetime > ConnectionProfile.MaxTokenLifetime ? ConnectionProfile.MaxTokenLifetime
+            : TokenLifetime;
 
         return new ConnectionProfile
         {
@@ -79,10 +99,41 @@ internal sealed class StoredConnection
             Endpoint = Endpoint,
             RoleKind = RoleKind,
             CustomRole = CustomRole,
-            TokenLifetime = TokenLifetime == TimeSpan.Zero ? ConnectionProfile.DefaultTokenLifetime : TokenLifetime,
+            TokenLifetime = lifetime,
             ReadOnly = ReadOnly,
             ConfirmWrites = ConfirmWrites,
         };
+    }
+
+    private static bool HasUnsafeText(string value)
+    {
+        foreach (var ch in value)
+        {
+            if (char.IsControl(ch))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsSafeEndpoint(string endpoint)
+    {
+        if (string.IsNullOrWhiteSpace(endpoint))
+        {
+            return true;
+        }
+
+        foreach (var ch in endpoint)
+        {
+            if (char.IsControl(ch) || char.IsWhiteSpace(ch) || ch is ',' or ':' or '/' or '\\')
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }
 

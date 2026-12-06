@@ -349,4 +349,17 @@ public sealed class ResultValueFormatterTests
         var sorted = values.Order(Comparer<object?>.Create((x, y) => ResultValueFormatter.Compare(x, y, ResultValueKind.Number))).ToList();
         Assert.Equal([-1m, 2.5, 3L, 10L, "NaN", null], sorted);
     }
+
+    [Fact]
+    public void Cut_does_not_split_surrogate_pairs_and_large_json_compacts()
+    {
+        var emoji = new string('a', 9) + "\U0001F600!";
+        var cut = ResultValueFormatter.Cut(emoji, 11);
+        Assert.Equal("aaaaaaaaa…", cut);
+
+        var largeJson = "{\n  \"key\": \"" + new string('x', 20_000) + "\"\n}";
+        var cell = ResultValueFormatter.Format(largeJson, ResultValueKind.Json);
+        Assert.StartsWith("{\"key\":\"xxxx", cell.Main, StringComparison.Ordinal);
+        Assert.Equal(ResultValueFormatter.MaxCellChars, cell.Main.Length);
+    }
 }

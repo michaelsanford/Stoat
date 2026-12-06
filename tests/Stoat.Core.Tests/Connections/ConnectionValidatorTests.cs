@@ -201,6 +201,26 @@ public sealed class ConnectionValidatorTests
         }
     }
 
+    [Theory]
+    [InlineData("us-east-1\n", nameof(ConnectionProfile.Region))]
+    [InlineData("localhost", nameof(ConnectionProfile.Endpoint))]
+    [InlineData("127.0.0.1", nameof(ConnectionProfile.Endpoint))]
+    [InlineData("evil.example.com\n", nameof(ConnectionProfile.Endpoint))]
+    [InlineData("bad\nname", nameof(ConnectionProfile.Name))]
+    [InlineData("bad\nprofile", nameof(ConnectionProfile.AwsProfile))]
+    public void Control_chars_trailing_newlines_and_single_label_hosts_fail(string value, string field)
+    {
+        var conn = field switch
+        {
+            nameof(ConnectionProfile.Region) => Valid with { Region = value },
+            nameof(ConnectionProfile.Endpoint) => Valid with { Endpoint = value },
+            nameof(ConnectionProfile.Name) => Valid with { Name = value },
+            _ => Valid with { AwsProfile = value },
+        };
+        var errors = ConnectionValidator.Validate(conn, []);
+        Assert.Contains(errors, e => e.Field == field);
+    }
+
     private static void AssertSingle(ConnectionProfile connection, string field, string message) =>
         Assert.Equal([new FieldError(field, message)], ConnectionValidator.Validate(connection, []));
 }

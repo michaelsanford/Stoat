@@ -17,11 +17,11 @@ public sealed class CrashReportStoreTests : IDisposable
     [Fact]
     public void Writes_a_timestamped_file_and_creates_the_folder()
     {
-        var store = new CrashReportStore(Path.Combine(_temp.Path, "crashes"));
+        var store = new CrashReportStore(Path.Join(_temp.Path, "crashes"));
 
         var path = store.Write(Report(Start));
 
-        Assert.Equal(Path.Combine(_temp.Path, "crashes", "crash-20261205-140000.txt"), path);
+        Assert.Equal(Path.Join(_temp.Path, "crashes", "crash-20261205-140000.txt"), path);
         Assert.StartsWith(CrashReportBuilder.Heading, File.ReadAllText(path!), StringComparison.Ordinal);
     }
 
@@ -79,7 +79,7 @@ public sealed class CrashReportStoreTests : IDisposable
     public void Foreign_files_in_the_folder_are_ignored()
     {
         Directory.CreateDirectory(_temp.Path);
-        File.WriteAllText(Path.Combine(_temp.Path, "crash-notes.txt"), "not a report");
+        File.WriteAllText(Path.Join(_temp.Path, "crash-notes.txt"), "not a report");
         var store = new CrashReportStore(_temp.Path);
 
         Assert.Empty(store.FindUnseen());
@@ -88,7 +88,7 @@ public sealed class CrashReportStoreTests : IDisposable
     [Fact]
     public void Missing_folder_means_nothing_unseen_and_mark_seen_is_harmless()
     {
-        var store = new CrashReportStore(Path.Combine(_temp.Path, "nowhere"));
+        var store = new CrashReportStore(Path.Join(_temp.Path, "nowhere"));
 
         Assert.Empty(store.FindUnseen());
         store.MarkSeen();
@@ -99,9 +99,9 @@ public sealed class CrashReportStoreTests : IDisposable
     public void Write_never_throws_when_the_folder_cannot_be_created()
     {
         Directory.CreateDirectory(_temp.Path);
-        var blocker = Path.Combine(_temp.Path, "file");
+        var blocker = Path.Join(_temp.Path, "file");
         File.WriteAllText(blocker, "x");
-        var store = new CrashReportStore(Path.Combine(blocker, "crashes"));
+        var store = new CrashReportStore(Path.Join(blocker, "crashes"));
 
         Assert.Null(store.Write(Report(Start)));
         Assert.Empty(store.FindUnseen());

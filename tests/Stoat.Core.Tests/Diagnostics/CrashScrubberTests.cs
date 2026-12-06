@@ -90,10 +90,22 @@ public sealed class CrashScrubberTests
     [InlineData("dsql:DbConnectAdmin", "dsql:DbConnectAdmin")]
     [InlineData("AccessDeniedException", "AccessDeniedException")]
     [InlineData("has space", null)]
+    [InlineData("42P01\n", null)]
     [InlineData("Key (id)=(1)", null)]
     [InlineData(null, null)]
     public void Codes_must_look_like_codes(string? code, string? expected) =>
         Assert.Equal(expected, CrashScrubber.SafeCode(code));
+
+    [Fact]
+    public void Contractions_and_multiline_quotes_are_scrubbed_safely()
+    {
+        Assert.Equal(
+            "Can't find '[value]' in table",
+            CrashScrubber.Scrub("Can't find 'secret_table' in table", Home));
+        Assert.Equal(
+            "Query '[value]' failed",
+            CrashScrubber.Scrub("Query 'SELECT\n  secret\nFROM users' failed", Home));
+    }
 
     private sealed class CustomInvalidOperation(string message) : InvalidOperationException(message);
 }

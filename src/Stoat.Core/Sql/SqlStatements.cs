@@ -53,6 +53,12 @@ public readonly record struct SqlStatement(int Start, int Length, StatementKind 
     /// </summary>
     public bool IsWrite => Kind is StatementKind.Write or StatementKind.Ddl || (Kind == StatementKind.Explain && _analyzesWrite);
 
+    /// <summary>
+    /// Whether the statement writes or can invoke arbitrary write/DDL work (<c>DO</c>, <c>CALL</c>, <c>EXECUTE</c>):
+    /// used by confirmation guards on writable connections.
+    /// </summary>
+    public bool MayWrite => IsWrite || Verb is "DO" or "CALL" or "EXECUTE";
+
     public string Text(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -143,19 +149,8 @@ public static class SqlStatements
 
     private readonly record struct Classification(StatementKind Kind, string Verb, bool AnalyzesWrite = false);
 
-    private static List<SqlToken> Significant(IReadOnlyList<SqlToken> tokens)
-    {
-        var significant = new List<SqlToken>(tokens.Count);
-        foreach (var token in tokens)
-        {
-            if (!token.IsTrivia)
-            {
-                significant.Add(token);
-            }
-        }
-
-        return significant;
-    }
+    private static List<SqlToken> Significant(IReadOnlyList<SqlToken> tokens) =>
+        [.. tokens.Where(t => !t.IsTrivia)];
 
     private static List<Part> SplitCore(string text)
     {
@@ -216,6 +211,33 @@ public static class SqlStatements
 
         public Classification Classify(int from, int to)
         {
+            var c = ClassifySingle(from, to);
+
+            // If unbalanced '(' caused SplitCore to keep trailing '; <stmt>' in one piece (outside CREATE RULE),
+            // classify any write/DDL segment after ';' so safety guards cannot be bypassed.
+            if (c.Kind is not (StatementKind.Write or StatementKind.Ddl)
+                && !(c.Kind == StatementKind.Ddl && c.Verb == "CREATE RULE"))
+            {
+                for (var k = from; k < to; k++)
+                {
+                    if (tokens[k].Kind == SqlTokenKind.Semicolon && k + 1 < to)
+                    {
+                        var tail = ClassifySingle(k + 1, to);
+                        if (tail.Kind is StatementKind.Write or StatementKind.Ddl
+                            || (tail.Kind == StatementKind.Explain && tail.AnalyzesWrite)
+                            || tail.Verb is "DO" or "CALL" or "EXECUTE")
+                        {
+                            return tail;
+                        }
+                    }
+                }
+            }
+
+            return c;
+        }
+
+        private Classification ClassifySingle(int from, int to)
+        {
             var i = from;
             while (i < to && tokens[i].Kind == SqlTokenKind.OpenParen)
             {
@@ -238,8 +260,12 @@ public static class SqlStatements
                 "INSERT" or "UPDATE" or "DELETE" or "MERGE" => new(StatementKind.Write, word),
                 "COPY" => ClassifyCopy(i, to),
                 "CREATE" or "ALTER" or "DROP" => ClassifyObjectDdl(word, i, to),
-                "TRUNCATE" or "GRANT" or "REVOKE" or "REINDEX" => new(StatementKind.Ddl, word),
+                "TRUNCATE" or "GRANT" or "REVOKE" or "REINDEX" or "REFRESH" or "CLUSTER" or "REASSIGN" or "IMPORT" or "SECURITY" =>
+                    new(StatementKind.Ddl, word),
                 "COMMENT" => new(StatementKind.Ddl, "COMMENT ON"),
+                "PREPARE" when Is(i + 1, to, "TRANSACTION") => new(StatementKind.Transaction, "PREPARE TRANSACTION"),
+                "COMMIT" when Is(i + 1, to, "PREPARED") => new(StatementKind.Transaction, "COMMIT PREPARED"),
+                "ROLLBACK" when Is(i + 1, to, "PREPARED") => new(StatementKind.Transaction, "ROLLBACK PREPARED"),
                 "BEGIN" or "COMMIT" or "END" or "ROLLBACK" or "ABORT" or "SAVEPOINT" or "RELEASE" =>
                     new(StatementKind.Transaction, word),
                 "START" when Is(i + 1, to, "TRANSACTION") => new(StatementKind.Transaction, "START TRANSACTION"),
@@ -298,9 +324,55 @@ public static class SqlStatements
 
                 j = after;
 
-                // SEARCH and CYCLE clauses hold no parentheses and no statement verbs.
-                while (j < to && tokens[j].Kind is not (SqlTokenKind.Comma or SqlTokenKind.OpenParen) && !IsMainVerb(j, to))
+                // SEARCH {BREADTH|DEPTH} FIRST BY col1, col2 SET ord
+                // CYCLE col1, col2 SET mark [TO val DEFAULT val] USING path
+                // Skip past BY column-list commas so multi-column SEARCH/CYCLE does not split the CTE list prematurely.
+                var broken = false;
+                while (j < to)
                 {
+                    if (Is(j, to, "SEARCH") || Is(j, to, "CYCLE"))
+                    {
+                        var isCycle = Is(j, to, "CYCLE");
+                        j++;
+                        while (j < to && !Is(j, to, "BY"))
+                        {
+                            j++;
+                        }
+
+                        if (Is(j, to, "BY"))
+                        {
+                            j++;
+                            while (j < to && !Is(j, to, "SET"))
+                            {
+                                j++;
+                            }
+                        }
+
+                        if (Is(j, to, "SET"))
+                        {
+                            j = Math.Min(j + 2, to);
+                            if (isCycle && Is(j, to, "TO"))
+                            {
+                                while (j < to && !Is(j, to, "USING"))
+                                {
+                                    j++;
+                                }
+
+                                if (Is(j, to, "USING"))
+                                {
+                                    j = Math.Min(j + 2, to);
+                                }
+                            }
+                        }
+
+                        continue;
+                    }
+
+                    if (tokens[j].Kind is SqlTokenKind.Comma or SqlTokenKind.OpenParen || IsMainVerb(j, to))
+                    {
+                        break;
+                    }
+
                     j++;
                 }
 
@@ -310,10 +382,23 @@ public static class SqlStatements
                     continue;
                 }
 
+                broken = j < to && tokens[j].Kind != SqlTokenKind.OpenParen && !IsMainVerb(j, to);
+                if (broken && cteWrite is null)
+                {
+                    for (var k = j; k < to; k++)
+                    {
+                        if (IsWord(k, to) && Upper(k) is "INSERT" or "UPDATE" or "DELETE" or "MERGE")
+                        {
+                            cteWrite = Upper(k);
+                            break;
+                        }
+                    }
+                }
+
                 break;
             }
 
-            var main = Classify(j, to);
+            var main = ClassifySingle(j, to);
             if (main.Kind == StatementKind.Write)
             {
                 return main;
@@ -459,7 +544,7 @@ public static class SqlStatements
                 return new(StatementKind.Explain, "EXPLAIN");
             }
 
-            var explained = Classify(j, to);
+            var explained = ClassifySingle(j, to);
             return new(StatementKind.Explain, "EXPLAIN ANALYZE", explained.Kind is StatementKind.Write or StatementKind.Ddl);
         }
 

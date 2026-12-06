@@ -386,6 +386,7 @@ public static class ResultExport
         }
 
         return cut
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
             .Replace("|", "\\|", StringComparison.Ordinal)
             .Replace("\r\n", "<br>", StringComparison.Ordinal)
             .Replace("\r", "<br>", StringComparison.Ordinal)

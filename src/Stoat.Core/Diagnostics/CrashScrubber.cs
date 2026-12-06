@@ -83,10 +83,10 @@ public static partial class CrashScrubber
         result = EmailPattern().Replace(result, "[email]");
         result = ConnectionValuePattern().Replace(result, "${key}" + Redactor.Mask);
         result = ProfilePattern().Replace(result, "${key}[profile]");
+        result = WhitespacePattern().Replace(result, " ").Trim();
         result = QuotedPattern().Replace(result, MaskQuoted);
         result = AwsHostPattern().Replace(result, "[host]");
         result = AccountIdPattern().Replace(result, "[account]");
-        result = WhitespacePattern().Replace(result, " ").Trim();
         return Truncate(result, MaxMessageLength);
     }
 
@@ -139,41 +139,44 @@ public static partial class CrashScrubber
         return new StringBuilder(text, 0, cut, max).Append("...").ToString();
     }
 
-    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]{0,63}$", RegexOptions.CultureInvariant)]
+    private const int MatchTimeoutMs = 500;
+
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]{0,63}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex IdentifierPattern();
 
-    [GeneratedRegex(@"^[A-Za-z0-9_.:\-]{1,64}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[A-Za-z0-9_.:\-]{1,64}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex CodePattern();
 
-    [GeneratedRegex(@"\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s'""<>`]+", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s'""<>`]+", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex UrlPattern();
 
-    [GeneratedRegex(@"\barn:aws[A-Za-z\-]*:[^\s'""`,;]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\barn:aws[A-Za-z\-]*:[^\s'""`,;]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex ArnPattern();
 
-    [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex EmailPattern();
 
     [GeneratedRegex(
         @"(?<key>\b(?:host|server|data source|username|user id|user|uid|database|initial catalog|port)\s*=\s*)(?:""[^""]*""|'[^']*'|[^\s;'""]+)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex ConnectionValuePattern();
 
-    [GeneratedRegex(@"(?<key>\bprofile(?:\s+name)?\s*[:=]?\s*)(?!\[)[A-Za-z0-9_.@+\-]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<key>\bprofile(?:\s+name)?\s*[:=]?\s*)(?!\[)[A-Za-z0-9_.@+\-]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex ProfilePattern();
 
-    [GeneratedRegex(@"'[^'\r\n]*'|""[^""\r\n]*""|`[^`\r\n]*`", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<![A-Za-z0-9])'(?:[^'\r\n]|'')*'(?![A-Za-z0-9])|""[^""\r\n]*""|`[^`\r\n]*`", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex QuotedPattern();
 
-    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_`]*(?:[.+][A-Za-z_][A-Za-z0-9_`]*)+(?:\[[A-Za-z0-9_.`+, \[\]]*\])?$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_`]*(?:[.+][A-Za-z_][A-Za-z0-9_`]*)+(?:\[[A-Za-z0-9_.`+, \[\]]*\])?\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex TypeNamePattern();
 
-    [GeneratedRegex(@"\b(?:[A-Za-z0-9\-]+\.)+(?:on\.aws|amazonaws\.com(?:\.cn)?|aws\.dev)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:[A-Za-z0-9\-]+\.)+(?:on\.aws|amazonaws\.com(?:\.cn)?|aws\.dev)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex AwsHostPattern();
 
-    [GeneratedRegex(@"(?<!\d)\d{12}(?!\d)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<!\d)\d{12}(?!\d)", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex AccountIdPattern();
 
-    [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex WhitespacePattern();
 }

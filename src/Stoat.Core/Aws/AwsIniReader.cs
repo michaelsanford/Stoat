@@ -61,6 +61,7 @@ internal static class AwsIniReader
         var inInvalidSection = false;
         var reportedOrphan = false;
         var afterProperty = false;
+        var lastPropertyIndent = 0;
         var lineNumber = 0;
 
         var span = text.AsSpan();
@@ -85,7 +86,13 @@ internal static class AwsIniReader
                 continue;
             }
 
-            if (afterProperty && char.IsWhiteSpace(line[0]))
+            var indent = 0;
+            while (indent < line.Length && char.IsWhiteSpace(line[indent]))
+            {
+                indent++;
+            }
+
+            if (afterProperty && indent > 0 && (indent > lastPropertyIndent || trimmed.IndexOf('=') < 0))
             {
                 // Continuation of the previous value or a nested sub-property: not used by Stoat, skipped safely.
                 continue;
@@ -94,6 +101,7 @@ internal static class AwsIniReader
             if (trimmed[0] == '[')
             {
                 afterProperty = false;
+                lastPropertyIndent = 0;
                 current = null;
                 inInvalidSection = true;
                 var close = trimmed.IndexOf(']');
@@ -139,6 +147,7 @@ internal static class AwsIniReader
             }
 
             afterProperty = true;
+            lastPropertyIndent = indent;
             if (current is null)
             {
                 if (!inInvalidSection && !reportedOrphan)

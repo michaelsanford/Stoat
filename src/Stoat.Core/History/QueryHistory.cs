@@ -66,7 +66,12 @@ public static class QueryHistory
     public static QueryHistoryEntry Prepare(QueryHistoryEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        var sql = Redactor.Redact(entry.Sql);
+        // Bound the slice scanned by regexes while leaving headroom so a secret spanning MaxSqlLength is still masked.
+        const int RedactHeadroom = 4096;
+        var source = entry.Sql.Length > MaxSqlLength + RedactHeadroom
+            ? entry.Sql[..(MaxSqlLength + RedactHeadroom)]
+            : entry.Sql;
+        var sql = Redactor.Redact(source);
         if (sql.Length > MaxSqlLength)
         {
             var cut = char.IsHighSurrogate(sql[MaxSqlLength - 1]) ? MaxSqlLength - 1 : MaxSqlLength;
@@ -91,6 +96,7 @@ public sealed class JsonLinesQueryHistoryStore : IQueryHistoryStore, IDisposable
     /// <summary>Extension of each connection's history file.</summary>
     public const string FileExtension = ".jsonl";
 
+    private const long MaxReadBytes = 64L * 1024 * 1024;
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -98,6 +104,7 @@ public sealed class JsonLinesQueryHistoryStore : IQueryHistoryStore, IDisposable
     // Line counts per connection file, read once per file and kept up to date by appends. Guarded by _gate.
     private readonly Dictionary<Guid, int> _lineCounts = [];
 
+    /// <summary>Creates a history store under <paramref name="directory"/>.</summary>
     /// <param name="directory">Folder that holds the history files; created on first append.</param>
     public JsonLinesQueryHistoryStore(string directory)
     {
@@ -113,7 +120,7 @@ public sealed class JsonLinesQueryHistoryStore : IQueryHistoryStore, IDisposable
 
     /// <summary>Full path of a connection's history file.</summary>
     public string FilePathFor(Guid connectionId) =>
-        Path.Combine(Directory, connectionId.ToString("N", System.Globalization.CultureInfo.InvariantCulture) + FileExtension);
+        Path.Join(Directory, connectionId.ToString("N", System.Globalization.CultureInfo.InvariantCulture) + FileExtension);
 
     public async Task<IReadOnlyList<QueryHistoryEntry>> LoadAsync(Guid connectionId, CancellationToken cancellationToken)
     {
@@ -183,35 +190,49 @@ public sealed class JsonLinesQueryHistoryStore : IQueryHistoryStore, IDisposable
     /// <summary>The readable entries in a file, oldest first, with their original lines.</summary>
     private static async Task<List<(QueryHistoryEntry Entry, string Line)>> ReadEntriesAsync(string path, CancellationToken cancellationToken)
     {
-        string[] lines;
+        var entries = new List<(QueryHistoryEntry, string)>();
         try
         {
-            lines = await File.ReadAllLinesAsync(path, Utf8, cancellationToken).ConfigureAwait(false);
+            var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 64 * 1024, useAsync: true);
+            await using (stream.ConfigureAwait(false))
+            {
+                if (stream.CanSeek && stream.Length > MaxReadBytes)
+                {
+                    throw new IOException($"History file exceeds {MaxReadBytes} byte safety limit.");
+                }
+
+                using var reader = new StreamReader(stream, Utf8, detectEncodingFromByteOrderMarks: true);
+                long bytesRead = 0;
+                while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+                {
+                    bytesRead += (line.Length + 1L) * sizeof(char);
+                    if (bytesRead > MaxReadBytes * 2)
+                    {
+                        throw new IOException($"History file exceeds {MaxReadBytes} byte safety limit.");
+                    }
+
+                    if (string.IsNullOrWhiteSpace(line))
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        if (JsonSerializer.Deserialize(line, QueryHistoryJsonContext.Default.QueryHistoryEntry) is { } entry)
+                        {
+                            entries.Add((entry, line));
+                        }
+                    }
+                    catch (JsonException)
+                    {
+                        // A torn or hand-edited line: skip it, keep the rest.
+                    }
+                }
+            }
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return [];
-        }
-
-        var entries = new List<(QueryHistoryEntry, string)>(lines.Length);
-        foreach (var line in lines)
-        {
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                continue;
-            }
-
-            try
-            {
-                if (JsonSerializer.Deserialize(line, QueryHistoryJsonContext.Default.QueryHistoryEntry) is { } entry)
-                {
-                    entries.Add((entry, line));
-                }
-            }
-            catch (JsonException)
-            {
-                // A torn or hand-edited line: skip it, keep the rest.
-            }
         }
 
         return entries;
@@ -222,7 +243,7 @@ public sealed class JsonLinesQueryHistoryStore : IQueryHistoryStore, IDisposable
         var path = FilePathFor(connectionId);
         try
         {
-            System.IO.Directory.CreateDirectory(Directory);
+            SecureFileSystem.CreateDirectory(Directory);
             var needsLineBreak = false;
             if (!_lineCounts.TryGetValue(connectionId, out var count))
             {
@@ -233,7 +254,14 @@ public sealed class JsonLinesQueryHistoryStore : IQueryHistoryStore, IDisposable
 
             // Past this point the line is written whole: a cancelled half-write would tear it.
             var text = needsLineBreak ? $"\n{line}\n" : $"{line}\n";
-            await File.AppendAllTextAsync(path, text, Utf8, CancellationToken.None).ConfigureAwait(false);
+            var stream = SecureFileSystem.OpenStream(path, FileMode.Append, FileAccess.Write, FileShare.Read, useAsync: true, bufferSize: 4096);
+            await using (stream.ConfigureAwait(false))
+            {
+                var bytes = Utf8.GetBytes(text);
+                await stream.WriteAsync(bytes, CancellationToken.None).ConfigureAwait(false);
+                await stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
             count++;
             if (count >= QueryHistory.MaxEntries + QueryHistory.CompactionSlack)
             {
@@ -280,13 +308,13 @@ public sealed class JsonLinesQueryHistoryStore : IQueryHistoryStore, IDisposable
     {
         var entries = await ReadEntriesAsync(path, CancellationToken.None).ConfigureAwait(false);
         var keep = entries.Skip(Math.Max(0, entries.Count - QueryHistory.MaxEntries)).Select(e => e.Line).ToList();
-        var temp = Path.Combine(Directory, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
+        var temp = Path.Join(Directory, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
         try
         {
-            var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, useAsync: true);
+            var stream = SecureFileSystem.OpenStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, useAsync: true, bufferSize: 64 * 1024);
             await using (stream.ConfigureAwait(false))
             {
-                var writer = new StreamWriter(stream, Utf8) { NewLine = "\n" };
+                var writer = new StreamWriter(stream, Utf8, leaveOpen: true) { NewLine = "\n" };
                 await using (writer.ConfigureAwait(false))
                 {
                     foreach (var line in keep)
@@ -304,10 +332,7 @@ public sealed class JsonLinesQueryHistoryStore : IQueryHistoryStore, IDisposable
         }
         finally
         {
-            if (File.Exists(temp))
-            {
-                File.Delete(temp);
-            }
+            SecureFileSystem.TryDeleteTempFile(temp);
         }
     }
 }

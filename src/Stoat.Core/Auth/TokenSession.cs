@@ -29,11 +29,13 @@ namespace Stoat.Core.Auth;
 public sealed class TokenSession : ITokenSession
 {
     private static readonly TokenStatus Initial = new(TokenState.None, null, null);
+    private static readonly TimeSpan MaxTimerDueTime = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
     private readonly IAuthTokenProvider _provider;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly TokenSessionOptions _options;
+    private readonly TimeSpan[] _retryDelays;
     private readonly Lock _gate = new();
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly CancellationToken _disposeToken;
@@ -65,6 +67,7 @@ public sealed class TokenSession : ITokenSession
         _time = timeProvider;
         _logger = logger;
         _options = options;
+        _retryDelays = [.. options.RetryDelays];
         _disposeToken = _disposeCts.Token;
     }
 
@@ -148,8 +151,15 @@ public sealed class TokenSession : ITokenSession
             CancelTimer(ref _expiryTimer);
         }
 
-        _disposeCts.Cancel();
-        _disposeCts.Dispose();
+        try
+        {
+            _disposeCts.Cancel();
+        }
+        finally
+        {
+            _disposeCts.Dispose();
+        }
+
         return ValueTask.CompletedTask;
     }
 
@@ -269,7 +279,7 @@ public sealed class TokenSession : ITokenSession
 
         ScheduleRefreshLocked(refreshIn);
         CancelTimer(ref _expiryTimer);
-        _expiryTimer = _time.CreateTimer(static s => ((TokenSession)s!).OnExpiryTimer(), this, remaining, Timeout.InfiniteTimeSpan);
+        _expiryTimer = _time.CreateTimer(static s => ((TokenSession)s!).OnExpiryTimer(), this, ClampTimerDue(remaining), Timeout.InfiniteTimeSpan);
         SetStatusLocked(new TokenStatus(TokenState.Valid, token.ExpiresAt, null));
     }
 
@@ -284,8 +294,7 @@ public sealed class TokenSession : ITokenSession
         }
         else if (_token is { } token && token.ExpiresAt > _time.GetUtcNow())
         {
-            var delays = _options.RetryDelays;
-            var delay = delays[Math.Min(_retryAttempt, delays.Count - 1)];
+            var delay = _retryDelays[Math.Min(_retryAttempt, _retryDelays.Length - 1)];
             _retryAttempt++;
             if (_time.GetUtcNow() + delay < token.ExpiresAt)
             {
@@ -306,8 +315,13 @@ public sealed class TokenSession : ITokenSession
     private void ScheduleRefreshLocked(TimeSpan dueIn)
     {
         CancelTimer(ref _refreshTimer);
-        _refreshTimer = _time.CreateTimer(static s => ((TokenSession)s!).OnRefreshTimer(), this, dueIn, Timeout.InfiniteTimeSpan);
+        _refreshTimer = _time.CreateTimer(static s => ((TokenSession)s!).OnRefreshTimer(), this, ClampTimerDue(dueIn), Timeout.InfiniteTimeSpan);
     }
+
+    private static TimeSpan ClampTimerDue(TimeSpan dueIn) =>
+        dueIn < TimeSpan.Zero ? TimeSpan.Zero
+        : dueIn > MaxTimerDueTime ? MaxTimerDueTime
+        : dueIn;
 
     private void OnRefreshTimer()
     {

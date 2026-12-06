@@ -42,7 +42,8 @@ public static class AwsConfigFiles
 
         if (path.Length >= 2 && path[0] == '~' && path[1] is '/' or '\\')
         {
-            return Path.Combine(getHomeDirectory(), path[2..]);
+            var rest = path[2..].TrimStart('/', '\\');
+            return rest.Length == 0 ? getHomeDirectory() : Path.Join(getHomeDirectory(), rest);
         }
 
         return path;
@@ -51,7 +52,7 @@ public static class AwsConfigFiles
     private static string ResolveOne(string? overridePath, string fileName, Func<string> getHomeDirectory)
     {
         var path = string.IsNullOrWhiteSpace(overridePath)
-            ? Path.Combine(getHomeDirectory(), ".aws", fileName)
+            ? Path.Join(getHomeDirectory(), ".aws", fileName)
             : ExpandHome(overridePath.Trim(), getHomeDirectory);
         return Path.GetFullPath(path);
     }

@@ -49,7 +49,7 @@ public static class SqlFormatter
     public static string Format(string sql)
     {
         ArgumentNullException.ThrowIfNull(sql);
-        var tokens = SqlTokenizer.Tokenize(sql);
+        var tokens = SqlTokenizer.Tokenize(sql, out var endState);
         var statements = new List<string>();
         var from = 0;
         while (from < tokens.Count)
@@ -72,7 +72,7 @@ public static class SqlFormatter
         var result = string.Join("\n\n", statements);
 
         // A literal or comment left open at the end would take the final line break into itself.
-        var open = SqlTokenizer.TokenizeLine(sql, SqlLexState.Normal, []).Mode != SqlLexMode.Normal;
+        var open = endState.Mode != SqlLexMode.Normal;
         return open ? result : result + "\n";
     }
 
@@ -181,7 +181,7 @@ public static class SqlFormatter
         private readonly Stack<Frame> _frames = new();
         private readonly StringBuilder _out = new();
         private readonly bool _noClauses;
-        private readonly bool _isDdl;
+        private bool _isDdl;
 
         private int _lineIndent;
         private bool _lineEmpty = true;
@@ -400,9 +400,14 @@ public static class SqlFormatter
             switch (keyword)
             {
                 case "select":
+                    _isDdl = false;
                     frame.Clause = Clause.Select;
                     frame.SelectPerLine = SelectListHasSeveralItems(p);
                     frame.AwaitingSelectItem = frame.SelectPerLine;
+                    break;
+                case "with" or "values":
+                    _isDdl = false;
+                    frame.Clause = Clause.Other;
                     break;
                 case "from" or "join" or "inner" or "left" or "right" or "full" or "cross" or "natural":
                     frame.Clause = Clause.From;
@@ -444,7 +449,7 @@ public static class SqlFormatter
                     or "intersect" or "except" or "insert" => true,
                 "values" => prev != "default",
                 "from" => prev is not ("delete" or "distinct"),
-                "set" => !(prev is "delete" or "update" && KeywordAt(PrevCode(prevAt)) == "on"),
+                "set" => !_isDdl && !(prev is "delete" or "update" && KeywordAt(PrevCode(prevAt)) == "on"),
                 "with" => !Current.Started,
                 "update" => prev is not ("do" or "for" or "on" or "key"),
                 "delete" => prev != "on",

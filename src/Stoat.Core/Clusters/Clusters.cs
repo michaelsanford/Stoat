@@ -13,6 +13,7 @@ public sealed record ClusterInfo(
 /// <summary>Lists DSQL clusters for a profile and region via the AWS SDK.</summary>
 public interface IClusterCatalog
 {
+    /// <summary>Lists visible DSQL clusters for <paramref name="profileName"/> in <paramref name="region"/>.</summary>
     /// <exception cref="Auth.AuthException">Credentials failed or access was denied.</exception>
     Task<IReadOnlyList<ClusterInfo>> ListAsync(string profileName, string region, CancellationToken cancellationToken);
 }

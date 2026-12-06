@@ -9,11 +9,11 @@ namespace Stoat.Core.Schema;
 /// survives switching connections; the <see cref="ISchemaIntrospector"/> that reads it is attached while the connection
 /// has a token session.
 /// </summary>
-/// <remarks>Thread-safe. <see cref="Changed"/> is raised on the thread pool.</remarks>
+/// <remarks>Thread-safe. Background loads raise <see cref="Changed"/> on the thread pool; <see cref="Invalidate"/> raises it on the caller's thread.</remarks>
 public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
 {
     private const string SchemasKey = "schemas";
-    private const string AllTablesKey = "tables:*";
+    private const string AllTablesKey = "\0all-tables";
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, IReadOnlyList<TableSummary>> _tables = new(StringComparer.Ordinal);
@@ -22,6 +22,7 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
     private IReadOnlyList<SchemaSummary>? _schemas;
     private ISchemaIntrospector? _introspector;
     private CancellationTokenSource _lifetime = new();
+    private int _generation;
     private bool _disposed;
 
     public SchemaCatalog(ConnectionProfile connection)
@@ -108,28 +109,38 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
     {
         ISchemaIntrospector? old;
         CancellationTokenSource oldLifetime;
+        var disposedHit = false;
         lock (_gate)
         {
             if (_disposed)
             {
-                if (introspector is not null)
-                {
-                    _ = DisposeQuietlyAsync(introspector);
-                }
-
-                return;
+                disposedHit = true;
+                old = introspector;
+                oldLifetime = null!;
             }
-
-            if (ReferenceEquals(introspector, _introspector))
+            else if (ReferenceEquals(introspector, _introspector))
             {
                 return;
             }
+            else
+            {
+                old = _introspector;
+                oldLifetime = _lifetime;
+                _introspector = introspector;
+                _lifetime = new CancellationTokenSource();
+                _generation++;
+                _inFlight.Clear();
+            }
+        }
 
-            old = _introspector;
-            oldLifetime = _lifetime;
-            _introspector = introspector;
-            _lifetime = new CancellationTokenSource();
-            _inFlight.Clear();
+        if (disposedHit)
+        {
+            if (old is not null)
+            {
+                _ = DisposeQuietlyAsync(old);
+            }
+
+            return;
         }
 
         Retire(old, oldLifetime);
@@ -176,15 +187,29 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
             (i, ct) => i.ListTablesAsync(null, ct),
             all =>
             {
+                var present = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var group in all.GroupBy(t => t.Schema, StringComparer.Ordinal))
                 {
                     _tables[group.Key] = [.. group];
+                    present.Add(group.Key);
                 }
 
-                // Schemas with no visible tables come back empty rather than missing.
+                // Schemas with no visible tables (including ones whose tables were all dropped) become empty.
                 foreach (var s in _schemas ?? [])
                 {
-                    _tables.TryAdd(s.Name, []);
+                    if (!present.Contains(s.Name))
+                    {
+                        _tables[s.Name] = [];
+                        present.Add(s.Name);
+                    }
+                }
+
+                foreach (var existing in _tables.Keys.ToArray())
+                {
+                    if (!present.Contains(existing))
+                    {
+                        _tables[existing] = [];
+                    }
                 }
             },
             cancellationToken);
@@ -217,17 +242,31 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
     /// <summary>Drops every cached item, for example when the connection's role changed.</summary>
     public void Invalidate()
     {
+        CancellationTokenSource oldLifetime;
         lock (_gate)
         {
             _schemas = null;
             _tables.Clear();
             _details.Clear();
+            _inFlight.Clear();
+            _generation++;
+            oldLifetime = _lifetime;
+            _lifetime = new CancellationTokenSource();
         }
 
-        Changed?.Invoke(this, EventArgs.Empty);
+        try
+        {
+            oldLifetime.Cancel();
+        }
+        finally
+        {
+            oldLifetime.Dispose();
+        }
+
+        RaiseChanged();
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         ISchemaIntrospector? old;
         CancellationTokenSource lifetime;
@@ -235,7 +274,7 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
         {
             if (_disposed)
             {
-                return ValueTask.CompletedTask;
+                return;
             }
 
             _disposed = true;
@@ -243,16 +282,35 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
             lifetime = _lifetime;
             _introspector = null;
             _inFlight.Clear();
+            _generation++;
         }
 
-        Retire(old, lifetime);
-        return ValueTask.CompletedTask;
+        try
+        {
+            lifetime.Cancel();
+        }
+        finally
+        {
+            lifetime.Dispose();
+        }
+
+        if (old is not null)
+        {
+            await DisposeQuietlyAsync(old).ConfigureAwait(false);
+        }
     }
 
     private static void Retire(ISchemaIntrospector? introspector, CancellationTokenSource lifetime)
     {
-        lifetime.Cancel();
-        lifetime.Dispose();
+        try
+        {
+            lifetime.Cancel();
+        }
+        finally
+        {
+            lifetime.Dispose();
+        }
+
         if (introspector is not null)
         {
             _ = DisposeQuietlyAsync(introspector);
@@ -283,6 +341,7 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
         CancellationToken cancellationToken)
     {
         Task<T> task;
+        var started = false;
         lock (_gate)
         {
             if (_disposed)
@@ -305,17 +364,23 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
                 var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
                 task = completion.Task;
                 _inFlight[key] = task;
-                _ = RunAsync(key, introspector, load, store, completion, _lifetime.Token);
+                started = true;
+                _ = RunAsync(key, introspector, _generation, load, store, completion, _lifetime.Token);
             }
         }
 
-        Changed?.Invoke(this, EventArgs.Empty); // Loading state changed.
+        if (started)
+        {
+            RaiseChanged(); // Loading state changed.
+        }
+
         return task.WaitAsync(cancellationToken);
     }
 
     private async Task RunAsync<T>(
         string key,
         ISchemaIntrospector introspector,
+        int generation,
         Func<ISchemaIntrospector, CancellationToken, Task<T>> load,
         Action<T> store,
         TaskCompletionSource<T> completion,
@@ -336,7 +401,7 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
 
         lock (_gate)
         {
-            if (failure is null && ReferenceEquals(introspector, _introspector))
+            if (failure is null && !_disposed && generation == _generation && ReferenceEquals(introspector, _introspector))
             {
                 store(result);
             }
@@ -361,6 +426,19 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
             completion.TrySetResult(result);
         }
 
-        Changed?.Invoke(this, EventArgs.Empty);
+        RaiseChanged();
+    }
+
+    private void RaiseChanged()
+    {
+        try
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+#pragma warning disable CA1031 // Listener exceptions must never break catalog operations or crash background loads.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
     }
 }

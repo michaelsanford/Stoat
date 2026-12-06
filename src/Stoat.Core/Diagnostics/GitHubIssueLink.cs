@@ -41,21 +41,33 @@ public static class GitHubIssueLink
         }
 
         var report = reportText.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
-        var full = Body(report, null);
+        var fence = FenceFor(report);
+        var full = Body(report, fence, null);
         var encoded = Uri.EscapeDataString(full);
         if (encoded.Length <= budget)
         {
             return new Uri(prefix + encoded);
         }
 
-        var note = $"[Report cut to fit the link. Please attach the full file, {fileName}, from the crash reports folder.]";
+        var safeName = Path.GetFileName(fileName);
+        var note = string.IsNullOrEmpty(safeName)
+            ? "[Report cut to fit the link. Please attach the full file from the crash reports folder.]"
+            : $"[Report cut to fit the link. Please attach the full file, {safeName}, from the crash reports folder.]";
+        if (Uri.EscapeDataString(Body(string.Empty, fence, note)).Length > budget)
+        {
+            note = "[Report cut to fit the link.]";
+            if (Uri.EscapeDataString(Body(string.Empty, fence, note)).Length > budget)
+            {
+                throw new ArgumentOutOfRangeException(nameof(maxLength), "Too short for the issue template.");
+            }
+        }
 
         // Largest prefix of the report whose encoded body fits.
         int low = 0, high = report.Length;
         while (low < high)
         {
             var mid = (low + high + 1) / 2;
-            if (Uri.EscapeDataString(Body(Cut(report, mid), note)).Length <= budget)
+            if (Uri.EscapeDataString(Body(Cut(report, mid), fence, note)).Length <= budget)
             {
                 low = mid;
             }
@@ -72,15 +84,38 @@ public static class GitHubIssueLink
             kept = kept[..lastLine];
         }
 
-        return new Uri(prefix + Uri.EscapeDataString(Body(kept, note)));
+        return new Uri(prefix + Uri.EscapeDataString(Body(kept, fence, note)));
     }
 
-    private static string Body(string report, string? note)
+    private static string FenceFor(string report)
+    {
+        var longest = 0;
+        var current = 0;
+        foreach (var ch in report)
+        {
+            if (ch == '`')
+            {
+                current++;
+                if (current > longest)
+                {
+                    longest = current;
+                }
+            }
+            else
+            {
+                current = 0;
+            }
+        }
+
+        return longest < 3 ? "```" : new string('`', longest + 1);
+    }
+
+    private static string Body(string report, string fence, string? note)
     {
         var body = new StringBuilder()
             .Append("Stoat closed unexpectedly. The crash report below was saved on my computer; I have reviewed it.\n\n")
             .Append("**What I was doing:**\n\n\n\n")
-            .Append("```text\n").Append(report).Append("\n```\n");
+            .Append(fence).Append("text\n").Append(report).Append('\n').Append(fence).Append('\n');
         if (note is not null)
         {
             body.Append('\n').Append(note).Append('\n');

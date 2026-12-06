@@ -343,4 +343,32 @@ public sealed class SqlStatementsTests
         Assert.True(new SqlStatement(0, 1, StatementKind.Explain, "EXPLAIN ANALYZE", analyzesWrite: true).IsWrite);
         Assert.False(new SqlStatement(0, 1, StatementKind.Explain, "EXPLAIN ANALYZE").IsWrite);
     }
+
+    [Fact]
+    public void Detects_bypasses_and_additional_statement_kinds()
+    {
+        var unbalanced = Assert.Single(SqlStatements.Split("SELECT (; DELETE FROM prod"));
+        Assert.Equal(StatementKind.Write, unbalanced.Kind);
+        Assert.True(unbalanced.IsWrite);
+
+        var searchCte = Assert.Single(SqlStatements.Split(
+            "WITH RECURSIVE t(a, b) AS (SELECT 1, 2) SEARCH DEPTH FIRST BY a, b SET ord, del AS (DELETE FROM users RETURNING *) SELECT * FROM t"));
+        Assert.Equal(StatementKind.Write, searchCte.Kind);
+        Assert.True(searchCte.IsWrite);
+
+        var refresh = Assert.Single(SqlStatements.Split("REFRESH MATERIALIZED VIEW mv"));
+        Assert.Equal(StatementKind.Ddl, refresh.Kind);
+        Assert.True(refresh.IsWrite);
+
+        var prepareTx = Assert.Single(SqlStatements.Split("PREPARE TRANSACTION 'tx1'"));
+        Assert.Equal(StatementKind.Transaction, prepareTx.Kind);
+
+        var doStmt = Assert.Single(SqlStatements.Split("DO $$ BEGIN PERFORM 1; END $$"));
+        Assert.False(doStmt.IsWrite);
+        Assert.True(doStmt.MayWrite);
+
+        var callStmt = Assert.Single(SqlStatements.Split("CALL p()"));
+        Assert.False(callStmt.IsWrite);
+        Assert.True(callStmt.MayWrite);
+    }
 }

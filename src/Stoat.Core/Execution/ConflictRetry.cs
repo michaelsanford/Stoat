@@ -40,7 +40,7 @@ public static class ConflictRetry
 
         if (request.Mode == QueryMode.Explain)
         {
-            return true;
+            return request.Statements.Count == 1 && error.StatementIndex == 0;
         }
 
         var failed = error.StatementIndex;
@@ -60,7 +60,7 @@ public static class ConflictRetry
                     case "BEGIN" or "START TRANSACTION":
                         inTransaction = true;
                         continue;
-                    case "COMMIT" or "END":
+                    case "COMMIT" or "END" or "PREPARE TRANSACTION" or "COMMIT PREPARED" or "ROLLBACK PREPARED":
                         return false;
                     case "ROLLBACK" or "ABORT":
                         inTransaction = false;
@@ -90,7 +90,8 @@ public static class ConflictRetry
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(attempt, 1);
         var full = Math.Min(BaseDelay.TotalMilliseconds * Math.Pow(2, Math.Min(attempt - 1, 16)), MaxDelay.TotalMilliseconds);
-        var scale = 0.5 + (0.5 * Math.Clamp(jitter, 0, 1));
+        var clamped = double.IsFinite(jitter) ? Math.Clamp(jitter, 0, 1) : 0;
+        var scale = 0.5 + (0.5 * clamped);
         return TimeSpan.FromMilliseconds(full * scale);
     }
 }

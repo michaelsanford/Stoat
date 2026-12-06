@@ -134,6 +134,8 @@ public static class SqlCompletion
         "as", "select",
     };
 
+    private static readonly CultureInfo NumberCulture = CultureInfo.GetCultureInfo("en-CA");
+
     /// <summary>Suggestions for the caret at <paramref name="caret"/> in <paramref name="text"/>.</summary>
     /// <param name="text">The editor's text.</param>
     /// <param name="caret">Caret offset.</param>
@@ -158,9 +160,10 @@ public static class SqlCompletion
         var prefix = text[replaceStart..caret];
 
         // Significant tokens of the statement before the word.
-        var (stmtStart, stmtEnd) = StatementBounds(tokens, wordIndex >= 0 ? wordIndex : InsertionIndex(tokens, caret));
+        var cutoff = wordIndex >= 0 ? wordIndex : InsertionIndex(tokens, caret);
+        var (stmtStart, stmtEnd) = StatementBounds(tokens, cutoff);
         var before = new List<int>();
-        for (var i = stmtStart; i < (wordIndex >= 0 ? wordIndex : InsertionIndex(tokens, caret)); i++)
+        for (var i = stmtStart; i < cutoff; i++)
         {
             if (!tokens[i].IsTrivia)
             {
@@ -178,9 +181,9 @@ public static class SqlCompletion
         // alias. / table. / schema. / schema.table.
         if (before.Count > 0 && tokens[before[^1]].Kind == SqlTokenKind.Dot && before.Count > 1 && IsName(tokens[before[^2]]))
         {
-            var qualifier = Unquote(tokens[before[^2]].Text(text));
+            var qualifier = NormalizeName(tokens[before[^2]], text);
             string? outer = before.Count > 3 && tokens[before[^3]].Kind == SqlTokenKind.Dot && IsName(tokens[before[^4]])
-                ? Unquote(tokens[before[^4]].Text(text))
+                ? NormalizeName(tokens[before[^4]], text)
                 : null;
             return Qualified(catalog, references, outer, qualifier, prefix, replaceStart, replaceLength);
         }
@@ -263,12 +266,12 @@ public static class SqlCompletion
         }
 
         string? schema = null;
-        var table = Unquote(s[j].Text(text));
+        var table = NormalizeName(s[j], text);
         j++;
         if (j + 1 < s.Count && s[j].Kind == SqlTokenKind.Dot && IsName(s[j + 1]))
         {
             schema = table;
-            table = Unquote(s[j + 1].Text(text));
+            table = NormalizeName(s[j + 1], text);
             j += 2;
         }
 
@@ -280,7 +283,7 @@ public static class SqlCompletion
 
         if (j < s.Count && IsName(s[j]) && !(s[j].Kind == SqlTokenKind.Keyword && NotAliases.Contains(s[j].Text(text))))
         {
-            alias = Unquote(s[j].Text(text));
+            alias = NormalizeName(s[j], text);
             j++;
         }
 
@@ -336,7 +339,10 @@ public static class SqlCompletion
         var items = new List<Ranked>();
         foreach (var column in detail.Columns)
         {
-            AddIfMatch(items, prefix, ColumnItem(schema, table, column));
+            if (TryMatch(column.Name, prefix, out var at, out var cls))
+            {
+                items.Add(new Ranked(ColumnItem(schema, table, column, at, prefix.Length), cls));
+            }
         }
 
         return Result(items, replaceStart, replaceLength, prefix, CompletionContext.Member, searched, [], false);
@@ -354,12 +360,14 @@ public static class SqlCompletion
         var missing = new List<string>();
         foreach (var s in schemas.Where(s => schema is null || s.Name == schema))
         {
-            if (schema is null)
+            if (schema is null && TryMatch(s.Name, prefix, out var sAt, out var sCls))
             {
-                AddIfMatch(items, prefix, new CompletionItem(
-                    CompletionKind.Schema, s.Name, SqlIdentifier.Quote(s.Name), "schema",
-                    $"schema {s.Name} · {s.TableCount} {(s.TableCount == 1 ? "table" : "tables")}" + (s.HasUsage ? string.Empty : " · no USAGE privilege"),
-                    -1, 0));
+                items.Add(new Ranked(
+                    new CompletionItem(
+                        CompletionKind.Schema, s.Name, SqlIdentifier.Quote(s.Name), "schema",
+                        $"schema {s.Name} · {s.TableCount} {(s.TableCount == 1 ? "table" : "tables")}" + (s.HasUsage ? string.Empty : " · no USAGE privilege"),
+                        sAt, sAt >= 0 ? prefix.Length : 0),
+                    sCls));
             }
 
             if (!s.HasUsage)
@@ -375,11 +383,16 @@ public static class SqlCompletion
 
             foreach (var t in tables)
             {
+                if (!TryMatch(t.Name, prefix, out var tAt, out var tCls))
+                {
+                    continue;
+                }
+
                 // Unqualified in the default schema; qualified elsewhere unless the schema was typed.
                 var insert = schema is not null || t.Schema == DefaultSchema
                     ? SqlIdentifier.Quote(t.Name)
                     : $"{SqlIdentifier.Quote(t.Schema)}.{SqlIdentifier.Quote(t.Name)}";
-                AddIfMatch(items, prefix, TableItem(t, insert));
+                items.Add(new Ranked(TableItem(t, insert, tAt, prefix.Length), tCls));
             }
         }
 
@@ -403,6 +416,7 @@ public static class SqlCompletion
         var needsSchemas = references.Count > 0 && catalog?.Schemas is null;
         if (catalog is not null)
         {
+            var seenColumns = references.Count > 1 ? new HashSet<(string Schema, string Table, string Column)>() : null;
             foreach (var reference in references)
             {
                 var schema = reference.Schema ?? ResolveSchema(catalog, reference.Table);
@@ -410,16 +424,22 @@ public static class SqlCompletion
                 {
                     foreach (var column in detail.Columns)
                     {
-                        AddIfMatch(items, prefix, ColumnItem(schema, reference.Table, column));
+                        if (seenColumns is not null && !seenColumns.Add((schema, reference.Table, column.Name)))
+                        {
+                            continue;
+                        }
+
+                        if (TryMatch(column.Name, prefix, out var cAt, out var cCls))
+                        {
+                            items.Add(new Ranked(ColumnItem(schema, reference.Table, column, cAt, prefix.Length), cCls));
+                        }
                     }
                 }
-                else if (catalog.TablesOf(schema) is not { } tables || tables.Any(t => t.Name == reference.Table))
+                else if ((catalog.TablesOf(schema) is not { } tables || tables.Any(t => t.Name == reference.Table))
+                    && !missing.Contains(schema))
                 {
                     // The table may exist; its columns are not loaded yet.
-                    if (!missing.Contains(schema))
-                    {
-                        missing.Add(schema);
-                    }
+                    missing.Add(schema);
                 }
             }
         }
@@ -432,12 +452,24 @@ public static class SqlCompletion
 
         foreach (var f in SqlKeywords.Functions)
         {
-            AddIfMatch(items, prefix, new CompletionItem(CompletionKind.Function, f.Name, f.Name, "function", f.Signature, -1, 0));
+            if (TryMatch(f.Name, prefix, out var fAt, out var fCls))
+            {
+                items.Add(new Ranked(
+                    new CompletionItem(CompletionKind.Function, f.Name, f.Name, "function", f.Signature, fAt, fAt >= 0 ? prefix.Length : 0),
+                    fCls));
+            }
         }
 
+        var lowerKeywords = IsLowerPrefix(prefix);
         foreach (var k in SqlKeywords.Keywords)
         {
-            AddIfMatch(items, prefix, KeywordItem(k, prefix));
+            if (TryMatch(k, prefix, out var kAt, out var kCls))
+            {
+                var text = lowerKeywords ? k : k.ToUpperInvariant();
+                items.Add(new Ranked(
+                    new CompletionItem(CompletionKind.Keyword, text, text, string.Empty, "keyword", kAt, kAt >= 0 ? prefix.Length : 0),
+                    kCls));
+            }
         }
 
         return Result(items, replaceStart, replaceLength, prefix, CompletionContext.General, "columns, functions and keywords", [], false);
@@ -446,38 +478,40 @@ public static class SqlCompletion
     private static IReadOnlyList<CompletionItem> Keywords(string prefix)
     {
         var items = new List<Ranked>();
+        var lowerKeywords = IsLowerPrefix(prefix);
         foreach (var k in SqlKeywords.Keywords)
         {
-            AddIfMatch(items, prefix, KeywordItem(k, prefix));
+            if (TryMatch(k, prefix, out var at, out var cls))
+            {
+                var text = lowerKeywords ? k : k.ToUpperInvariant();
+                items.Add(new Ranked(
+                    new CompletionItem(CompletionKind.Keyword, text, text, string.Empty, "keyword", at, at >= 0 ? prefix.Length : 0),
+                    cls));
+            }
         }
 
         return Sort(items);
     }
 
-    private static CompletionItem KeywordItem(string keyword, string prefix)
-    {
-        // Follow the case being typed: lower when typing lower case, otherwise upper.
-        var lower = prefix.Length > 0 && prefix.Any(char.IsLetter) && !prefix.Any(char.IsUpper);
-        var text = lower ? keyword : keyword.ToUpperInvariant();
-        return new CompletionItem(CompletionKind.Keyword, text, text, string.Empty, "keyword", -1, 0);
-    }
+    private static bool IsLowerPrefix(string prefix) =>
+        prefix.Length > 0 && prefix.Any(char.IsLetter) && !prefix.Any(char.IsUpper);
 
-    private static CompletionItem TableItem(TableSummary t, string insert)
+    private static CompletionItem TableItem(TableSummary t, string insert, int matchStart, int matchLength)
     {
-        var estimate = t.RowEstimate is { } n ? "~" + n.ToString("N0", CultureInfo.GetCultureInfo("en-CA")) : null;
+        var estimate = t.RowEstimate is { } n ? "~" + n.ToString("N0", NumberCulture) : null;
         var kind = t.Kind == TableKind.View ? CompletionKind.View : CompletionKind.Table;
         var detail = estimate is null ? t.Schema : $"{t.Schema} · {estimate}";
         var doc = $"{t.Schema}.{t.Name} · {(kind == CompletionKind.View ? "view" : "table")}" + (estimate is null ? string.Empty : $" · {estimate} rows");
-        return new CompletionItem(kind, t.Name, insert, detail, doc, -1, 0);
+        return new CompletionItem(kind, t.Name, insert, detail, doc, matchStart, matchStart >= 0 ? matchLength : 0);
     }
 
-    private static CompletionItem ColumnItem(string schema, string table, ColumnInfo c)
+    private static CompletionItem ColumnItem(string schema, string table, ColumnInfo c, int matchStart, int matchLength)
     {
         var doc = $"{schema}.{table}.{c.Name} · {c.DataType} · {(c.IsNullable ? "nullable" : "not null")}"
             + (c.IsPrimaryKey ? " · primary key" : string.Empty)
             + (c.ForeignKey is { } fk ? $" · → {fk}" : string.Empty)
             + (c.IsUnique ? " · unique" : string.Empty);
-        return new CompletionItem(CompletionKind.Column, c.Name, SqlIdentifier.Quote(c.Name), TypeNames.Abbreviate(c.DataType), doc, -1, 0);
+        return new CompletionItem(CompletionKind.Column, c.Name, SqlIdentifier.Quote(c.Name), TypeNames.Abbreviate(c.DataType), doc, matchStart, matchStart >= 0 ? matchLength : 0);
     }
 
     /// <summary>The schema an unqualified table name resolves to: <c>public</c> if it has it, else the only schema that does.</summary>
@@ -502,21 +536,24 @@ public static class SqlCompletion
 
     private readonly record struct Ranked(CompletionItem Item, int MatchClass);
 
-    private static void AddIfMatch(List<Ranked> items, string prefix, CompletionItem item)
+    private static bool TryMatch(string label, string prefix, out int matchStart, out int matchClass)
     {
         if (prefix.Length == 0)
         {
-            items.Add(new Ranked(item, 0));
-            return;
+            matchStart = -1;
+            matchClass = 0;
+            return true;
         }
 
-        var at = item.Label.IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
-        if (at < 0)
+        matchStart = label.IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
+        if (matchStart < 0)
         {
-            return;
+            matchClass = 0;
+            return false;
         }
 
-        items.Add(new Ranked(item with { MatchStart = at, MatchLength = prefix.Length }, at == 0 ? 0 : 1));
+        matchClass = matchStart == 0 ? 0 : 1;
+        return true;
     }
 
     private static CompletionResult Result(
@@ -590,19 +627,26 @@ public static class SqlCompletion
         t.Kind is SqlTokenKind.Identifier or SqlTokenKind.QuotedIdentifier
         || (t.Kind == SqlTokenKind.Keyword);
 
+    private static string NormalizeName(SqlToken token, string text)
+    {
+        var raw = token.Text(text);
+        return token.Kind == SqlTokenKind.QuotedIdentifier
+            ? Unquote(raw)
+            : raw.ToLowerInvariant();
+    }
+
     private static string Unquote(string name) =>
         name.Length >= 2 && name[0] == '"' && name[^1] == '"' ? name[1..^1].Replace("\"\"", "\"", StringComparison.Ordinal) : name;
 
     private static bool IsClosed(string text, SqlToken token)
     {
-        var s = token.Text(text);
-        return token.Kind switch
+        if (token.Kind == SqlTokenKind.LineComment)
         {
-            SqlTokenKind.LineComment => false, // Runs to the end of the line.
-            SqlTokenKind.BlockComment => s.Length >= 4 && s.EndsWith("*/", StringComparison.Ordinal),
-            SqlTokenKind.QuotedIdentifier => s.Length >= 2 && s.EndsWith('"'),
-            _ => s.Length >= 2 && (s.EndsWith('\'') || (s.StartsWith('$') && s.EndsWith('$'))),
-        };
+            return false; // Runs to the end of the line.
+        }
+
+        var span = text.AsSpan(token.Start, token.Length);
+        return SqlTokenizer.TokenizeLine(span, SqlLexState.Normal, []).Mode == SqlLexMode.Normal;
     }
 
     /// <summary>The token containing <paramref name="caret"/>, or ending exactly at it; -1 if none.</summary>

@@ -5,6 +5,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
+using Stoat.Core.Settings;
 using Microsoft.Extensions.Logging;
 
 namespace Stoat.Core.Logging;
@@ -46,6 +47,7 @@ public sealed class JsonLinesFileLoggerProvider : ILoggerProvider, IAsyncDisposa
     private int _index;
     private long _size;
 
+    /// <summary>Creates a JSON-lines file logger provider writing to <paramref name="directory"/>.</summary>
     /// <param name="directory">Folder for the log files; created on first write.</param>
     /// <param name="options">Settings; defaults when null.</param>
     /// <param name="timeProvider">Clock for timestamps; <see cref="TimeProvider.System"/> when null.</param>
@@ -69,8 +71,9 @@ public sealed class JsonLinesFileLoggerProvider : ILoggerProvider, IAsyncDisposa
         _time = timeProvider ?? TimeProvider.System;
         _beforeWrite = beforeWrite;
         _fileNamePattern = new Regex(
-            $@"^{Regex.Escape(options.FilePrefix)}-(?<day>\d{{4}}-\d{{2}}-\d{{2}})(?:\.(?<index>\d+))?\.jsonl$",
-            RegexOptions.CultureInvariant);
+            $@"^{Regex.Escape(options.FilePrefix)}-(?<day>\d{{4}}-\d{{2}}-\d{{2}})(?:\.(?<index>\d+))?\.jsonl\z",
+            RegexOptions.CultureInvariant,
+            TimeSpan.FromMilliseconds(250));
         _channel = Channel.CreateBounded<LogEntry>(
             new BoundedChannelOptions(options.QueueCapacity)
             {
@@ -129,11 +132,14 @@ public sealed class JsonLinesFileLoggerProvider : ILoggerProvider, IAsyncDisposa
         catch (TimeoutException)
         {
         }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     internal void Enqueue(LogEntry entry) => _channel.Writer.TryWrite(entry);
 
-    internal string FilePathFor(DateOnly day, int index) => Path.Combine(
+    internal string FilePathFor(DateOnly day, int index) => Path.Join(
         Directory,
         index == 0
             ? $"{_options.FilePrefix}-{day:yyyy-MM-dd}.jsonl"
@@ -300,15 +306,23 @@ public sealed class JsonLinesFileLoggerProvider : ILoggerProvider, IAsyncDisposa
         }
 
         CloseStream();
-        System.IO.Directory.CreateDirectory(Directory);
+        SecureFileSystem.CreateDirectory(Directory);
         while (true)
         {
-            var stream = new FileStream(FilePathFor(_day, _index), FileMode.Append, FileAccess.Write, FileShare.Read);
-            if (stream.Length == 0 || stream.Length + nextBytes <= _options.MaxFileBytes)
+            var stream = SecureFileSystem.OpenStream(FilePathFor(_day, _index), FileMode.Append, FileAccess.Write, FileShare.Read, useAsync: false);
+            try
             {
-                _stream = stream;
-                _size = stream.Length;
-                break;
+                if (stream.Length == 0 || stream.Length + nextBytes <= _options.MaxFileBytes)
+                {
+                    _stream = stream;
+                    _size = stream.Length;
+                    break;
+                }
+            }
+            catch
+            {
+                stream.Dispose();
+                throw;
             }
 
             stream.Dispose();

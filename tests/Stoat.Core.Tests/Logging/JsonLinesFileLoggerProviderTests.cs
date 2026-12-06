@@ -21,7 +21,7 @@ public sealed partial class JsonLinesFileLoggerProviderTests : IDisposable
     [Fact]
     public async Task Writes_one_valid_json_object_per_line_with_structured_fields()
     {
-        var provider = new JsonLinesFileLoggerProvider(_dir.Path, timeProvider: _time);
+        await using var provider = new JsonLinesFileLoggerProvider(_dir.Path, timeProvider: _time);
         var logger = provider.CreateLogger(LogCategories.Auth);
 
         var id = Guid.Parse("8d3c1a4e-2f6b-4c55-9a77-0b1e2d3f4a5b");
@@ -54,7 +54,7 @@ public sealed partial class JsonLinesFileLoggerProviderTests : IDisposable
     [Fact]
     public async Task Redacts_message_state_and_exception()
     {
-        var provider = new JsonLinesFileLoggerProvider(_dir.Path, timeProvider: _time);
+        await using var provider = new JsonLinesFileLoggerProvider(_dir.Path, timeProvider: _time);
         var logger = provider.CreateLogger(LogCategories.Aws);
         var exception = new InvalidOperationException($"Bad credentials aws_secret_access_key={SecretKey}");
 
@@ -77,7 +77,7 @@ public sealed partial class JsonLinesFileLoggerProviderTests : IDisposable
     [Fact]
     public async Task Respects_minimum_level()
     {
-        var provider = new JsonLinesFileLoggerProvider(_dir.Path, new JsonLinesFileLoggerOptions { MinimumLevel = LogLevel.Warning }, _time);
+        await using var provider = new JsonLinesFileLoggerProvider(_dir.Path, new JsonLinesFileLoggerOptions { MinimumLevel = LogLevel.Warning }, _time);
         var logger = provider.CreateLogger("Test");
 
         Assert.False(logger.IsEnabled(LogLevel.Information));
@@ -107,7 +107,7 @@ public sealed partial class JsonLinesFileLoggerProviderTests : IDisposable
     public async Task Rotates_by_size_and_keeps_only_the_newest_files()
     {
         var options = new JsonLinesFileLoggerOptions { MaxFileBytes = 1024, MaxRetainedFiles = 3 };
-        var provider = new JsonLinesFileLoggerProvider(_dir.Path, options, _time);
+        await using var provider = new JsonLinesFileLoggerProvider(_dir.Path, options, _time);
         var logger = provider.CreateLogger("Test");
         var padding = new string('x', 300);
 
@@ -133,7 +133,7 @@ public sealed partial class JsonLinesFileLoggerProviderTests : IDisposable
     [Fact]
     public async Task Starts_a_new_file_each_utc_day()
     {
-        var provider = new JsonLinesFileLoggerProvider(_dir.Path, timeProvider: _time);
+        await using var provider = new JsonLinesFileLoggerProvider(_dir.Path, timeProvider: _time);
         var logger = provider.CreateLogger("Test");
 
         Plain(logger, LogLevel.Information, "today");
@@ -149,25 +149,31 @@ public sealed partial class JsonLinesFileLoggerProviderTests : IDisposable
     public async Task Logging_never_blocks_when_the_writer_is_slow_and_drops_oldest()
     {
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var provider = new JsonLinesFileLoggerProvider(
+        await using var provider = new JsonLinesFileLoggerProvider(
             _dir.Path,
             new JsonLinesFileLoggerOptions { QueueCapacity = 16 },
             _time,
             _ => new ValueTask(gate.Task));
-        var logger = provider.CreateLogger("Test");
-
-        var watch = Stopwatch.StartNew();
-        for (var i = 0; i < 5000; i++)
+        try
         {
-            Entry(logger, i);
+            var logger = provider.CreateLogger("Test");
+
+            var watch = Stopwatch.StartNew();
+            for (var i = 0; i < 5000; i++)
+            {
+                Entry(logger, i);
+            }
+
+            watch.Stop();
+
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"Logging took {watch.Elapsed}.");
+            Assert.InRange(provider.DroppedCount, 5000 - 17, 5000);
+        }
+        finally
+        {
+            gate.TrySetResult();
         }
 
-        watch.Stop();
-
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"Logging took {watch.Elapsed}.");
-        Assert.InRange(provider.DroppedCount, 5000 - 17, 5000);
-
-        gate.SetResult();
         await provider.DisposeAsync();
         var lines = await ReadLinesAsync("stoat-2026-12-04.jsonl");
         var indexes = lines
@@ -182,7 +188,7 @@ public sealed partial class JsonLinesFileLoggerProviderTests : IDisposable
     [Fact]
     public async Task Entries_after_dispose_are_ignored()
     {
-        var provider = new JsonLinesFileLoggerProvider(_dir.Path, timeProvider: _time);
+        await using var provider = new JsonLinesFileLoggerProvider(_dir.Path, timeProvider: _time);
         var logger = provider.CreateLogger("Test");
         await provider.DisposeAsync();
 
@@ -202,7 +208,7 @@ public sealed partial class JsonLinesFileLoggerProviderTests : IDisposable
 
     private async Task<List<string>> ReadLinesAsync(string fileName)
     {
-        var lines = await File.ReadAllLinesAsync(Path.Combine(_dir.Path, fileName), Ct);
+        var lines = await File.ReadAllLinesAsync(Path.Join(_dir.Path, fileName), Ct);
         return [.. lines.Where(l => l.Length > 0)];
     }
 

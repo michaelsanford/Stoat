@@ -175,7 +175,11 @@ public static class ResultValueFormatter
             case (TimeSpan x, TimeSpan y):
                 return x.CompareTo(y);
             case (Guid x, Guid y):
-                return string.CompareOrdinal(x.ToString("D"), y.ToString("D"));
+                Span<char> leftGuid = stackalloc char[36];
+                Span<char> rightGuid = stackalloc char[36];
+                x.TryFormat(leftGuid, out _, "D");
+                y.TryFormat(rightGuid, out _, "D");
+                return leftGuid.SequenceCompareTo(rightGuid);
             case (bool x, bool y):
                 return x.CompareTo(y);
             case (byte[] x, byte[] y):
@@ -206,7 +210,7 @@ public static class ResultValueFormatter
             ResultValueKind.Json when value is string s => (mode == Mode.Display ? OneLineJson(s) : s, string.Empty, CellStyle.Json),
             ResultValueKind.Binary when value is byte[] bytes => (Hex(bytes, mode == Mode.Display ? MaxCellChars : int.MaxValue), string.Empty, CellStyle.Binary),
             ResultValueKind.Text or ResultValueKind.Array when value is string s => (mode == Mode.Display ? OneLine(s) : s, string.Empty, CellStyle.Text),
-            _ => ((string Main, string Suffix, CellStyle Style)?)null,
+            _ => null,
         };
 
         return rendered ?? (Convert.ToString(value, Invariant) ?? string.Empty, string.Empty, CellStyle.Text);
@@ -318,11 +322,9 @@ public static class ResultValueFormatter
     /// <summary>Whitespace outside strings removed when the JSON parses; otherwise runs of whitespace collapsed.</summary>
     private static string OneLineJson(string json)
     {
-        try
-        {
-            using var _ = JsonDocument.Parse(json);
-        }
-        catch (JsonException)
+        // Validate small JSON values without allocating a JsonDocument DOM; large server json/jsonb values are
+        // compacted directly over the visible prefix to avoid scanning megabytes on the UI thread.
+        if (json.Length <= 16_384 && !IsValidJson(json))
         {
             return CollapseWhitespace(json);
         }
@@ -356,6 +358,37 @@ public static class ResultValueFormatter
         }
 
         return builder.ToString();
+    }
+
+    private static bool IsValidJson(string json)
+    {
+        try
+        {
+            var maxBytes = Encoding.UTF8.GetMaxByteCount(json.Length);
+            var rented = maxBytes > 1024 ? System.Buffers.ArrayPool<byte>.Shared.Rent(maxBytes) : null;
+            try
+            {
+                var buffer = rented is not null ? rented.AsSpan() : stackalloc byte[maxBytes];
+                var count = Encoding.UTF8.GetBytes(json, buffer);
+                var reader = new Utf8JsonReader(buffer[..count]);
+                while (reader.Read())
+                {
+                }
+
+                return true;
+            }
+            finally
+            {
+                if (rented is not null)
+                {
+                    System.Buffers.ArrayPool<byte>.Shared.Return(rented);
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private static string CollapseWhitespace(string s)
@@ -420,9 +453,22 @@ public static class ResultValueFormatter
         return "\\x" + Convert.ToHexStringLower(bytes, 0, count);
     }
 
-    /// <summary>Cuts to <c>max - 1</c> characters and an ellipsis when longer than <paramref name="max"/>.</summary>
-    internal static string Cut(string s, int max) =>
-        s.Length <= max ? s : string.Concat(s.AsSpan(0, max - 1), Ellipsis);
+    /// <summary>Cuts to <c>max - 1</c> characters and an ellipsis when longer than <paramref name="max"/>, never splitting a surrogate pair.</summary>
+    internal static string Cut(string s, int max)
+    {
+        if (s.Length <= max)
+        {
+            return s;
+        }
+
+        var cut = Math.Max(0, max - 1);
+        if (cut > 0 && char.IsHighSurrogate(s[cut - 1]))
+        {
+            cut--;
+        }
+
+        return string.Concat(s.AsSpan(0, cut), Ellipsis);
+    }
 
     private static long UtcTicks(object value) => value switch
     {

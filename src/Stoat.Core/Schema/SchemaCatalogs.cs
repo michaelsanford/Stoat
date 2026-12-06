@@ -12,6 +12,7 @@ public sealed class SchemaCatalogs : IAsyncDisposable, IDisposable
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, SchemaCatalog> _catalogs = [];
+    private bool _disposed;
 
     /// <summary>Raised on the thread pool when any catalog's contents change, with that catalog as sender.</summary>
     public event EventHandler? Changed;
@@ -24,6 +25,7 @@ public sealed class SchemaCatalogs : IAsyncDisposable, IDisposable
         SchemaCatalog catalog;
         lock (_gate)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (_catalogs.TryGetValue(connection.Id, out var existing) && SameTarget(existing.Connection, connection))
             {
                 return existing;
@@ -65,6 +67,12 @@ public sealed class SchemaCatalogs : IAsyncDisposable, IDisposable
         SchemaCatalog[] all;
         lock (_gate)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
             all = [.. _catalogs.Values];
             _catalogs.Clear();
         }

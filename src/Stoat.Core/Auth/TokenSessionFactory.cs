@@ -12,6 +12,7 @@ public sealed class TokenSessionFactory : ITokenSessionFactory
     private readonly ILogger _logger;
     private readonly TokenSessionOptions _options;
 
+    /// <summary>Creates a factory that builds <see cref="TokenSession"/> instances.</summary>
     /// <param name="provider">Generates tokens through the AWS SDK.</param>
     /// <param name="timeProvider">Clock and timers; <see cref="TimeProvider.System"/> when null.</param>
     /// <param name="logger">Lifecycle log; discarded when null.</param>

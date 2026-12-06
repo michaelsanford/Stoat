@@ -192,6 +192,9 @@ public sealed class ResultExportTests
     {
         var text = ResultExport.ToText(ExportFormat.Markdown, [new ResultColumn("a|b", "text", ResultValueKind.Text)], [["x|y\r\nz\nw"]]);
         Assert.Equal("| a\\|b |\n| --- |\n| x\\|y<br>z<br>w |\n", text);
+
+        var escapedPipe = ResultExport.ToText(ExportFormat.Markdown, [Name], [["foo\\|bar"]]);
+        Assert.Equal("| name |\n| --- |\n| foo\\\\\\|bar |\n", escapedPipe);
     }
 
     [Fact]

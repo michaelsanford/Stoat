@@ -128,6 +128,41 @@ public sealed class RedactorTests
         Assert.Equal(string.Empty, Redactor.Redact(null));
     }
 
+    [Fact]
+    public void Additional_secret_vectors_are_masked()
+    {
+        Assert.Equal(
+            "CREATE ROLE r WITH PASSWORD '[REDACTED]'",
+            Redactor.Redact("CREATE ROLE r WITH PASSWORD 'super''secret'"));
+        Assert.Contains(
+            "X-Amz-Security-Token: [REDACTED]",
+            Redactor.Redact($"X-Amz-Security-Token: {SessionToken}"),
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "X-Amz-Signature%3D[REDACTED]",
+            Redactor.Redact($"https://host/?X-Amz-Signature%3D{Signature}&foo=bar"),
+            StringComparison.Ordinal);
+        Assert.Equal(
+            "postgres://admin:[REDACTED]@db.example.com:5432/postgres",
+            Redactor.Redact("postgres://admin:SuperSecret@db.example.com:5432/postgres"));
+        Assert.Equal(
+            "Host=x;Password=[REDACTED];Database=postgres",
+            Redactor.Redact("Host=x;Password=abc&def,ghi;Database=postgres"));
+        Assert.Equal(
+            "{\"password\":[REDACTED]}",
+            Redactor.Redact("{\"password\":\"abc\\\"def\"}"));
+        Assert.Equal(
+            "{\\\"password\\\":[REDACTED]}",
+            Redactor.Redact("{\\\"password\\\":\\\"secret\\\"}"));
+        Assert.Equal(
+            "Authorization: Basic [REDACTED]",
+            Redactor.Redact("Authorization: Basic dXNlcjpwYXNz"));
+        Assert.Equal(
+            "[REDACTED]",
+            Redactor.Redact("-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----"));
+        Assert.Equal("key ABIA[REDACTED]", Redactor.Redact("key ABIAIOSFODNN7EXAMPLE"));
+    }
+
     private static void AssertNoSecrets(string redacted)
     {
         Assert.DoesNotContain("IOSFODNN7", redacted, StringComparison.Ordinal);

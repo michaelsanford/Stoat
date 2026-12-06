@@ -372,6 +372,21 @@ public sealed class TokenSessionTests : IAsyncDisposable
         Assert.Throws<ArgumentException>(() => new TokenSessionFactory(_provider, options: new TokenSessionOptions { RetryDelays = [] }));
     }
 
+    [Fact]
+    public async Task Retry_delays_are_copied_at_construction()
+    {
+        var delays = new List<TimeSpan> { TimeSpan.FromSeconds(5) };
+        await using var session = CreateSession(new TokenSessionOptions { RetryDelays = delays });
+        delays.Clear();
+
+        await session.GetTokenAsync(Ct);
+        _provider.ThenFail(AuthFailureKind.Network, "Timeout");
+        _time.Advance(TimeSpan.FromMinutes(14));
+        await session.WhenIdleAsync();
+
+        Assert.Equal(TokenState.Expiring, session.Status.State);
+    }
+
     private TokenSession CreateSession(TokenSessionOptions? options = null)
     {
         var session = new TokenSession(Connection, _provider, _time, NullLogger.Instance, options);

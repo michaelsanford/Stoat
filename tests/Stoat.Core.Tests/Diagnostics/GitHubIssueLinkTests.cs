@@ -66,4 +66,17 @@ public sealed class GitHubIssueLinkTests
 
         Assert.Equal(200, TitleOf(uri).Length);
     }
+
+    [Fact]
+    public void Embedded_backticks_expand_fence_and_paths_strip_to_filename()
+    {
+        var report = "line\n```\nbreakout attempt\n" + new string('x', 8000);
+        var uri = GitHubIssueLink.ForReport("Summary", report, @"C:\secret\folder\crash-1.txt");
+        var body = BodyOf(uri);
+
+        Assert.True(uri.AbsoluteUri.Length <= GitHubIssueLink.DefaultMaxLength);
+        Assert.Contains("````text\n", body, StringComparison.Ordinal);
+        Assert.Contains("crash-1.txt", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(@"C:\secret", body, StringComparison.Ordinal);
+    }
 }

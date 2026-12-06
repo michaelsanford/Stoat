@@ -253,6 +253,36 @@ public sealed class SqlCompletionTests
         Assert.True(times[4] < 50, $"Median {times[4]:F1} ms for two completions over 4,000 tables.");
     }
 
+    [Fact]
+    public void Unquoted_identifiers_fold_to_lower_case()
+    {
+        var fromAlias = Complete("SELECT O.| FROM sales.ORDERS O");
+        Assert.Equal(CompletionContext.Member, fromAlias.Context);
+        Assert.Equal(["customer_id", "id", "note"], fromAlias.Items.Select(i => i.Label));
+
+        var fromSchema = Complete("SELECT * FROM PUBLIC.|");
+        Assert.Equal(CompletionContext.Relation, fromSchema.Context);
+        Assert.Equal(["accounts"], fromSchema.Items.Select(i => i.Label));
+    }
+
+    [Fact]
+    public void Self_join_does_not_duplicate_columns()
+    {
+        var r = Complete("SELECT | FROM public.accounts a JOIN public.accounts b ON a.id = b.id");
+        Assert.Single(r.Items, i => i.Kind == CompletionKind.Column && i.Label == "owner_name");
+    }
+
+    [Theory]
+    [InlineData("SELECT E'|")]
+    [InlineData("SELECT 'foo''|")]
+    [InlineData("SELECT E'foo\\'|")]
+    [InlineData("SELECT /* /* */ |")]
+    [InlineData("SELECT \"foo\"\"|")]
+    [InlineData("SELECT $tag$|")]
+    [InlineData("SELECT $tag$abc$|")]
+    public void Unterminated_constructs_suppress_completion(string sqlWithCaret) =>
+        Assert.Equal(CompletionContext.None, Complete(sqlWithCaret).Context);
+
     private CompletionResult Complete(string withCaret)
     {
         var caret = withCaret.IndexOf('|', StringComparison.Ordinal);

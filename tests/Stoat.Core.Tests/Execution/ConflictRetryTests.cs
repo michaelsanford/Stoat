@@ -94,6 +94,16 @@ public sealed class ConflictRetryTests
     [InlineData(3, 0.999999, 800)]
     [InlineData(10, 0.999999, 2000)]
     [InlineData(10, 0.0, 1000)]
+    [InlineData(1, double.NaN, 100)]
     public void Backoff_doubles_with_jitter_and_is_capped(int attempt, double jitter, double expectedMs) =>
         Assert.Equal(expectedMs, ConflictRetry.Delay(attempt, jitter).TotalMilliseconds, 0);
+
+    [Fact]
+    public void Prepared_transaction_and_multi_statement_explain_are_not_retried()
+    {
+        Assert.False(Safe(3, "BEGIN", "UPDATE a SET n = 1", "PREPARE TRANSACTION 'tx1'", "COMMIT PREPARED 'tx1'"));
+        Assert.False(ConflictRetry.IsSafeToRetry(
+            new QueryRequest(["SELECT 1", "SELECT 2"], QueryMode.Explain),
+            new QueryBatchResult([], Conflict(0))));
+    }
 }

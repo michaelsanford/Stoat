@@ -20,16 +20,19 @@ public sealed class JsonConnectionStore : IConnectionStore, IDisposable
     /// <summary>File name inside the folder.</summary>
     public const string FileName = "connections.json";
 
+    private const int MaxFileBytes = 8 * 1024 * 1024;
+
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly TimeProvider _time;
 
+    /// <summary>Creates a store that persists connections in <paramref name="directory"/>.</summary>
     /// <param name="directory">Folder that holds the file; created on first save.</param>
     /// <param name="timeProvider">Clock for corrupt-file timestamps; <see cref="TimeProvider.System"/> when null.</param>
     public JsonConnectionStore(string directory, TimeProvider? timeProvider = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         Directory = directory;
-        FilePath = Path.Combine(directory, FileName);
+        FilePath = Path.Join(directory, FileName);
         _time = timeProvider ?? TimeProvider.System;
     }
 
@@ -81,14 +84,14 @@ public sealed class JsonConnectionStore : IConnectionStore, IDisposable
 
         try
         {
-            ConnectionsDocument? document;
+            byte[] raw;
             var stream = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
             await using (stream.ConfigureAwait(false))
             {
-                document = await JsonSerializer
-                    .DeserializeAsync(stream, ConnectionsJsonContext.Default.ConnectionsDocument, cancellationToken)
-                    .ConfigureAwait(false);
+                raw = await SecureFileSystem.ReadBytesBoundedAsync(stream, MaxFileBytes, cancellationToken).ConfigureAwait(false);
             }
+
+            var document = JsonSerializer.Deserialize(raw, ConnectionsJsonContext.Default.ConnectionsDocument);
 
             if (document?.Connections is null)
             {
@@ -126,11 +129,11 @@ public sealed class JsonConnectionStore : IConnectionStore, IDisposable
 
     private async Task WriteAsync(ConnectionsDocument document, CancellationToken cancellationToken)
     {
-        System.IO.Directory.CreateDirectory(Directory);
-        var temp = Path.Combine(Directory, $".{FileName}.{Guid.NewGuid():N}.tmp");
+        SecureFileSystem.CreateDirectory(Directory);
+        var temp = Path.Join(Directory, $".{FileName}.{Guid.NewGuid():N}.tmp");
         try
         {
-            var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true);
+            var stream = SecureFileSystem.OpenStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             await using (stream.ConfigureAwait(false))
             {
                 await JsonSerializer
@@ -144,10 +147,7 @@ public sealed class JsonConnectionStore : IConnectionStore, IDisposable
         }
         finally
         {
-            if (File.Exists(temp))
-            {
-                File.Delete(temp);
-            }
+            SecureFileSystem.TryDeleteTempFile(temp);
         }
     }
 }

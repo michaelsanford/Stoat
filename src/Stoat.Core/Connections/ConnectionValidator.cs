@@ -15,6 +15,9 @@ public static partial class ConnectionValidator
     /// <summary>Longest PostgreSQL identifier, in bytes (NAMEDATALEN - 1).</summary>
     public const int MaxIdentifierLength = 63;
 
+    /// <summary>Longest connection or AWS profile name accepted by the form.</summary>
+    public const int MaxNameLength = 200;
+
     /// <summary>Validates a connection being created or edited.</summary>
     /// <param name="connection">The connection from the form.</param>
     /// <param name="existing">Saved connections; the one with the same <see cref="ConnectionProfile.Id"/> is ignored for uniqueness.</param>
@@ -34,6 +37,10 @@ public static partial class ConnectionValidator
         {
             errors.Add(new(nameof(ConnectionProfile.Name), "Name is required"));
         }
+        else if (HasControlChars(name) || name.Length > MaxNameLength)
+        {
+            errors.Add(new(nameof(ConnectionProfile.Name), "Name must be at most 200 characters with no control characters"));
+        }
         else if (existing.Any(c => c.Id != connection.Id && string.Equals(c.Name?.Trim(), name, StringComparison.OrdinalIgnoreCase)))
         {
             errors.Add(new(nameof(ConnectionProfile.Name), "Name is already used by another connection"));
@@ -42,6 +49,10 @@ public static partial class ConnectionValidator
         if (string.IsNullOrWhiteSpace(connection.AwsProfile))
         {
             errors.Add(new(nameof(ConnectionProfile.AwsProfile), "AWS profile is required"));
+        }
+        else if (HasControlChars(connection.AwsProfile) || connection.AwsProfile.Length > MaxNameLength)
+        {
+            errors.Add(new(nameof(ConnectionProfile.AwsProfile), "AWS profile must be at most 200 characters with no control characters"));
         }
         else if (knownProfiles is not null && !knownProfiles.Contains(connection.AwsProfile, StringComparer.Ordinal))
         {
@@ -66,7 +77,8 @@ public static partial class ConnectionValidator
             errors.Add(new(nameof(ConnectionProfile.ClusterId), "Cluster id must use lowercase letters, digits and hyphens"));
         }
 
-        if (!string.IsNullOrWhiteSpace(connection.Endpoint) && !HostPattern().IsMatch(connection.Endpoint))
+        if (!string.IsNullOrWhiteSpace(connection.Endpoint)
+            && (!HostPattern().IsMatch(connection.Endpoint) || IPv4Pattern().IsMatch(connection.Endpoint)))
         {
             errors.Add(new(nameof(ConnectionProfile.Endpoint), "Endpoint must be a host name, without scheme or port"));
         }
@@ -113,18 +125,35 @@ public static partial class ConnectionValidator
         return null;
     }
 
+    private static bool HasControlChars(string value)
+    {
+        foreach (var ch in value)
+        {
+            if (char.IsControl(ch))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // Partition prefix, one or more words, a number: us-east-1, us-gov-west-1, ap-southeast-2.
-    [GeneratedRegex(@"^[a-z]{2}(-[a-z]+)+-[0-9]{1,2}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[a-z]{2}(-[a-z]+)+-[0-9]{1,2}\z", RegexOptions.CultureInvariant)]
     private static partial Regex RegionPattern();
 
     // A DNS label, since the id becomes the first label of {id}.dsql.{region}.on.aws.
-    [GeneratedRegex(@"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\z", RegexOptions.CultureInvariant)]
     private static partial Regex ClusterIdPattern();
 
-    [GeneratedRegex(@"^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$", RegexOptions.CultureInvariant)]
+    // Multi-label DNS host name (at least two labels, no IP literals/localhost/ports/paths).
+    [GeneratedRegex(@"^(?=.{1,253}\z)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+\z", RegexOptions.CultureInvariant)]
     private static partial Regex HostPattern();
 
+    [GeneratedRegex(@"^\d{1,3}(\.\d{1,3}){3}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex IPv4Pattern();
+
     // Unquoted PostgreSQL identifier, ASCII only.
-    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_$]{0,62}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_$]{0,62}\z", RegexOptions.CultureInvariant)]
     private static partial Regex IdentifierPattern();
 }

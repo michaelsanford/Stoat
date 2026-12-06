@@ -269,4 +269,24 @@ public sealed class AwsIniReaderTests
         Assert.Equal(string.Empty, Value(section, "empty_secret"));
         Assert.Equal("a", Value(section, "region"));
     }
+
+    [Fact]
+    public void Indented_properties_in_a_section_are_all_read()
+    {
+        var section = Single(AwsIniReader.Read("""
+            [profile dev]
+              region = us-east-1
+              sso_session = my-sso
+              sso_account_id = 123456789012
+              s3 =
+                max_concurrent_requests = 10
+              output = json
+            """));
+
+        Assert.Equal("us-east-1", Value(section, "region"));
+        Assert.Equal("my-sso", Value(section, "sso_session"));
+        Assert.Equal("123456789012", Value(section, "sso_account_id"));
+        Assert.Equal("json", Value(section, "output"));
+        Assert.False(section.Properties.ContainsKey("max_concurrent_requests"));
+    }
 }

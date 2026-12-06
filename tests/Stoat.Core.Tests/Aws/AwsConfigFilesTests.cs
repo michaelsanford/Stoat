@@ -4,7 +4,7 @@ namespace Stoat.Core.Tests.Aws;
 
 public sealed class AwsConfigFilesTests
 {
-    private static readonly string Home = Path.Combine(Path.GetTempPath(), "stoat-home");
+    private static readonly string Home = Path.Join(Path.GetTempPath(), "stoat-home");
 
     private static AwsConfigFilePaths Resolve(Dictionary<string, string?> env) =>
         AwsConfigFiles.Resolve(name => env.GetValueOrDefault(name), () => Home);
@@ -14,15 +14,15 @@ public sealed class AwsConfigFilesTests
     {
         var paths = Resolve([]);
 
-        Assert.Equal(Path.Combine(Home, ".aws", "config"), paths.ConfigFile);
-        Assert.Equal(Path.Combine(Home, ".aws", "credentials"), paths.CredentialsFile);
+        Assert.Equal(Path.Join(Home, ".aws", "config"), paths.ConfigFile);
+        Assert.Equal(Path.Join(Home, ".aws", "credentials"), paths.CredentialsFile);
     }
 
     [Fact]
     public void Environment_variables_override_each_file()
     {
-        var config = Path.Combine(Path.GetTempPath(), "custom", "cfg");
-        var credentials = Path.Combine(Path.GetTempPath(), "custom", "creds");
+        var config = Path.Join(Path.GetTempPath(), "custom", "cfg");
+        var credentials = Path.Join(Path.GetTempPath(), "custom", "creds");
 
         var paths = Resolve(new()
         {
@@ -37,12 +37,12 @@ public sealed class AwsConfigFilesTests
     [Fact]
     public void Only_the_set_variable_is_overridden()
     {
-        var config = Path.Combine(Path.GetTempPath(), "only-config");
+        var config = Path.Join(Path.GetTempPath(), "only-config");
 
         var paths = Resolve(new() { [AwsConfigFiles.ConfigFileVariable] = config });
 
         Assert.Equal(config, paths.ConfigFile);
-        Assert.Equal(Path.Combine(Home, ".aws", "credentials"), paths.CredentialsFile);
+        Assert.Equal(Path.Join(Home, ".aws", "credentials"), paths.CredentialsFile);
     }
 
     [Theory]
@@ -56,8 +56,8 @@ public sealed class AwsConfigFilesTests
             [AwsConfigFiles.CredentialsFileVariable] = value,
         });
 
-        Assert.Equal(Path.Combine(Home, ".aws", "config"), paths.ConfigFile);
-        Assert.Equal(Path.Combine(Home, ".aws", "credentials"), paths.CredentialsFile);
+        Assert.Equal(Path.Join(Home, ".aws", "config"), paths.ConfigFile);
+        Assert.Equal(Path.Join(Home, ".aws", "credentials"), paths.CredentialsFile);
     }
 
     [Theory]
@@ -67,7 +67,7 @@ public sealed class AwsConfigFilesTests
     {
         var paths = Resolve(new() { [AwsConfigFiles.ConfigFileVariable] = value });
 
-        Assert.Equal(Path.GetFullPath(Path.Combine(Home, "aws", "config")), Path.GetFullPath(paths.ConfigFile.Replace('\\', '/')));
+        Assert.Equal(Path.GetFullPath(Path.Join(Home, "aws", "config")), Path.GetFullPath(paths.ConfigFile.Replace('\\', '/')));
     }
 
     [Fact]

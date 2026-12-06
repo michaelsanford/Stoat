@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace Stoat.Core.Aws;
 
 /// <summary>
@@ -15,6 +13,7 @@ namespace Stoat.Core.Aws;
 public sealed class AwsConfigFileSource : IAwsConfigSource
 {
     private const int ReadAttempts = 3;
+    private const int MaxConfigFileBytes = 4 * 1024 * 1024;
     private static readonly TimeSpan ReadRetryDelay = TimeSpan.FromMilliseconds(25);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -22,12 +21,12 @@ public sealed class AwsConfigFileSource : IAwsConfigSource
     private readonly List<FileSystemWatcher> _watchers = [];
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly Debouncer _debouncer;
-    private readonly StringComparer _pathComparer = StringComparer.OrdinalIgnoreCase;
+    private readonly StringComparer _pathComparer = OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
     private AwsConfigSnapshot _current;
     private ConfigDiagnostic? _watchProblem;
     private Task _lastWatcherReload = Task.CompletedTask;
     private int _reloadCount;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     /// <summary>The files for the current user (see <see cref="AwsConfigFiles.Resolve()"/>), watched with the default debounce.</summary>
     public AwsConfigFileSource()
@@ -35,6 +34,7 @@ public sealed class AwsConfigFileSource : IAwsConfigSource
     {
     }
 
+    /// <summary>Creates a live AWS config source for the specified paths.</summary>
     /// <param name="paths">Files to read and watch.</param>
     /// <param name="timeProvider">Clock for the debounce; <see cref="TimeProvider.System"/> when null.</param>
     /// <param name="debounce">Quiet period after the last file event; <see cref="DefaultDebounce"/> when null.</param>
@@ -125,7 +125,7 @@ public sealed class AwsConfigFileSource : IAwsConfigSource
             _gate.Release();
         }
 
-        if (changed)
+        if (changed && !_disposed)
         {
             Changed?.Invoke(this, snapshot);
         }
@@ -135,6 +135,7 @@ public sealed class AwsConfigFileSource : IAwsConfigSource
 
     public void Dispose()
     {
+        Task? pendingReload = null;
         lock (_watchLock)
         {
             if (_disposed)
@@ -149,11 +150,28 @@ public sealed class AwsConfigFileSource : IAwsConfigSource
             }
 
             _watchers.Clear();
+            pendingReload = _lastWatcherReload;
         }
 
         _debouncer.Dispose();
-        _disposeCts.Cancel();
-        _disposeCts.Dispose();
+        try
+        {
+            _disposeCts.Cancel();
+        }
+        finally
+        {
+            _disposeCts.Dispose();
+        }
+
+        // Wait briefly for any in-flight reload using _gate to finish before disposing _gate.
+        if (_gate.Wait(TimeSpan.FromSeconds(1)))
+        {
+            _gate.Dispose();
+        }
+        else if (pendingReload is { IsCompleted: true })
+        {
+            _gate.Dispose();
+        }
     }
 
     /// <summary>Records a file event: starts or restarts the debounce. Called by the watchers, and by tests.</summary>
@@ -217,8 +235,10 @@ public sealed class AwsConfigFileSource : IAwsConfigSource
                     useAsync: true);
                 await using (stream.ConfigureAwait(false))
                 {
-                    using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-                    return (await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false), null);
+                    var text = await Settings.SecureFileSystem
+                        .ReadTextBoundedAsync(stream, MaxConfigFileBytes, detectEncodingFromByteOrderMarks: true, cancellationToken)
+                        .ConfigureAwait(false);
+                    return (text, null);
                 }
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
@@ -256,6 +276,7 @@ public sealed class AwsConfigFileSource : IAwsConfigSource
                 if (Directory.Exists(directory))
                 {
                     WatchFiles(directory);
+                    Volatile.Write(ref _watchProblem, null);
                     return;
                 }
 
@@ -316,8 +337,16 @@ public sealed class AwsConfigFileSource : IAwsConfigSource
             Rearm(watcher, directory);
             NotifyFileSystemEvent();
         });
-        watcher.EnableRaisingEvents = true;
-        _watchers.Add(watcher);
+        try
+        {
+            watcher.EnableRaisingEvents = true;
+            _watchers.Add(watcher);
+        }
+        catch
+        {
+            watcher.Dispose();
+            throw;
+        }
     }
 
     private void WatchForFolder(string ancestor, string child, string target)
@@ -340,8 +369,16 @@ public sealed class AwsConfigFileSource : IAwsConfigSource
         watcher.Created += (_, e) => Safely(() => OnFolderEvent(e.FullPath));
         watcher.Renamed += (_, e) => Safely(() => OnFolderEvent(e.FullPath));
         watcher.Error += (_, _) => Safely(() => Rearm(watcher, target));
-        watcher.EnableRaisingEvents = true;
-        _watchers.Add(watcher);
+        try
+        {
+            watcher.EnableRaisingEvents = true;
+            _watchers.Add(watcher);
+        }
+        catch
+        {
+            watcher.Dispose();
+            throw;
+        }
     }
 
     private void OnFileEvent(string? fullPath)

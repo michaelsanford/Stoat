@@ -12,14 +12,17 @@ public sealed class JsonSettingsStore : ISettingsStore, IDisposable
     /// <summary>File name inside the settings folder.</summary>
     public const string FileName = "settings.json";
 
+    private const int MaxFileBytes = 1024 * 1024;
+
     private readonly SemaphoreSlim _gate = new(1, 1);
 
+    /// <summary>Creates a settings store backed by <paramref name="directory"/>.</summary>
     /// <param name="directory">Folder that holds the settings file; created on first save.</param>
     public JsonSettingsStore(string directory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         Directory = directory;
-        FilePath = Path.Combine(directory, FileName);
+        FilePath = Path.Join(directory, FileName);
     }
 
     /// <summary>The settings folder.</summary>
@@ -62,31 +65,37 @@ public sealed class JsonSettingsStore : ISettingsStore, IDisposable
 
     private async Task<UserSettings> ReadAsync(CancellationToken cancellationToken)
     {
+        if (!File.Exists(FilePath))
+        {
+            return UserSettings.Default;
+        }
+
         try
         {
+            byte[] raw;
             var stream = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
             await using (stream.ConfigureAwait(false))
             {
-                var settings = await JsonSerializer
-                    .DeserializeAsync(stream, SettingsJsonContext.Default.UserSettings, cancellationToken)
-                    .ConfigureAwait(false);
-                return settings ?? UserSettings.Default;
+                raw = await SecureFileSystem.ReadBytesBoundedAsync(stream, MaxFileBytes, cancellationToken).ConfigureAwait(false);
             }
+
+            var settings = JsonSerializer.Deserialize(raw, SettingsJsonContext.Default.UserSettings);
+            return settings ?? UserSettings.Default;
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException)
         {
-            // Missing, locked or corrupt: fall back to defaults; the next save replaces the file.
+            // Missing or corrupt: fall back to defaults; transient I/O locks propagate.
             return UserSettings.Default;
         }
     }
 
     private async Task WriteAsync(UserSettings settings, CancellationToken cancellationToken)
     {
-        System.IO.Directory.CreateDirectory(Directory);
-        var temp = Path.Combine(Directory, $".{FileName}.{Guid.NewGuid():N}.tmp");
+        SecureFileSystem.CreateDirectory(Directory);
+        var temp = Path.Join(Directory, $".{FileName}.{Guid.NewGuid():N}.tmp");
         try
         {
-            var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true);
+            var stream = SecureFileSystem.OpenStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             await using (stream.ConfigureAwait(false))
             {
                 await JsonSerializer
@@ -100,10 +109,7 @@ public sealed class JsonSettingsStore : ISettingsStore, IDisposable
         }
         finally
         {
-            if (File.Exists(temp))
-            {
-                File.Delete(temp);
-            }
+            SecureFileSystem.TryDeleteTempFile(temp);
         }
     }
 }

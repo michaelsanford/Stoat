@@ -27,6 +27,11 @@ public static class SqlIdentifier
     public static string Quote(string identifier)
     {
         ArgumentNullException.ThrowIfNull(identifier);
+        if (identifier.Contains('\0', StringComparison.Ordinal))
+        {
+            throw new ArgumentException("SQL identifiers cannot contain NUL characters.", nameof(identifier));
+        }
+
         return NeedsQuotes(identifier) ? "\"" + identifier.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"" : identifier;
     }
 

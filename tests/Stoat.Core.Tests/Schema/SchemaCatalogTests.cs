@@ -158,6 +158,33 @@ public sealed class SchemaCatalogTests : IAsyncDisposable
         Assert.Equal(1, raised);
     }
 
+    [Fact]
+    public async Task Invalidate_discards_in_flight_stale_load()
+    {
+        _introspector.Gate = new TaskCompletionSource();
+        _catalog.Attach(_introspector);
+
+        var staleLoad = _catalog.GetSchemasAsync(Ct);
+        _catalog.Invalidate();
+        _introspector.Gate.SetResult();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => staleLoad);
+        Assert.Null(_catalog.Schemas);
+    }
+
+    [Fact]
+    public async Task Load_all_tables_clears_tables_from_emptied_schema()
+    {
+        _catalog.Attach(_introspector);
+        await _catalog.GetSchemasAsync(Ct);
+        await _catalog.LoadAllTablesAsync(Ct);
+        Assert.NotEmpty(_catalog.TablesOf("sales")!);
+
+        _introspector.ReturnEmptySales = true;
+        await _catalog.LoadAllTablesAsync(Ct);
+        Assert.Empty(_catalog.TablesOf("sales")!);
+    }
+
     private sealed class FakeIntrospector : ISchemaIntrospector
     {
         private readonly Dictionary<string, int> _calls = [];
@@ -169,6 +196,8 @@ public sealed class SchemaCatalogTests : IAsyncDisposable
         public Exception? Failure { get; set; }
 
         public string? ExtraTable { get; set; }
+
+        public bool ReturnEmptySales { get; set; }
 
         public bool Disposed { get; private set; }
 
@@ -195,7 +224,7 @@ public sealed class SchemaCatalogTests : IAsyncDisposable
                 sales.Add(new("sales", extra, TableKind.Table, null));
             }
 
-            return schema is null or "sales" ? sales : [];
+            return !ReturnEmptySales && schema is null or "sales" ? sales : [];
         }
 
         public async Task<SchemaDetail> GetSchemaDetailAsync(string schema, CancellationToken cancellationToken)

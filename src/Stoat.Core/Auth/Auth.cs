@@ -83,6 +83,7 @@ public sealed class AuthException : Exception
 /// <summary>Generates DSQL auth tokens for a connection using the AWS SDK credential chain for its profile.</summary>
 public interface IAuthTokenProvider
 {
+    /// <summary>Generates a fresh auth token for <paramref name="connection"/>.</summary>
     /// <exception cref="AuthException">Credentials or signing failed.</exception>
     Task<AuthToken> GenerateAsync(ConnectionProfile connection, CancellationToken cancellationToken);
 }

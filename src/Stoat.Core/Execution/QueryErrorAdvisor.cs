@@ -250,7 +250,7 @@ public static partial class QueryErrorAdvisor
         string name;
         if (QuotedColumn().Match(message) is { Success: true } quoted)
         {
-            name = quoted.Groups["name"].Value;
+            name = UnescapeQuoted(quoted.Groups["name"].Value);
         }
         else if (QualifiedColumn().Match(message) is { Success: true } qualified)
         {
@@ -332,7 +332,7 @@ public static partial class QueryErrorAdvisor
             return (NoTable, c.GoToOrNone(), false);
         }
 
-        var written = match.Groups["name"].Value;
+        var written = UnescapeQuoted(match.Groups["name"].Value);
         var dot = written.LastIndexOf('.');
         var writtenSchema = dot > 0 ? written[..dot] : null;
         var writtenTable = dot > 0 ? written[(dot + 1)..] : written;
@@ -453,30 +453,32 @@ public static partial class QueryErrorAdvisor
             return max + 1;
         }
 
-        var previous2 = new int[b.Length + 1];
-        var previous = new int[b.Length + 1];
-        var current = new int[b.Length + 1];
+        var rowLen = b.Length + 1;
+        Span<int> rows = rowLen <= 128 ? stackalloc int[rowLen * 3] : new int[rowLen * 3];
+        var off2 = 0;
+        var off1 = rowLen;
+        var off0 = rowLen * 2;
         for (var j = 0; j <= b.Length; j++)
         {
-            previous[j] = j;
+            rows[off1 + j] = j;
         }
 
         for (var i = 1; i <= a.Length; i++)
         {
-            current[0] = i;
-            var rowMin = current[0];
+            rows[off0] = i;
+            var rowMin = i;
             var ai = char.ToLowerInvariant(a[i - 1]);
             for (var j = 1; j <= b.Length; j++)
             {
                 var bj = char.ToLowerInvariant(b[j - 1]);
                 var cost = ai == bj ? 0 : 1;
-                var value = Math.Min(Math.Min(previous[j] + 1, current[j - 1] + 1), previous[j - 1] + cost);
+                var value = Math.Min(Math.Min(rows[off1 + j] + 1, rows[off0 + j - 1] + 1), rows[off1 + j - 1] + cost);
                 if (i > 1 && j > 1 && ai == char.ToLowerInvariant(b[j - 2]) && char.ToLowerInvariant(a[i - 2]) == bj)
                 {
-                    value = Math.Min(value, previous2[j - 2] + 1);
+                    value = Math.Min(value, rows[off2 + j - 2] + 1);
                 }
 
-                current[j] = value;
+                rows[off0 + j] = value;
                 rowMin = Math.Min(rowMin, value);
             }
 
@@ -485,10 +487,10 @@ public static partial class QueryErrorAdvisor
                 return max + 1;
             }
 
-            (previous2, previous, current) = (previous, current, previous2);
+            (off2, off1, off0) = (off1, off0, off2);
         }
 
-        return Math.Min(previous[b.Length], max + 1);
+        return Math.Min(rows[off1 + b.Length], max + 1);
     }
 
     // Messages
@@ -670,13 +672,11 @@ public static partial class QueryErrorAdvisor
             yield return SqlCompletion.DefaultSchema;
             if (Catalogue?.Schemas is { } schemas)
             {
-                foreach (var schema in schemas)
+                foreach (var schema in schemas.Where(s =>
+                    s.Name != SqlCompletion.DefaultSchema
+                    && Catalogue.TablesOf(s.Name)?.Any(t => t.Name == reference.Table) == true))
                 {
-                    if (schema.Name != SqlCompletion.DefaultSchema
-                        && Catalogue.TablesOf(schema.Name)?.Any(t => t.Name == reference.Table) == true)
-                    {
-                        yield return schema.Name;
-                    }
+                    yield return schema.Name;
                 }
             }
         }
@@ -687,4 +687,7 @@ public static partial class QueryErrorAdvisor
         private static string Unquote(string name) =>
             name.Length >= 2 && name[0] == '"' && name[^1] == '"' ? name[1..^1].Replace("\"\"", "\"", StringComparison.Ordinal) : name;
     }
+
+    private static string UnescapeQuoted(string name) =>
+        name.Contains("\"\"", StringComparison.Ordinal) ? name.Replace("\"\"", "\"", StringComparison.Ordinal) : name;
 }

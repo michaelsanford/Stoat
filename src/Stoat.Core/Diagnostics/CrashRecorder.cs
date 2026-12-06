@@ -18,6 +18,7 @@ public sealed class CrashRecorder
     private readonly List<WeakReference<Exception>> _recorded = [];
     private int _nonFatal;
 
+    /// <summary>Creates a crash recorder.</summary>
     /// <param name="store">Where reports go.</param>
     /// <param name="time">The clock for report timestamps.</param>
     /// <param name="environment">Machine facts; read once per report.</param>
@@ -70,9 +71,15 @@ public sealed class CrashRecorder
 
     private bool AlreadyRecorded(Exception exception)
     {
-        foreach (var weak in _recorded)
+        for (var i = _recorded.Count - 1; i >= 0; i--)
         {
-            if (weak.TryGetTarget(out var earlier) && Contains(exception, earlier, 0))
+            if (!_recorded[i].TryGetTarget(out var earlier))
+            {
+                _recorded.RemoveAt(i);
+                continue;
+            }
+
+            if (Contains(exception, earlier, 0))
             {
                 return true;
             }

@@ -1,9 +1,10 @@
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
 namespace Stoat.Core.Logging;
 
 /// <summary>Settings for <see cref="JsonLinesFileLoggerProvider"/>.</summary>
-public sealed class JsonLinesFileLoggerOptions
+public sealed partial class JsonLinesFileLoggerOptions
 {
     /// <summary>Least severe level written. Default <see cref="LogLevel.Information"/>.</summary>
     public LogLevel MinimumLevel { get; init; } = LogLevel.Information;
@@ -26,9 +27,12 @@ public sealed class JsonLinesFileLoggerOptions
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxRetainedFiles, 1, nameof(MaxRetainedFiles));
         ArgumentOutOfRangeException.ThrowIfLessThan(QueueCapacity, 1, nameof(QueueCapacity));
         ArgumentException.ThrowIfNullOrWhiteSpace(FilePrefix, nameof(FilePrefix));
-        if (FilePrefix.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        if (FilePrefix is "." or ".." || !SafePrefixPattern().IsMatch(FilePrefix))
         {
-            throw new ArgumentException("The file prefix contains characters not allowed in a file name.", nameof(FilePrefix));
+            throw new ArgumentException("The file prefix must contain only letters, digits, '.', '_' or '-'.", nameof(FilePrefix));
         }
     }
+
+    [GeneratedRegex(@"^[A-Za-z0-9._-]+\z", RegexOptions.CultureInvariant)]
+    private static partial Regex SafePrefixPattern();
 }

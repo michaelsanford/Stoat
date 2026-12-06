@@ -33,6 +33,7 @@ public sealed class CrashReportStore : ICrashReportStore
     private const string Extension = ".txt";
     private const string SeenFile = "seen.txt";
     private const int MaxReadBytes = 1024 * 1024;
+    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
     private readonly int _keep;
     private readonly Lock _gate = new();
@@ -58,16 +59,16 @@ public sealed class CrashReportStore : ICrashReportStore
         {
             try
             {
-                System.IO.Directory.CreateDirectory(Directory);
+                SecureFileSystem.CreateDirectory(Directory);
                 var stamp = report.At.UtcDateTime.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
                 for (var attempt = 1; attempt < 100; attempt++)
                 {
                     var name = attempt == 1 ? $"{Prefix}{stamp}{Extension}" : $"{Prefix}{stamp}-{attempt}{Extension}";
-                    var path = Path.Combine(Directory, name);
+                    var path = Path.Join(Directory, name);
                     try
                     {
-                        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                        var bytes = new UTF8Encoding(false).GetBytes(report.Text);
+                        using var stream = SecureFileSystem.OpenStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, useAsync: false);
+                        var bytes = Utf8.GetBytes(report.Text);
                         stream.Write(bytes);
                         stream.Flush(flushToDisk: true);
                     }
@@ -99,12 +100,25 @@ public sealed class CrashReportStore : ICrashReportStore
                 var result = new List<CrashReportFile>();
                 foreach (var path in Reports())
                 {
-                    if (seen.Contains(Path.GetFileName(path)) || Read(path) is not { Kind: CrashKind.Fatal } file)
+                    if (seen.Contains(Path.GetFileName(path)))
                     {
                         continue;
                     }
 
-                    result.Add(file);
+                    CrashReportFile? file;
+                    try
+                    {
+                        file = Read(path);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        continue;
+                    }
+
+                    if (file is { Kind: CrashKind.Fatal })
+                    {
+                        result.Add(file);
+                    }
                 }
 
                 return result;
@@ -127,10 +141,28 @@ public sealed class CrashReportStore : ICrashReportStore
                     return;
                 }
 
-                var names = Reports().Select(Path.GetFileName).ToList();
-                var temp = Path.Combine(Directory, SeenFile + ".tmp");
-                File.WriteAllLines(temp, names!);
-                File.Move(temp, Path.Combine(Directory, SeenFile), overwrite: true);
+                var names = Reports().Select(Path.GetFileName).OfType<string>();
+                var temp = Path.Join(Directory, $".{SeenFile}.{Guid.NewGuid():N}.tmp");
+                try
+                {
+                    using (var stream = SecureFileSystem.OpenStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, useAsync: false))
+                    using (var writer = new StreamWriter(stream, Utf8) { NewLine = "\n" })
+                    {
+                        foreach (var name in names)
+                        {
+                            writer.WriteLine(name);
+                        }
+
+                        writer.Flush();
+                        stream.Flush(flushToDisk: true);
+                    }
+
+                    File.Move(temp, Path.Join(Directory, SeenFile), overwrite: true);
+                }
+                finally
+                {
+                    SecureFileSystem.TryDeleteTempFile(temp);
+                }
             }
             catch (Exception)
             {
@@ -169,7 +201,7 @@ public sealed class CrashReportStore : ICrashReportStore
 
     private HashSet<string> ReadSeen()
     {
-        var path = Path.Combine(Directory, SeenFile);
+        var path = Path.Join(Directory, SeenFile);
         return File.Exists(path)
             ? new HashSet<string>(File.ReadAllLines(path).Select(l => l.Trim()).Where(l => l.Length > 0), StringComparer.Ordinal)
             : new HashSet<string>(StringComparer.Ordinal);
@@ -182,8 +214,19 @@ public sealed class CrashReportStore : ICrashReportStore
         {
             var length = (int)Math.Min(stream.Length, MaxReadBytes);
             var buffer = new byte[length];
-            stream.ReadExactly(buffer);
-            text = Encoding.UTF8.GetString(buffer);
+            var total = 0;
+            while (total < length)
+            {
+                var read = stream.Read(buffer, total, length - total);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                total += read;
+            }
+
+            text = Encoding.UTF8.GetString(buffer, 0, total);
         }
 
         if (!text.StartsWith(CrashReportBuilder.Heading, StringComparison.Ordinal))
@@ -198,11 +241,19 @@ public sealed class CrashReportStore : ICrashReportStore
     private static string? Field(string text, string name)
     {
         var prefix = name + ": ";
-        foreach (var line in text.Split('\n').Take(12))
+        var span = text.AsSpan();
+        var lineIndex = 0;
+        foreach (var range in span.Split('\n'))
         {
-            if (line.StartsWith(prefix, StringComparison.Ordinal))
+            if (lineIndex++ >= 12)
             {
-                return line[prefix.Length..].TrimEnd('\r');
+                break;
+            }
+
+            var line = span[range];
+            if (line.StartsWith(prefix.AsSpan(), StringComparison.Ordinal))
+            {
+                return line[prefix.Length..].TrimEnd('\r').ToString();
             }
         }
 
@@ -215,7 +266,7 @@ public sealed class NullCrashReportStore : ICrashReportStore
 {
     public static NullCrashReportStore Instance { get; } = new();
 
-    public string Directory => Path.Combine(Path.GetTempPath(), "stoat-no-crash-reports");
+    public string Directory => Path.Join(Path.GetTempPath(), "stoat-no-crash-reports");
 
     public string? Write(CrashReport report) => null;
 
