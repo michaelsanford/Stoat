@@ -2,6 +2,7 @@ using Avalonia;
 using Microsoft.Extensions.DependencyInjection;
 using Stoat.App.Composition;
 using Stoat.Core.Settings;
+using Velopack;
 
 namespace Stoat.App;
 
@@ -10,6 +11,10 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // Handles the installer's hooks (install, update, uninstall) and exits when it was started for one.
+        // Must run first, before any window or service starts.
+        VelopackApp.Build().Run();
+
         using var store = JsonSettingsStore.ForCurrentUser();
         // Starts on the thread pool and usually completes while the framework initialises.
         var settings = store.LoadAsync();

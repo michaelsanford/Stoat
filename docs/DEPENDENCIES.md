@@ -21,6 +21,7 @@ Licences and versions were verified against each package's nuspec on nuget.org (
 | AWSSDK.SecurityToken | 4.1.2 | Apache-2.0 | Assume-role profiles (`role_arn`, `source_profile`) | https://github.com/aws/aws-sdk-net |
 | Microsoft.Extensions.Logging | 11.0.0 | MIT | Logging pipeline feeding the redacting JSON lines file logger | https://github.com/dotnet/runtime |
 | Microsoft.Extensions.DependencyInjection | 11.0.0 | MIT | Composition root for view models and backends | https://github.com/dotnet/runtime |
+| Velopack | 1.2.161 | MIT | Installer hooks (install, update, uninstall) run first in `Main`; no dependencies on net10.0 and later. Added 2026-12-05 | https://github.com/velopack/velopack |
 | Microsoft.Extensions.TimeProvider.Testing | 11.0.1 | MIT | Test only: FakeTimeProvider for token lifecycle and debounce tests | https://github.com/dotnet/extensions |
 | Avalonia.Headless | 12.2.1 | MIT | Test only: renders the UI without a display for UI tests | https://github.com/AvaloniaUI/Avalonia |
 | Avalonia.Headless.XUnit | 12.2.1 | MIT | Test only: runs xUnit v3 tests on the Avalonia headless UI thread | https://github.com/AvaloniaUI/Avalonia |
@@ -44,6 +45,9 @@ The full resolved graph is recorded in each project's `packages.lock.json`. As o
 | Tool | Version | Licence (SPDX) | Purpose | Source |
 | --- | --- | --- | --- | --- |
 | .NET SDK | 11.0.100 | MIT | Compiler, runtime and build tooling, pinned in `global.json` | https://github.com/dotnet/sdk |
+| vpk (Velopack CLI) | 1.2.161 | MIT | Release workflow only: builds the Windows Setup.exe and portable zip, the macOS .pkg and the Linux AppImage. Local tool in `.config/dotnet-tools.json` | https://github.com/velopack/velopack |
+| CycloneDX (dotnet-CycloneDX) | 6.3.2 | Apache-2.0 | Release workflow only: CycloneDX SBOM of the application's packages. Local tool in `.config/dotnet-tools.json` | https://github.com/CycloneDX/cyclonedx-dotnet |
+| cosign | from `sigstore/cosign-installer` | Apache-2.0 | Release workflow only: keyless signatures (Sigstore, GitHub OIDC) for every installer and the SBOM | https://github.com/sigstore/cosign |
 
 ## Considered and not added
 
