@@ -12,7 +12,10 @@ public sealed class SettingsService
 {
     private readonly ISettingsStore _store;
     private readonly Lock _saveLock = new();
-    private Task _saves = Task.CompletedTask;
+    private bool _hasUpdates;
+    private bool _saving;
+    private UserSettings? _pendingSave;
+    private Task _saveLoop = Task.CompletedTask;
 
     public SettingsService(ISettingsStore store)
     {
@@ -29,11 +32,20 @@ public sealed class SettingsService
     /// <summary>Reads the saved settings without adopting them; pass the result to <see cref="Initialize"/>.</summary>
     public Task<UserSettings> ReadAsync(CancellationToken cancellationToken = default) => _store.LoadAsync(cancellationToken);
 
-    /// <summary>Adopts settings read from disk without saving them again.</summary>
+    /// <summary>Adopts settings read from disk without saving them again, unless the user already updated settings in this session.</summary>
     public void Initialize(UserSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        Current = settings;
+        lock (_saveLock)
+        {
+            if (_hasUpdates)
+            {
+                return;
+            }
+
+            Current = settings;
+        }
+
         Changed?.Invoke(this, settings);
     }
 
@@ -41,14 +53,25 @@ public sealed class SettingsService
     public void Update(Func<UserSettings, UserSettings> change)
     {
         ArgumentNullException.ThrowIfNull(change);
-        var next = change(Current);
-        if (Equals(next, Current))
+        UserSettings next;
+        lock (_saveLock)
         {
-            return;
+            next = change(Current);
+            if (Equals(next, Current))
+            {
+                return;
+            }
+
+            _hasUpdates = true;
+            Current = next;
+            _pendingSave = next;
+            if (!_saving)
+            {
+                _saving = true;
+                _saveLoop = Task.Run(DrainSavesAsync);
+            }
         }
 
-        Current = next;
-        Persist(next);
         Changed?.Invoke(this, next);
     }
 
@@ -57,19 +80,27 @@ public sealed class SettingsService
     {
         lock (_saveLock)
         {
-            return _saves;
+            return _saveLoop;
         }
     }
 
-    private void Persist(UserSettings settings)
+    private async Task DrainSavesAsync()
     {
-        lock (_saveLock)
+        while (true)
         {
-            _saves = _saves.ContinueWith(
-                _ => SaveAsync(settings),
-                CancellationToken.None,
-                TaskContinuationOptions.None,
-                TaskScheduler.Default).Unwrap();
+            UserSettings? next;
+            lock (_saveLock)
+            {
+                next = _pendingSave;
+                _pendingSave = null;
+                if (next is null)
+                {
+                    _saving = false;
+                    return;
+                }
+            }
+
+            await SaveAsync(next).ConfigureAwait(false);
         }
     }
 

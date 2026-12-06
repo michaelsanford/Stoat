@@ -26,6 +26,9 @@ public sealed class Icon : Control
     private const double GridSize = 16;
     private const double StrokeWidth = 1.5;
 
+    private Pen? _pen;
+    private IBrush? _penBrush;
+
     static Icon()
     {
         AffectsRender<Icon>(DataProperty, IsFilledProperty, ForegroundProperty);
@@ -71,8 +74,13 @@ public sealed class Icon : Control
             }
             else
             {
-                var pen = new Pen(brush, StrokeWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
-                context.DrawGeometry(null, pen, data);
+                if (!ReferenceEquals(_penBrush, brush) || _pen is null)
+                {
+                    _penBrush = brush;
+                    _pen = new Pen(brush, StrokeWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                }
+
+                context.DrawGeometry(null, _pen, data);
             }
         }
     }

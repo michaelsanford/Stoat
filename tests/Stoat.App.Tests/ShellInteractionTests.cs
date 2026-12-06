@@ -110,7 +110,7 @@ public sealed class ShellInteractionTests
                 var error = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "RegionErrorText");
                 Assert.True(error.IsEffectivelyVisible);
                 Assert.Equal(TokenColour(StoatThemes.Default, "StatusErrorBrush"), BrushColour(error.Foreground));
-                PumpUntil(() => window.FocusManager?.GetFocusedElement() == region);
+                PumpUntil(() => ReferenceEquals(window.FocusManager?.GetFocusedElement(), region));
             }
             finally
             {

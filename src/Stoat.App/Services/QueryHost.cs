@@ -100,14 +100,16 @@ public sealed class QueryHost
         {
             // Already gone.
         }
-
-        try
+        finally
         {
-            await Session.DisposeAsync().ConfigureAwait(false);
-        }
-        catch (ObjectDisposedException)
-        {
-            // Already gone.
+            try
+            {
+                await Session.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                // Already gone.
+            }
         }
     }
 

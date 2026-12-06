@@ -85,11 +85,58 @@
         </Button>
       </StackPanel>
 
-      <StackPanel x:Name="ResultsZero" IsVisible="{Binding Execution.ShowEmpty}"
-                  HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24" Spacing="6">
-        <TextBlock Classes="ui-title emphasis" HorizontalAlignment="Center" Text="0 rows" />
-        <TextBlock Classes="ui-dense muted" HorizontalAlignment="Center" Text="{Binding Execution.Current.EmptyDetail}" />
-      </StackPanel>
+      <DockPanel x:Name="ResultsRowSet" IsVisible="{Binding Execution.ShowRowSet}">
+        <ItemsControl x:Name="ResultSetPicker" DockPanel.Dock="Top" IsVisible="{Binding Execution.Current.HasManyResultSets}"
+                      ItemsSource="{Binding Execution.Current.ResultSets}" Margin="8,4">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" Spacing="4" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ResultSetViewModel">
+              <Button Classes="st ghost" Content="{Binding Title}" Click="OnPickResultSet" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Panel>
+          <StackPanel x:Name="ResultsZero" IsVisible="{Binding Execution.ShowEmpty}"
+                      HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24" Spacing="6">
+            <TextBlock Classes="ui-title emphasis" HorizontalAlignment="Center" Text="0 rows" />
+            <TextBlock Classes="ui-dense muted" HorizontalAlignment="Center" Text="{Binding Execution.Current.EmptyDetail}" />
+          </StackPanel>
+
+          <DockPanel x:Name="ResultsData" IsVisible="{Binding Execution.ShowData}">
+            <Border x:Name="GridFooter" DockPanel.Dock="Bottom" Classes="grid-footer" DataContext="{Binding Execution.ResultSet}"
+                    x:DataType="vm:ResultSetViewModel">
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="Rows" />
+                  <ComboBox x:Name="PageSizeBox" Classes="st" Height="18" MinHeight="18" FontSize="{StaticResource CodeMetaFontSize}" Padding="4,0"
+                            ItemsSource="{x:Static vm:ResultSetViewModel.PageSizes}" SelectedItem="{Binding PageSize}"
+                            AutomationProperties.Name="Rows per page" />
+                  <Button Classes="st icon ghost small" Command="{Binding PreviousPageCommand}" AutomationProperties.Name="Previous page" Content="‹" />
+                  <TextBlock x:Name="PageText" Text="{Binding PageText}" />
+                  <Button Classes="st icon ghost small" Command="{Binding NextPageCommand}" AutomationProperties.Name="Next page" Content="›" />
+                  <Border Width="1" Height="12" VerticalAlignment="Center" Background="{DynamicResource BorderSubtleBrush}" />
+                  <Button x:Name="ExportCsv" Classes="st ghost" Command="{Binding ExportCsvCommand}" AutomationProperties.Name="Export as CSV" Content="CSV" />
+                  <Button x:Name="ExportJson" Classes="st ghost" Command="{Binding ExportJsonCommand}" AutomationProperties.Name="Export as JSON" Content="JSON" />
+                  <Button x:Name="ExportMarkdown" Classes="st ghost" Command="{Binding ExportMarkdownCommand}" AutomationProperties.Name="Export as Markdown" Content="MD" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <TextBlock x:Name="RowCountText" Text="{Binding CountText}" />
+                  <TextBlock x:Name="SelectionText" Text="{Binding SelectionText}" />
+                  <TextBlock x:Name="ExportStatus" Text="{Binding ExportStatus}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </DockPanel>
+            </Border>
+            <ScrollViewer x:Name="GridScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                          Background="{DynamicResource SurfaceCanvasBrush}">
+              <ctl:ResultsGrid x:Name="Grid" ResultSet="{Binding Execution.ResultSet}" AutomationProperties.Name="Results grid" />
+            </ScrollViewer>
+          </DockPanel>
+        </Panel>
+      </DockPanel>
 
       <StackPanel x:Name="ResultsCommand" IsVisible="{Binding Execution.ShowCommand}"
                   HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24" Spacing="6">
@@ -104,49 +151,6 @@
                   HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24" Spacing="6">
         <TextBlock Classes="ui-dense muted" HorizontalAlignment="Center" Text="No results. The Messages tab says why." />
       </StackPanel>
-
-      <DockPanel x:Name="ResultsData" IsVisible="{Binding Execution.ShowData}">
-        <ItemsControl x:Name="ResultSetPicker" DockPanel.Dock="Top" IsVisible="{Binding Execution.Current.HasManyResultSets}"
-                      ItemsSource="{Binding Execution.Current.ResultSets}" Margin="8,4">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <StackPanel Orientation="Horizontal" Spacing="4" />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:ResultSetViewModel">
-              <Button Classes="st ghost" Content="{Binding Title}" Click="OnPickResultSet" />
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <Border x:Name="GridFooter" DockPanel.Dock="Bottom" Classes="grid-footer" DataContext="{Binding Execution.ResultSet}"
-                x:DataType="vm:ResultSetViewModel">
-          <DockPanel>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
-              <TextBlock Text="Rows" />
-              <ComboBox x:Name="PageSizeBox" Classes="st" Height="18" MinHeight="18" FontSize="{StaticResource CodeMetaFontSize}" Padding="4,0"
-                        ItemsSource="{x:Static vm:ResultSetViewModel.PageSizes}" SelectedItem="{Binding PageSize}"
-                        AutomationProperties.Name="Rows per page" />
-              <Button Classes="st icon ghost small" Command="{Binding PreviousPageCommand}" AutomationProperties.Name="Previous page" Content="‹" />
-              <TextBlock x:Name="PageText" Text="{Binding PageText}" />
-              <Button Classes="st icon ghost small" Command="{Binding NextPageCommand}" AutomationProperties.Name="Next page" Content="›" />
-              <Border Width="1" Height="12" VerticalAlignment="Center" Background="{DynamicResource BorderSubtleBrush}" />
-              <Button x:Name="ExportCsv" Classes="st ghost" Command="{Binding ExportCsvCommand}" AutomationProperties.Name="Export as CSV" Content="CSV" />
-              <Button x:Name="ExportJson" Classes="st ghost" Command="{Binding ExportJsonCommand}" AutomationProperties.Name="Export as JSON" Content="JSON" />
-              <Button x:Name="ExportMarkdown" Classes="st ghost" Command="{Binding ExportMarkdownCommand}" AutomationProperties.Name="Export as Markdown" Content="MD" />
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="10">
-              <TextBlock x:Name="RowCountText" Text="{Binding CountText}" />
-              <TextBlock x:Name="SelectionText" Text="{Binding SelectionText}" />
-              <TextBlock x:Name="ExportStatus" Text="{Binding ExportStatus}" TextTrimming="CharacterEllipsis" />
-            </StackPanel>
-          </DockPanel>
-        </Border>
-        <ScrollViewer x:Name="GridScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
-                      Background="{DynamicResource SurfaceCanvasBrush}">
-          <ctl:ResultsGrid x:Name="Grid" ResultSet="{Binding Execution.ResultSet}" AutomationProperties.Name="Results grid" />
-        </ScrollViewer>
-      </DockPanel>
     </Panel>
 
     <!-- Messages -->
@@ -256,9 +260,24 @@
       <Panel>
         <TextBlock x:Name="HistoryEmpty" Classes="ui-dense muted" Margin="12,8" IsVisible="{Binding !Execution.HasHistory}"
                    Text="No queries run yet." />
-        <ScrollViewer IsVisible="{Binding Execution.HasHistory}">
-          <ItemsControl x:Name="HistoryList" ItemsSource="{Binding Execution.History}">
-            <ItemsControl.ItemTemplate>
+        <ItemsControl x:Name="HistoryList" ItemsSource="{Binding Execution.History}"
+                      IsVisible="{Binding Execution.HasHistory}"
+                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                      ScrollViewer.VerticalScrollBarVisibility="Auto">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <VirtualizingStackPanel />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.Template>
+            <ControlTemplate>
+              <ScrollViewer HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                            VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+                <ItemsPresenter ItemsPanel="{TemplateBinding ItemsPanel}" />
+              </ScrollViewer>
+            </ControlTemplate>
+          </ItemsControl.Template>
+          <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:HistoryItemViewModel">
                 <Button Classes="history-row" AutomationProperties.Name="{Binding AutomationName}"
                         ToolTip.Tip="Open in a new tab"
@@ -275,9 +294,8 @@
                   </DockPanel>
                 </Button>
               </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </ScrollViewer>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
       </Panel>
     </DockPanel>
   </Panel>

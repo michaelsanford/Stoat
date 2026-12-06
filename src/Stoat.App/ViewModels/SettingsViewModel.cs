@@ -26,6 +26,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private readonly ThemeService _themes;
     private readonly CodeFontService _fonts;
     private readonly IUiDispatcher _ui;
+    private volatile bool _disposed;
 
     public SettingsViewModel(SettingsService settings, ThemeService themes, CodeFontService fonts, IUiDispatcher ui)
     {
@@ -149,7 +150,11 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void Close() => Closed?.Invoke(this, EventArgs.Empty);
 
-    public void Dispose() => _themes.PropertyChanged -= OnThemesChanged;
+    public void Dispose()
+    {
+        _disposed = true;
+        _themes.PropertyChanged -= OnThemesChanged;
+    }
 
     private void Change(Func<UserSettings, UserSettings> change)
     {
@@ -165,31 +170,44 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         var done = new TaskCompletionSource();
         _ui.Post(() =>
         {
-            var selected = SelectedFont;
-            foreach (var name in installed)
+            try
             {
-                if (!Fonts.Any(f => string.Equals(f.Family, name, StringComparison.OrdinalIgnoreCase)))
+                if (_disposed)
                 {
+                    return;
+                }
+
+                var selected = SelectedFont;
+                foreach (var name in installed)
+                {
+                    if (Fonts.Any(f => string.Equals(f.Family, name, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        continue;
+                    }
+
                     Fonts.Add(new FontOption(name, name));
                 }
-            }
 
-            if (selected.Family is not null && Fonts.Count > 2)
-            {
-                // Keep the list sorted after the bundled font, the saved choice included.
-                var sorted = Fonts.Skip(1).OrderBy(f => f.Label, StringComparer.OrdinalIgnoreCase).ToList();
-                for (var i = 0; i < sorted.Count; i++)
+                if (selected.Family is not null && Fonts.Count > 2)
                 {
-                    var at = Fonts.IndexOf(sorted[i]);
-                    if (at != i + 1)
+                    // Keep the list sorted after the bundled font, the saved choice included.
+                    var sorted = Fonts.Skip(1).OrderBy(f => f.Label, StringComparer.OrdinalIgnoreCase).ToList();
+                    for (var i = 0; i < sorted.Count; i++)
                     {
-                        Fonts.Move(at, i + 1);
+                        var at = Fonts.IndexOf(sorted[i]);
+                        if (at != i + 1)
+                        {
+                            Fonts.Move(at, i + 1);
+                        }
                     }
                 }
-            }
 
-            OnPropertyChanged(nameof(SelectedFont));
-            done.TrySetResult();
+                OnPropertyChanged(nameof(SelectedFont));
+            }
+            finally
+            {
+                done.TrySetResult();
+            }
         });
         await done.Task.ConfigureAwait(false);
     }

@@ -123,8 +123,9 @@
 
         <!-- Editor tab strip -->
         <Border x:Name="EditorTabs" Grid.Row="0" Classes="strip" Height="{StaticResource TabH}">
-          <StackPanel Orientation="Horizontal">
-            <ItemsControl x:Name="EditorTabItems" ItemsSource="{Binding Queries.Tabs}">
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+            <StackPanel Orientation="Horizontal">
+              <ItemsControl x:Name="EditorTabItems" ItemsSource="{Binding Queries.Tabs}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
                   <StackPanel Orientation="Horizontal" />
@@ -163,11 +164,12 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <Button x:Name="NewTabButton" Classes="st tab-add" Command="{Binding NewTabCommand}"
-                    AutomationProperties.Name="New tab" ToolTip.Tip="{x:Static vm:MainWindowViewModel.NewTabToolTip}">
-              <ctl:Icon Width="14" Height="14" Data="{StaticResource IconPlus}" />
-            </Button>
-          </StackPanel>
+              <Button x:Name="NewTabButton" Classes="st tab-add" Command="{Binding NewTabCommand}"
+                      AutomationProperties.Name="New tab" ToolTip.Tip="{x:Static vm:MainWindowViewModel.NewTabToolTip}">
+                <ctl:Icon Width="14" Height="14" Data="{StaticResource IconPlus}" />
+              </Button>
+            </StackPanel>
+          </ScrollViewer>
         </Border>
 
         <!-- Editor toolbar: Run, Explain, Format, Cancel, the connection and live telemetry. -->
@@ -503,9 +505,25 @@
         <Panel>
           <TextBlock x:Name="PaletteEmpty" Classes="ui-dense muted" Margin="12,10" IsVisible="{Binding Palette.IsEmpty}"
                      Text="{Binding Palette.EmptyText}" />
-          <ScrollViewer x:Name="PaletteScroll" MaxHeight="300" Padding="0,4" HorizontalScrollBarVisibility="Disabled">
-            <ItemsControl x:Name="PaletteList" ItemsSource="{Binding Palette.Rows}">
-              <ItemsControl.DataTemplates>
+          <ItemsControl x:Name="PaletteList" MaxHeight="300" Padding="0,4"
+                        ItemsSource="{Binding Palette.Rows}"
+                        ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                        ScrollViewer.VerticalScrollBarVisibility="Auto">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <VirtualizingStackPanel />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.Template>
+              <ControlTemplate>
+                <ScrollViewer HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                              VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"
+                              Padding="{TemplateBinding Padding}">
+                  <ItemsPresenter ItemsPanel="{TemplateBinding ItemsPanel}" />
+                </ScrollViewer>
+              </ControlTemplate>
+            </ItemsControl.Template>
+            <ItemsControl.DataTemplates>
                 <DataTemplate DataType="vm:PaletteHeaderRow">
                   <TextBlock Classes="ui-label muted" Margin="10,6,10,2" Text="{Binding Text, Converter={x:Static ctl:Converters.Upper}}" />
                 </DataTemplate>
@@ -545,9 +563,8 @@
                     </DockPanel>
                   </Border>
                 </DataTemplate>
-              </ItemsControl.DataTemplates>
-            </ItemsControl>
-          </ScrollViewer>
+            </ItemsControl.DataTemplates>
+          </ItemsControl>
         </Panel>
       </DockPanel>
     </Border>

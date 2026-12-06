@@ -48,7 +48,7 @@ public sealed record CompletionEdit(int Start, int Length, string Text);
 /// at once. When the position needs schemas or columns not loaded yet, it shows keywords with a spinner line, loads
 /// them in the background and updates the list when they arrive. Typing is never blocked.
 /// </summary>
-public sealed partial class CompletionViewModel : ObservableObject
+public sealed partial class CompletionViewModel : ObservableObject, IDisposable
 {
     private readonly SchemaCatalogs _catalogs;
     private readonly IUiDispatcher _dispatcher;
@@ -59,6 +59,7 @@ public sealed partial class CompletionViewModel : ObservableObject
     private int _generation;
     private bool _explicit;
     private int _changePosted;
+    private volatile bool _disposed;
 
     public CompletionViewModel(SchemaCatalogs catalogs, IUiDispatcher dispatcher)
     {
@@ -66,17 +67,33 @@ public sealed partial class CompletionViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(dispatcher);
         _catalogs = catalogs;
         _dispatcher = dispatcher;
-        _catalogs.Changed += (_, _) =>
+        _catalogs.Changed += OnCatalogsChanged;
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _catalogs.Changed -= OnCatalogsChanged;
+    }
+
+    private void OnCatalogsChanged(object? sender, EventArgs e)
+    {
+        if (_disposed)
         {
-            if (Interlocked.Exchange(ref _changePosted, 1) == 0)
+            return;
+        }
+
+        if (Interlocked.Exchange(ref _changePosted, 1) == 0)
+        {
+            _dispatcher.Post(() =>
             {
-                _dispatcher.Post(() =>
+                Volatile.Write(ref _changePosted, 0);
+                if (!_disposed)
                 {
-                    Volatile.Write(ref _changePosted, 0);
                     CatalogueChanged?.Invoke(this, EventArgs.Empty);
-                });
-            }
-        };
+                }
+            });
+        }
     }
 
     /// <summary>A catalogue gained or lost names; raised on the UI thread, so the editor can recolour.</summary>
@@ -298,11 +315,7 @@ public sealed partial class CompletionViewModel : ObservableObject
         {
             await load().ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
-        {
-            failed = true;
-        }
-        catch (Exception ex) when (ex is IntrospectionException or AuthException)
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or IntrospectionException or AuthException)
         {
             // The explorer shows the failure; completion falls back to what it has.
             failed = true;
@@ -310,7 +323,7 @@ public sealed partial class CompletionViewModel : ObservableObject
 
         _dispatcher.Post(() =>
         {
-            if (generation != _generation || !IsOpen)
+            if (_disposed || generation != _generation || !IsOpen)
             {
                 return;
             }

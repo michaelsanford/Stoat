@@ -20,6 +20,7 @@ public static class ConnectionFields
 /// <summary>Validates a connection before Test and Save. Errors name a field from <see cref="ConnectionFields"/>.</summary>
 public interface IConnectionValidator
 {
+    /// <summary>Validates a connection profile against the rules and other saved connections.</summary>
     /// <param name="candidate">The connection being created or edited.</param>
     /// <param name="others">Every other saved connection, for name uniqueness.</param>
     /// <returns>Field errors; empty when the connection is valid.</returns>

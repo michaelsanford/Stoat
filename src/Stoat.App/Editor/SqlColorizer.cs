@@ -1,4 +1,5 @@
 using Avalonia.Media;
+using Avalonia.Threading;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Rendering;
 using Stoat.Core.Sql;
@@ -26,7 +27,10 @@ public sealed class SqlColorizer : DocumentColorizingTransformer
 {
     private readonly List<SqlLexState> _lineStarts = [SqlLexState.Normal];
     private readonly List<SqlToken> _tokens = [];
+    private readonly List<SqlToken> _scratch = [];
     private TextDocument? _document;
+    private int _recheckLine;
+    private SqlLexState? _oldNextStart;
 
     public SyntaxBrushes Syntax { get; set; } = new(null, null, null, null, null, null, null, null);
 
@@ -43,6 +47,8 @@ public sealed class SqlColorizer : DocumentColorizingTransformer
 
         _document = document;
         _lineStarts.RemoveRange(1, _lineStarts.Count - 1);
+        _recheckLine = 0;
+        _oldNextStart = null;
         if (document is not null)
         {
             document.Changing += OnChanging;
@@ -53,10 +59,20 @@ public sealed class SqlColorizer : DocumentColorizingTransformer
     {
         ArgumentNullException.ThrowIfNull(line);
         var document = CurrentContext.Document;
+        var view = CurrentContext.TextView;
         var start = StateAt(document, line.LineNumber);
         var text = document.GetText(line.Offset, line.Length);
         _tokens.Clear();
-        SqlTokenizer.TokenizeLine(text.AsSpan(), start, _tokens);
+        var end = SqlTokenizer.TokenizeLine(text.AsSpan(), start, _tokens);
+        if (_lineStarts.Count == line.LineNumber)
+        {
+            _lineStarts.Add(end);
+        }
+        else if (line.LineNumber < _lineStarts.Count)
+        {
+            _lineStarts[line.LineNumber] = end;
+        }
+
         for (var i = 0; i < _tokens.Count; i++)
         {
             var token = _tokens[i];
@@ -64,6 +80,24 @@ public sealed class SqlColorizer : DocumentColorizingTransformer
             if (brush is not null && token.Length > 0)
             {
                 ChangeLinePart(line.Offset + token.Start, line.Offset + token.End, e => e.TextRunProperties.SetForegroundBrush(brush));
+            }
+        }
+
+        if (_recheckLine == line.LineNumber)
+        {
+            var previousNext = _oldNextStart;
+            _recheckLine = 0;
+            _oldNextStart = null;
+            if (previousNext is { } prev && end != prev && line.NextLine is { } next)
+            {
+                var redrawFrom = next.Offset;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (ReferenceEquals(_document, document) && redrawFrom <= document.TextLength)
+                    {
+                        view.Redraw(redrawFrom, document.TextLength - redrawFrom);
+                    }
+                }, DispatcherPriority.Normal);
             }
         }
     }
@@ -100,12 +134,11 @@ public sealed class SqlColorizer : DocumentColorizingTransformer
     /// <summary>The lexer state line <paramref name="lineNumber"/> starts in, computing earlier lines as needed.</summary>
     private SqlLexState StateAt(TextDocument document, int lineNumber)
     {
-        var scratch = new List<SqlToken>();
         while (_lineStarts.Count < lineNumber)
         {
             var previous = document.GetLineByNumber(_lineStarts.Count);
-            scratch.Clear();
-            _lineStarts.Add(SqlTokenizer.TokenizeLine(document.GetText(previous.Offset, previous.Length).AsSpan(), _lineStarts[^1], scratch));
+            _scratch.Clear();
+            _lineStarts.Add(SqlTokenizer.TokenizeLine(document.GetText(previous.Offset, previous.Length).AsSpan(), _lineStarts[^1], _scratch));
         }
 
         return _lineStarts[lineNumber - 1];
@@ -122,6 +155,12 @@ public sealed class SqlColorizer : DocumentColorizingTransformer
         var line = _document.GetLineByOffset(Math.Min(e.Offset, _document.TextLength)).LineNumber;
         if (_lineStarts.Count > line)
         {
+            if (_recheckLine == 0 || line <= _recheckLine)
+            {
+                _recheckLine = line;
+                _oldNextStart = _lineStarts[line];
+            }
+
             _lineStarts.RemoveRange(line, _lineStarts.Count - line);
         }
     }

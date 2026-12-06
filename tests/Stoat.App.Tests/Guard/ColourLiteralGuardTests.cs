@@ -4,11 +4,11 @@ namespace Stoat.App.Tests.Guard;
 public sealed class ColourLiteralGuardTests
 {
     private static readonly string GeneratedDir =
-        Path.Combine(RepoPaths.Root, "src", "Stoat.App", "Themes", "Generated") + Path.DirectorySeparatorChar;
+        Path.Join(RepoPaths.Root, "src", "Stoat.App", "Themes", "Generated") + Path.DirectorySeparatorChar;
 
     public static TheoryData<string> SourceFiles()
     {
-        var src = Path.Combine(RepoPaths.Root, "src");
+        var src = Path.Join(RepoPaths.Root, "src");
         var data = new TheoryData<string>();
         foreach (var file in Directory.EnumerateFiles(src, "*.*", SearchOption.AllDirectories)
                      .Where(f => f.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".axaml", StringComparison.OrdinalIgnoreCase))
@@ -35,7 +35,7 @@ public sealed class ColourLiteralGuardTests
     [MemberData(nameof(SourceFiles))]
     public void File_has_no_colour_literals(string relativePath)
     {
-        var path = Path.Combine(RepoPaths.Root, relativePath);
+        var path = Path.Join(RepoPaths.Root, relativePath);
         var text = File.ReadAllText(path);
         var findings = relativePath.EndsWith(".axaml", StringComparison.OrdinalIgnoreCase)
             ? ColourLiteralScanner.ScanXaml(text)

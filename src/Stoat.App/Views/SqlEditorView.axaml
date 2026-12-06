@@ -82,11 +82,26 @@
                     Command="{Binding Completion.RefreshCatalogueCommand}" Content="Refresh" />
           </StackPanel>
 
-          <ScrollViewer x:Name="CompletionScroll" MaxHeight="208" Padding="0,2"
-                        HorizontalScrollBarVisibility="Disabled"
-                        IsVisible="{Binding Completion.HasItems}">
-            <ItemsControl x:Name="CompletionList" ItemsSource="{Binding Completion.Items}">
-              <ItemsControl.ItemTemplate>
+          <ItemsControl x:Name="CompletionList" MaxHeight="208" Padding="0,2"
+                        ItemsSource="{Binding Completion.Items}"
+                        IsVisible="{Binding Completion.HasItems}"
+                        ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                        ScrollViewer.VerticalScrollBarVisibility="Auto">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <VirtualizingStackPanel />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.Template>
+              <ControlTemplate>
+                <ScrollViewer HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                              VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"
+                              Padding="{TemplateBinding Padding}">
+                  <ItemsPresenter ItemsPanel="{TemplateBinding ItemsPanel}" />
+                </ScrollViewer>
+              </ControlTemplate>
+            </ItemsControl.Template>
+            <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:CompletionRow">
                   <Border Classes="ac-item" Classes.selected="{Binding IsSelected}"
                           AutomationProperties.Name="{Binding AutomationName}">
@@ -109,9 +124,8 @@
                     </Grid>
                   </Border>
                 </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
 
           <!-- What the selected suggestion is. -->
           <Border Classes="ac-rule" Padding="8,6" IsVisible="{Binding Completion.HasDoc}">

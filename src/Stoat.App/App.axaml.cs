@@ -26,6 +26,7 @@ public partial class App : Application
     {
     }
 
+    /// <summary>Creates the application with the configured service provider and optional preloaded settings.</summary>
     /// <param name="services">The composition root; see <see cref="ServiceCollectionExtensions"/>.</param>
     /// <param name="pendingSettings">A load already started off the UI thread, so startup never waits on disk.</param>
     public App(IServiceProvider services, Task<UserSettings>? pendingSettings)

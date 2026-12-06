@@ -170,12 +170,9 @@ public sealed partial class QueryRunViewModel : ObservableObject
     public string CommandTitle => LastCommand?.CommandTag ?? string.Empty;
 
     /// <summary>"214 rows changed in 340 ms." or "Done in 12 ms."</summary>
-    public string CommandDetail => LastCommand switch
-    {
-        null => string.Empty,
-        { RowsAffected: { } n } c => $"{Rows(n)} changed in {ResultSetViewModel.Milliseconds(c.Elapsed)}.",
-        var c => $"Done in {ResultSetViewModel.Milliseconds(c.Elapsed)}.",
-    };
+    public string CommandDetail => LastCommand is not { } command ? string.Empty
+        : command.RowsAffected is { } n ? $"{Rows(n)} changed in {ResultSetViewModel.Milliseconds(command.Elapsed)}."
+        : $"Done in {ResultSetViewModel.Milliseconds(command.Elapsed)}.";
 
     /// <summary>"The statement succeeded and returned no rows." with the time.</summary>
     public string EmptyDetail => SelectedResultSet is { } set
@@ -362,9 +359,12 @@ public sealed partial class QueryRunViewModel : ObservableObject
     private void SetError(QueryError error, Func<QueryError, string, ErrorAdvice> advise)
     {
         Error = error;
-        var statement = error.SqlState is null || error.StatementIndex >= Statements.Count ? (SqlStatement?)null : Statements[error.StatementIndex];
+        var statement = error.SqlState is null || error.StatementIndex < 0 || error.StatementIndex >= Statements.Count
+            ? (SqlStatement?)null
+            : Statements[error.StatementIndex];
         ErrorStatement = statement;
-        var text = statement?.Text(Source) ?? (error.StatementIndex < Request.Statements.Count ? Request.Statements[error.StatementIndex] : string.Empty);
+        var text = statement?.Text(Source)
+            ?? (error.StatementIndex >= 0 && error.StatementIndex < Request.Statements.Count ? Request.Statements[error.StatementIndex] : string.Empty);
         Advice = advise(error, text);
         var fixes = Advice.Fixes.Select((f, i) => new FixButton(f, i == 0)).ToList();
         Fixes = fixes;
@@ -396,12 +396,30 @@ public sealed partial class QueryRunViewModel : ObservableObject
 
     private static List<ExcerptLine> BuildExcerpt(string text, int line, int column, int caretLength)
     {
-        var lines = text.Split('\n');
-        var excerpt = new List<ExcerptLine>();
-        for (var n = Math.Max(1, line - 1); n <= Math.Min(lines.Length, line + 1); n++)
+        var firstLine = Math.Max(1, line - 1);
+        var lastLine = line + 1;
+        var excerpt = new List<ExcerptLine>(3);
+        var currentLine = 1;
+        var lineStart = 0;
+
+        for (var i = 0; i <= text.Length && currentLine <= lastLine; i++)
         {
-            var content = lines[n - 1].TrimEnd('\r').Replace('\t', ' ');
-            excerpt.Add(n == line ? new ExcerptLine(n, content, true, column, caretLength) : new ExcerptLine(n, content, false, 0, 0));
+            if (i < text.Length && text[i] != '\n')
+            {
+                continue;
+            }
+
+            if (currentLine >= firstLine)
+            {
+                var end = i > lineStart && text[i - 1] == '\r' ? i - 1 : i;
+                var content = text[lineStart..end].Replace('\t', ' ');
+                excerpt.Add(currentLine == line
+                    ? new ExcerptLine(currentLine, content, true, column, caretLength)
+                    : new ExcerptLine(currentLine, content, false, 0, 0));
+            }
+
+            currentLine++;
+            lineStart = i + 1;
         }
 
         return excerpt;

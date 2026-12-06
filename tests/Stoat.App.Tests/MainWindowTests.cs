@@ -115,7 +115,7 @@ public sealed class MainWindowTests
     {
         var store = new InMemorySettingsStore();
         var themes = NewThemeService(store);
-        var (window, vm) = ShowMainWindow(StoatThemes.Default, themes);
+        var (window, _) = ShowMainWindow(StoatThemes.Default, themes);
         try
         {
             var button = Find<Button>(window, "ThemeButton");

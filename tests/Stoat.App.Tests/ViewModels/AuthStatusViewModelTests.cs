@@ -263,6 +263,21 @@ public sealed class AuthStatusViewModelTests : IDisposable
     public void Countdown_is_minutes_and_seconds(double seconds, string expected) =>
         Assert.Equal(expected, Display.Countdown(TimeSpan.FromSeconds(seconds)));
 
+    [Fact]
+    public void CliCommand_quotes_unsafe_profile_names_and_rejects_control_characters()
+    {
+        Assert.Equal("acme-prod", AuthStatusViewModel.QuoteCliArg("acme-prod"));
+        Assert.Null(AuthStatusViewModel.QuoteCliArg("bad\nline"));
+
+        var vm = _h.Get<AuthStatusViewModel>();
+        vm.RequestSignIn("prod profile;rm", start: false);
+        Assert.StartsWith("aws sso login --profile ", vm.CliCommand, StringComparison.Ordinal);
+        Assert.NotEqual("aws sso login --profile prod profile;rm", vm.CliCommand);
+
+        vm.RequestSignIn("bad\r\nid", start: false);
+        Assert.Equal(string.Empty, vm.CliCommand);
+    }
+
     private static async Task WaitFor(Func<bool> condition)
     {
         for (var i = 0; i < 500 && !condition(); i++)

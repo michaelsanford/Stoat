@@ -19,16 +19,18 @@ public sealed class AvaloniaFolderLauncher : IFolderLauncher
     public async Task<bool> OpenAsync(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        string fullPath;
         try
         {
-            Directory.CreateDirectory(path);
+            fullPath = Path.GetFullPath(path);
+            Directory.CreateDirectory(fullPath);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
             return false;
         }
 
         var window = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
-        return TopLevel.GetTopLevel(window) is { } top && await top.Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(path));
+        return TopLevel.GetTopLevel(window) is { } top && await top.Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(fullPath));
     }
 }

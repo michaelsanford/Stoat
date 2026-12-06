@@ -50,15 +50,16 @@ public static class Display
     /// <summary>Token lifetime choice text, e.g. "15 min", "1 hour", "12 hours", "7 days".</summary>
     public static string Lifetime(TimeSpan lifetime)
     {
-        if (lifetime.TotalDays >= 1 && lifetime.TotalDays % 1 == 0)
+        var ticks = lifetime.Ticks;
+        if (ticks >= TimeSpan.TicksPerDay && ticks % TimeSpan.TicksPerDay == 0)
         {
-            var d = (int)lifetime.TotalDays;
+            var d = (int)(ticks / TimeSpan.TicksPerDay);
             return d == 1 ? "1 day" : string.Create(CultureInfo.InvariantCulture, $"{d} days");
         }
 
-        if (lifetime.TotalHours >= 1 && lifetime.TotalHours % 1 == 0)
+        if (ticks >= TimeSpan.TicksPerHour && ticks % TimeSpan.TicksPerHour == 0)
         {
-            var h = (int)lifetime.TotalHours;
+            var h = (int)(ticks / TimeSpan.TicksPerHour);
             return h == 1 ? "1 hour" : string.Create(CultureInfo.InvariantCulture, $"{h} hours");
         }
 

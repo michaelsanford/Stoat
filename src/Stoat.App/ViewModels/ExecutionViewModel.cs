@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -33,7 +34,7 @@ public sealed partial class WriteGuardViewModel : ObservableObject
         Statements = statements;
         Source = source;
         Connection = connection;
-        Verb = statements.FirstOrDefault(s => s.IsWrite).Verb is { Length: > 0 } v ? v : "statement";
+        Verb = statements.FirstOrDefault(s => s.MayWrite).Verb is { Length: > 0 } v ? v : "statement";
     }
 
     public QueryTabViewModel Tab { get; }
@@ -61,16 +62,31 @@ public sealed partial class WriteGuardViewModel : ObservableObject
     /// <summary>"Run UPDATE".</summary>
     public string ConfirmLabel => Mode == QueryMode.Explain ? $"Explain {Verb}" : $"Run {Verb}";
 
-    public string Title => Mode == QueryMode.Explain
-        ? $"EXPLAIN ANALYZE runs this {Verb} on {Connection.Name}, then rolls it back. Type the connection name to run."
-        : $"This {Verb} writes to {Connection.Name}. Type the connection name to run.";
+    public string Title
+    {
+        get
+        {
+            if (Mode == QueryMode.Explain)
+            {
+                return $"EXPLAIN ANALYZE runs this {Verb} on {Connection.Name}, then rolls it back. Type the connection name to run.";
+            }
+
+            return Statements.Any(s => s.IsWrite)
+                ? $"This {Verb} writes to {Connection.Name}. Type the connection name to run."
+                : $"This {Verb} may write to {Connection.Name}. Type the connection name to run.";
+        }
+    }
 
     public string Prompt => $"Type {Connection.Name} to confirm.";
 
     /// <summary>"Write on PROD", or "Confirm write" on another protected connection.</summary>
     public string Lead => Connection.Environment == EnvironmentKind.Prod ? "Write on PROD" : "Confirm write";
 
-    public string BatchNote => Statements.Count(s => s.IsWrite) is var n and > 1 ? $"{n} statements in this run change data or schema." : string.Empty;
+    public string BatchNote => Statements.Count(s => s.MayWrite) is var n and > 1
+        ? (Statements.Any(s => s.IsWrite)
+            ? $"{n} statements in this run change data or schema."
+            : $"{n} statements in this run may change data or schema.")
+        : string.Empty;
 
     public bool HasBatchNote => BatchNote.Length > 0;
 
@@ -89,6 +105,8 @@ public sealed partial class WriteGuardViewModel : ObservableObject
 /// <summary>A history entry in the History tab.</summary>
 public sealed class HistoryItemViewModel(QueryHistoryEntry entry)
 {
+    private static readonly char[] PreviewSeparators = ['\n', '\r', '\t'];
+
     public QueryHistoryEntry Entry { get; } = entry;
 
     /// <summary>The SQL on one line, shortened.</summary>
@@ -96,7 +114,7 @@ public sealed class HistoryItemViewModel(QueryHistoryEntry entry)
     {
         get
         {
-            var flat = string.Join(' ', Entry.Sql.Split((char[])['\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            var flat = string.Join(' ', Entry.Sql.Split(PreviewSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
             return flat.Length > 160 ? flat[..159] + "…" : flat;
         }
     }
@@ -178,6 +196,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         _time = time;
         _ui = ui;
         _tabs.PropertyChanged += OnTabsChanged;
+        _tabs.Tabs.CollectionChanged += OnTabsCollectionChanged;
         _connections.PropertyChanged += OnConnectionsChanged;
     }
 
@@ -221,6 +240,8 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
     public bool ShowData => ResultsMode == ResultsMode.Data;
 
     public bool ShowEmpty => ResultsMode == ResultsMode.Empty;
+
+    public bool ShowRowSet => ShowData || ShowEmpty;
 
     public bool ShowCommand => ResultsMode == ResultsMode.Command;
 
@@ -342,7 +363,11 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
                 GoToError(tab, run);
                 break;
             case FixKind.Retry:
-                Execute(tab, run.Mode, run.Statements, run.Source);
+                if (!IsRunning && Guard is null)
+                {
+                    StartStatements(tab, run.Mode, run.Statements, run.Source);
+                }
+
                 break;
             case FixKind.EditConnection when tab.Connection is { } connection:
                 EditConnectionRequested?.Invoke(this, connection);
@@ -380,9 +405,17 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
             return;
         }
 
+        Interlocked.Increment(ref _historyLoad);
         History.Clear();
         OnPropertyChanged(nameof(HasHistory));
-        await Task.Run(() => _history.ClearAsync(connection.Id, CancellationToken.None));
+        try
+        {
+            await Task.Run(() => _history.ClearAsync(connection.Id, CancellationToken.None)).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // History is a convenience: an I/O failure must not crash the shell.
+        }
     }
 
     /// <summary>Moves the elapsed times on; the timer calls this every 100 ms while anything runs.</summary>
@@ -391,10 +424,13 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         var now = _time.GetTimestamp();
         foreach (var tab in _running.Keys)
         {
-            if (tab.Run is { IsRunning: true } run)
+            var run = tab.Run;
+            if (run is null || !run.IsRunning)
             {
-                run.Elapsed = _time.GetElapsedTime(run.StartedTimestamp, now);
+                continue;
             }
+
+            run.Elapsed = _time.GetElapsedTime(run.StartedTimestamp, now);
         }
 
         RaiseRunState();
@@ -404,13 +440,43 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
     {
         _ticker?.Dispose();
         _ticker = null;
+        if (_watched is not null)
+        {
+            _watched.PropertyChanged -= OnSelectedTabChanged;
+            _watched = null;
+        }
+
+        if (_watchedRun is not null)
+        {
+            _watchedRun.PropertyChanged -= OnRunChanged;
+            _watchedRun = null;
+        }
+
         foreach (var cts in _running.Values)
         {
             cts.Cancel();
+            cts.Dispose();
         }
 
+        _running.Clear();
         _tabs.PropertyChanged -= OnTabsChanged;
+        _tabs.Tabs.CollectionChanged -= OnTabsCollectionChanged;
         _connections.PropertyChanged -= OnConnectionsChanged;
+    }
+
+    internal void OnConnectionUpdated(ConnectionProfile connection)
+    {
+        if (Guard is { } guard && guard.Connection.Id == connection.Id)
+        {
+            Guard = null;
+        }
+
+        if (NoticeOffersEdit && _tabs.Selected?.Connection?.Id == connection.Id && !connection.ReadOnly)
+        {
+            DismissNotice();
+        }
+
+        RaiseContextChanged();
     }
 
     private void Start(QueryMode mode)
@@ -455,43 +521,80 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
             }
 
             // A tab opened with no connection runs on the active one from now on.
-            tab.Connection = active;
+            tab.UpdateConnection(active);
         }
 
-        var connection = tab.Connection;
-        if (statements.Any(s => s.IsWrite))
-        {
-            var verb = statements.First(s => s.IsWrite).Verb;
-            if (connection.ReadOnly)
-            {
-                SetNotice(
-                    mode == QueryMode.Explain
-                        ? $"{connection.Name} is read-only, and EXPLAIN ANALYZE runs the {verb}. Edit the connection to allow writes."
-                        : $"{connection.Name} is read-only, so the {verb} was not run. Edit the connection to allow writes.",
-                    offerEdit: true);
-                return;
-            }
+        StartStatements(tab, mode, statements, source);
+    }
 
-            if (connection.Environment == EnvironmentKind.Prod || connection.ConfirmWrites)
+    private void StartStatements(QueryTabViewModel tab, QueryMode mode, IReadOnlyList<SqlStatement> statements, string source)
+    {
+        if (tab.Connection is not { } current)
+        {
+            SetNotice("Choose a connection first.");
+            return;
+        }
+
+        var connection = ResolveConnection(current);
+        if (!ReferenceEquals(connection, current))
+        {
+            tab.UpdateConnection(connection);
+        }
+
+        if (statements.FirstOrDefault(s => s.IsWrite) is { IsWrite: true } write && connection.ReadOnly)
+        {
+            SetNotice(
+                mode == QueryMode.Explain
+                    ? $"{connection.Name} is read-only, and EXPLAIN ANALYZE runs the {write.Verb}. Edit the connection to allow writes."
+                    : $"{connection.Name} is read-only, so the {write.Verb} was not run. Edit the connection to allow writes.",
+                offerEdit: true);
+            return;
+        }
+
+        if (!connection.ReadOnly
+            && (connection.Environment == EnvironmentKind.Prod || connection.ConfirmWrites)
+            && statements.Any(s => s.MayWrite))
+        {
+            var guard = new WriteGuardViewModel(tab, mode, statements, source, connection);
+            guard.Confirmed += (_, _) =>
             {
-                var guard = new WriteGuardViewModel(tab, mode, statements, source, connection);
-                guard.Confirmed += (_, _) =>
+                Guard = null;
+                if (!_tabs.Tabs.Contains(guard.Tab))
                 {
-                    Guard = null;
-                    Execute(guard.Tab, guard.Mode, guard.Statements, guard.Source);
-                };
-                guard.Dismissed += (_, _) =>
+                    return;
+                }
+
+                var latest = ResolveConnection(guard.Connection);
+                if (!ReferenceEquals(latest, guard.Tab.Connection))
                 {
-                    Guard = null;
+                    guard.Tab.UpdateConnection(latest);
+                }
+
+                if (latest.ReadOnly && guard.Statements.Any(s => s.IsWrite))
+                {
+                    SetNotice($"{latest.Name} is now read-only, so the write was not run.", offerEdit: true);
+                    return;
+                }
+
+                Execute(guard.Tab, guard.Mode, guard.Statements, guard.Source);
+            };
+            guard.Dismissed += (_, _) =>
+            {
+                Guard = null;
+                if (_tabs.Tabs.Contains(guard.Tab))
+                {
                     guard.Tab.RequestFocus();
-                };
-                Guard = guard;
-                return;
-            }
+                }
+            };
+            Guard = guard;
+            return;
         }
 
         Execute(tab, mode, statements, source);
     }
+
+    private ConnectionProfile ResolveConnection(ConnectionProfile connection) =>
+        _connections.Items.FirstOrDefault(i => i.Connection.Id == connection.Id)?.Connection ?? connection;
 
     private void Execute(QueryTabViewModel tab, QueryMode mode, IReadOnlyList<SqlStatement> statements, string source)
     {
@@ -547,36 +650,35 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         QueryBatchResult? result = null;
         Exception? failure = null;
         var retries = 0;
-        try
+        using (lease)
         {
-            var executor = lease.Executor;
-            var token = cts.Token;
-            while (true)
+            try
             {
-                result = await Task.Run(() => executor.ExecuteAsync(run.Request, token), CancellationToken.None).ConfigureAwait(false);
-                if (retries >= maxRetries || !ConflictRetry.IsSafeToRetry(run.Request, result))
+                var executor = lease.Executor;
+                var token = cts.Token;
+                while (true)
                 {
-                    break;
-                }
+                    result = await Task.Run(() => executor.ExecuteAsync(run.Request, token), CancellationToken.None).ConfigureAwait(false);
+                    if (retries >= maxRetries || !ConflictRetry.IsSafeToRetry(run.Request, result))
+                    {
+                        break;
+                    }
 
-                retries++;
-                var attempt = retries;
-                _ui.Post(() =>
-                {
-                    run.Retries = attempt;
-                    RaiseRunState();
-                });
-                var jitter = RandomNumberGenerator.GetInt32(1_000) / 1_000d;
-                await Task.Delay(ConflictRetry.Delay(attempt, jitter), _time, token).ConfigureAwait(false);
+                    retries++;
+                    var attempt = retries;
+                    _ui.Post(() =>
+                    {
+                        run.Retries = attempt;
+                        RaiseRunState();
+                    });
+                    var jitter = RandomNumberGenerator.GetInt32(1_000) / 1_000d;
+                    await Task.Delay(ConflictRetry.Delay(attempt, jitter), _time, token).ConfigureAwait(false);
+                }
             }
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or AuthException or ObjectDisposedException)
-        {
-            failure = ex;
-        }
-        finally
-        {
-            lease.Dispose();
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                failure = ex;
+            }
         }
 
         var elapsed = _time.GetElapsedTime(run.StartedTimestamp);
@@ -615,6 +717,9 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
                 break;
             case ObjectDisposedException:
                 run.Fail("The connection closed while the statement was running.", elapsed, Advise);
+                break;
+            case not null:
+                run.Fail(Display.Failure(failure), elapsed, Advise);
                 break;
             default:
                 run.Complete(result!, elapsed, Advise, r => new ResultSetViewModel(r, _exports, _clipboard, tab.Title) { PageSize = pageSize });
@@ -709,7 +814,12 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
                 var shown = History.Select(h => h.Entry).ToHashSet();
                 foreach (var e in entries)
                 {
-                    if (!shown.Contains(e) && History.Count < QueryHistory.MaxEntries)
+                    if (History.Count >= QueryHistory.MaxEntries)
+                    {
+                        break;
+                    }
+
+                    if (shown.Add(e))
                     {
                         History.Add(new HistoryItemViewModel(e));
                     }
@@ -752,6 +862,41 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         _ticker ??= _time.CreateTimer(_ => _ui.Post(Tick), null, TickInterval, TickInterval);
     }
 
+    private void OnTabsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.OldItems is not null)
+        {
+            foreach (QueryTabViewModel tab in e.OldItems)
+            {
+                if (_running.TryGetValue(tab, out var cts))
+                {
+                    cts.Cancel();
+                }
+
+                if (Guard is { } guard && ReferenceEquals(guard.Tab, tab))
+                {
+                    Guard = null;
+                }
+            }
+        }
+        else if (e.Action == NotifyCollectionChangedAction.Reset)
+        {
+            foreach (var cts in _running.Values)
+            {
+                cts.Cancel();
+            }
+
+            Guard = null;
+        }
+    }
+
+    private void RaiseContextChanged()
+    {
+        OnPropertyChanged(nameof(ContextText));
+        OnPropertyChanged(nameof(ContextEnvironment));
+        OnPropertyChanged(nameof(IsReadOnlyContext));
+    }
+
     private void OnTabsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(QueryTabsViewModel.Selected))
@@ -774,9 +919,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         Guard = null;
         DismissNotice();
         RaiseRunState();
-        OnPropertyChanged(nameof(ContextText));
-        OnPropertyChanged(nameof(ContextEnvironment));
-        OnPropertyChanged(nameof(IsReadOnlyContext));
+        RaiseContextChanged();
     }
 
     private void OnSelectedTabChanged(object? sender, PropertyChangedEventArgs e)
@@ -785,6 +928,9 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         {
             case nameof(QueryTabViewModel.Run) or nameof(QueryTabViewModel.IsRunning):
                 RaiseRunState();
+                break;
+            case nameof(QueryTabViewModel.Connection):
+                RaiseContextChanged();
                 break;
             case nameof(QueryTabViewModel.Sql):
                 OnPropertyChanged(nameof(CanRun));
@@ -801,9 +947,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         if (e.PropertyName == nameof(ConnectionsViewModel.Active))
         {
             OnPropertyChanged(nameof(HistoryCaption));
-            OnPropertyChanged(nameof(ContextText));
-            OnPropertyChanged(nameof(ContextEnvironment));
-            OnPropertyChanged(nameof(IsReadOnlyContext));
+            RaiseContextChanged();
         }
     }
 
@@ -813,6 +957,13 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         {
             OnPropertyChanged(nameof(ResultSet));
             OnPropertyChanged(nameof(ResultsMode));
+            OnPropertyChanged(nameof(IsIdle));
+            OnPropertyChanged(nameof(ShowRunning));
+            OnPropertyChanged(nameof(ShowData));
+            OnPropertyChanged(nameof(ShowEmpty));
+            OnPropertyChanged(nameof(ShowRowSet));
+            OnPropertyChanged(nameof(ShowCommand));
+            OnPropertyChanged(nameof(ShowNothing));
         }
     }
 
@@ -847,6 +998,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowRunning));
         OnPropertyChanged(nameof(ShowData));
         OnPropertyChanged(nameof(ShowEmpty));
+        OnPropertyChanged(nameof(ShowRowSet));
         OnPropertyChanged(nameof(ShowCommand));
         OnPropertyChanged(nameof(ShowNothing));
         OnPropertyChanged(nameof(ResultSet));

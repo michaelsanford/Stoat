@@ -21,6 +21,11 @@ public sealed class Spinner : Control
     private const double Size = 12;
     private const double StrokeWidth = 1.5;
 
+    private StreamGeometry? _geometry;
+    private Size _geometrySize;
+    private Pen? _pen;
+    private IBrush? _penBrush;
+
     static Spinner()
     {
         AffectsRender<Spinner>(ForegroundProperty);
@@ -50,17 +55,29 @@ public sealed class Spinner : Control
             return;
         }
 
-        var r = (Math.Min(Bounds.Width, Bounds.Height) - StrokeWidth) / 2;
-        var c = new Point(Bounds.Width / 2, Bounds.Height / 2);
-        var geometry = new StreamGeometry();
-        using (var g = geometry.Open())
+        if (_geometry is null || _geometrySize != Bounds.Size)
         {
-            // From 12 o'clock clockwise to 9 o'clock: three quarters of a ring.
-            g.BeginFigure(new Point(c.X, c.Y - r), false);
-            g.ArcTo(new Point(c.X - r, c.Y), new Size(r, r), 0, true, SweepDirection.Clockwise);
-            g.EndFigure(false);
+            var r = (Math.Min(Bounds.Width, Bounds.Height) - StrokeWidth) / 2;
+            var c = new Point(Bounds.Width / 2, Bounds.Height / 2);
+            var geometry = new StreamGeometry();
+            using (var g = geometry.Open())
+            {
+                // From 12 o'clock clockwise to 9 o'clock: three quarters of a ring.
+                g.BeginFigure(new Point(c.X, c.Y - r), false);
+                g.ArcTo(new Point(c.X - r, c.Y), new Size(r, r), 0, true, SweepDirection.Clockwise);
+                g.EndFigure(false);
+            }
+
+            _geometry = geometry;
+            _geometrySize = Bounds.Size;
         }
 
-        context.DrawGeometry(null, new Pen(brush, StrokeWidth, lineCap: PenLineCap.Round), geometry);
+        if (!ReferenceEquals(_penBrush, brush) || _pen is null)
+        {
+            _penBrush = brush;
+            _pen = new Pen(brush, StrokeWidth, lineCap: PenLineCap.Round);
+        }
+
+        context.DrawGeometry(null, _pen, _geometry);
     }
 }

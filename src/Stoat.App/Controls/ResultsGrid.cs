@@ -31,14 +31,35 @@ public sealed class ResultsGrid : Control
     private const double InspectorPadding = 8;
     private const int SampleRows = 200;
 
+    private static readonly CultureInfo Canada = CultureInfo.GetCultureInfo("en-CA");
+
     private readonly List<double> _widths = [];
     private double _rowNumberWidth = RowNumberMinWidth;
+    private double _totalWidth;
     private ScrollViewer? _scroller;
     private ResultSetViewModel? _bound;
+    private bool _subscribed;
     private Typeface _mono;
+    private Typeface _monoItalic;
     private Typeface _sans;
     private Typeface _sansBold;
     private double _fontSize = 12;
+    private double _rowHeight = 24;
+    private double _radiusSm;
+    private double _charWidth = 7;
+    private IBrush? _surfaceCanvas;
+    private IBrush? _surfacePanel;
+    private IBrush? _surfaceSelection;
+    private IBrush? _borderSubtle;
+    private IBrush? _borderFocus;
+    private IBrush? _textPrimary;
+    private IBrush? _textMuted;
+    private IBrush? _syntaxNumber;
+    private IBrush? _syntaxString;
+    private Pen? _borderSubtlePen;
+    private Pen? _borderFocusPen;
+    private Pen? _focusRingPen;
+    private bool _metricsResolved;
     private ResultsGridAutomationPeer? _peer;
 
     static ResultsGrid()
@@ -49,13 +70,13 @@ public sealed class ResultsGrid : Control
 
     public ResultsGrid()
     {
-        ResolveFonts();
+        ResolveMetrics();
     }
 
     public ResultSetViewModel? ResultSet { get => GetValue(ResultSetProperty); set => SetValue(ResultSetProperty, value); }
 
     /// <summary>The token row height, taller when the code font setting makes the text too big for it.</summary>
-    private double RowHeight => Math.Max(Resource("RowGrid") is double h ? h : 24, Math.Ceiling(_fontSize * 1.5) + 6);
+    private double RowHeight => _rowHeight;
 
     private double HeaderHeight => RowHeight;
 
@@ -67,17 +88,9 @@ public sealed class ResultsGrid : Control
         base.OnPropertyChanged(change);
         if (change.Property == ResultSetProperty)
         {
-            if (_bound is not null)
-            {
-                _bound.Changed -= OnResultChanged;
-            }
-
+            SetSubscribed(false);
             _bound = ResultSet;
-            if (_bound is not null)
-            {
-                _bound.Changed += OnResultChanged;
-            }
-
+            SetSubscribed(true);
             _widths.Clear();
             InvalidateMeasure();
             InvalidateVisual();
@@ -88,15 +101,21 @@ public sealed class ResultsGrid : Control
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        if (_scroller is not null)
+        {
+            _scroller.ScrollChanged -= OnScrollChanged;
+        }
+
         _scroller = this.FindAncestorOfType<ScrollViewer>();
         if (_scroller is not null)
         {
             _scroller.ScrollChanged += OnScrollChanged;
         }
 
+        SetSubscribed(true);
         ActualThemeVariantChanged += OnThemeChanged;
         ResourcesChanged += OnResourcesChanged;
-        ResolveFonts();
+        ResolveMetrics();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -107,9 +126,29 @@ public sealed class ResultsGrid : Control
             _scroller = null;
         }
 
+        SetSubscribed(false);
         ActualThemeVariantChanged -= OnThemeChanged;
         ResourcesChanged -= OnResourcesChanged;
         base.OnDetachedFromVisualTree(e);
+    }
+
+    private void SetSubscribed(bool subscribe)
+    {
+        if (_bound is null || subscribe == _subscribed)
+        {
+            return;
+        }
+
+        if (subscribe)
+        {
+            _bound.Changed += OnResultChanged;
+        }
+        else
+        {
+            _bound.Changed -= OnResultChanged;
+        }
+
+        _subscribed = subscribe;
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -119,14 +158,18 @@ public sealed class ResultsGrid : Control
             return default;
         }
 
+        if (!_metricsResolved)
+        {
+            ResolveMetrics();
+        }
+
         if (_widths.Count != set.Columns.Count)
         {
             MeasureColumns(set);
         }
 
-        var width = _rowNumberWidth + _widths.Sum();
         var height = HeaderHeight + (set.PageRowCount * RowHeight) + InspectorHeight(set);
-        return new Size(width, height);
+        return new Size(_totalWidth, height);
     }
 
     public override void Render(DrawingContext context)
@@ -137,18 +180,21 @@ public sealed class ResultsGrid : Control
             return;
         }
 
+        if (!_metricsResolved)
+        {
+            ResolveMetrics();
+        }
+
         var row = RowHeight;
         var offset = _scroller?.Offset ?? default;
         var viewport = _scroller is { } s && s.Viewport.Width > 0 ? s.Viewport : Bounds.Size;
         var visible = new Rect(offset.X, offset.Y, viewport.Width, viewport.Height);
-        var canvas = Brush("SurfaceCanvasBrush");
-        var panel = Brush("SurfacePanelBrush");
-        var line = Brush("BorderSubtleBrush");
-        var totalWidth = _rowNumberWidth + _widths.Sum();
+        var panel = _surfacePanel;
+        var line = _borderSubtle;
 
-        if (canvas is not null)
+        if (_surfaceCanvas is not null)
         {
-            context.FillRectangle(canvas, visible);
+            context.FillRectangle(_surfaceCanvas, visible);
         }
 
         // Body rows on this page, culled to the viewport.
@@ -186,11 +232,16 @@ public sealed class ResultsGrid : Control
         y = HeaderHeight;
         for (var i = 0; i < count; i++)
         {
+            if (y > visible.Bottom)
+            {
+                break;
+            }
+
             var index = start + i;
             var extra = index == insp ? InspectorHeight(set) : 0;
-            if (y + row + extra >= visible.Top && y <= visible.Bottom)
+            if (y + row + extra >= visible.Top)
             {
-                var number = Text((index + 1).ToString("N0", CultureInfo.GetCultureInfo("en-CA")), _mono, Brush("TextMutedBrush"));
+                var number = Text((index + 1).ToString("N0", Canada), _mono, _textMuted);
                 context.DrawText(number, new Point(left + _rowNumberWidth - CellPadding - number.Width, y + ((row - number.Height) / 2)));
                 context.FillRectangle(line!, new Rect(left, y + row - 1, _rowNumberWidth, 1));
             }
@@ -199,11 +250,10 @@ public sealed class ResultsGrid : Control
         }
 
         context.FillRectangle(line!, new Rect(left + _rowNumberWidth - 1, visible.Top, 1, visible.Height));
-        DrawHeader(context, set, visible, panel, line, Math.Max(totalWidth, visible.Right));
-        if (ShowsFocusRing && Brush("BorderFocusBrush") is { } focus)
+        DrawHeader(context, set, visible, panel, line, Math.Max(_totalWidth, visible.Right));
+        if (ShowsFocusRing && _focusRingPen is not null)
         {
-            var radius = Resource("RadiusSm") is CornerRadius r ? r.TopLeft : 0;
-            context.DrawRectangle(null, new Pen(focus, 2), visible.Deflate(1), radius, radius);
+            context.DrawRectangle(null, _focusRingPen, visible.Deflate(1), _radiusSm, _radiusSm);
         }
     }
 
@@ -331,28 +381,46 @@ public sealed class ResultsGrid : Control
 
     private void OnThemeChanged(object? sender, EventArgs e)
     {
-        ResolveFonts();
+        ResolveMetrics();
         _widths.Clear();
         InvalidateMeasure();
         InvalidateVisual();
     }
 
-    private void ResolveFonts()
+    private void ResolveMetrics()
     {
         var mono = Resource("CodeGridFontFamily") as FontFamily ?? FontFamily.Default;
         var sans = Resource("FontSans") as FontFamily ?? FontFamily.Default;
         _fontSize = Resource("CodeGridFontSize") is double size ? size : 12;
         _mono = new Typeface(mono);
+        _monoItalic = new Typeface(mono, FontStyle.Italic);
         _sans = new Typeface(sans);
         _sansBold = new Typeface(sans, FontStyle.Normal, FontWeight.SemiBold);
+        _rowHeight = Math.Max(Resource("RowGrid") is double h ? h : 24, Math.Ceiling(_fontSize * 1.5) + 6);
+        _radiusSm = Resource("RadiusSm") is CornerRadius r ? r.TopLeft : 0;
+        _charWidth = Math.Max(1, Text("0", _mono, null).Width);
+        _surfaceCanvas = Brush("SurfaceCanvasBrush");
+        _surfacePanel = Brush("SurfacePanelBrush");
+        _surfaceSelection = Brush("SurfaceSelectionBrush");
+        _borderSubtle = Brush("BorderSubtleBrush");
+        _borderFocus = Brush("BorderFocusBrush");
+        _textPrimary = Brush("TextPrimaryBrush");
+        _textMuted = Brush("TextMutedBrush");
+        _syntaxNumber = Brush("SyntaxNumberBrush");
+        _syntaxString = Brush("SyntaxStringBrush");
+        _borderSubtlePen = _borderSubtle is not null ? new Pen(_borderSubtle, 1) : null;
+        _borderFocusPen = _borderFocus is not null ? new Pen(_borderFocus, 1) : null;
+        _focusRingPen = _borderFocus is not null ? new Pen(_borderFocus, 2) : null;
+        _metricsResolved = true;
     }
 
     private void MeasureColumns(ResultSetViewModel set)
     {
         _widths.Clear();
-        var digits = Math.Max(2, set.RowCount.ToString("N0", CultureInfo.GetCultureInfo("en-CA")).Length);
+        var digits = Math.Max(2, set.RowCount.ToString("N0", Canada).Length);
         _rowNumberWidth = Math.Max(RowNumberMinWidth, Text(new string('9', digits), _mono, null).Width + (2 * CellPadding));
         var sample = Math.Min(set.RowCount, SampleRows);
+        var columnsWidth = 0d;
         for (var c = 0; c < set.Columns.Count; c++)
         {
             var column = set.Columns[c];
@@ -365,19 +433,22 @@ public sealed class ResultsGrid : Control
                 widest = Math.Max(widest, w);
             }
 
-            _widths.Add(Math.Clamp(widest + (2 * CellPadding), MinColumnWidth, MaxColumnWidth));
+            var width = Math.Clamp(widest + (2 * CellPadding), MinColumnWidth, MaxColumnWidth);
+            _widths.Add(width);
+            columnsWidth += width;
         }
+
+        _totalWidth = _rowNumberWidth + columnsWidth;
     }
 
     private double InspectorHeight(ResultSetViewModel set)
     {
-        if (set.InspectedRow < set.PageStart || set.InspectedRow >= set.PageStart + set.PageRowCount || set.InspectorText is not { } json)
+        if (set.InspectedRow < set.PageStart || set.InspectedRow >= set.PageStart + set.PageRowCount || set.InspectorLines.Count == 0)
         {
             return 0;
         }
 
-        var lines = json.Count(ch => ch == '\n') + 1;
-        return (lines * (_fontSize + 4)) + (2 * InspectorPadding);
+        return (set.InspectorLines.Count * (_fontSize + 4)) + (2 * InspectorPadding);
     }
 
     private void DrawRow(DrawingContext context, ResultSetViewModel set, int index, double y, Rect visible, IBrush? line)
@@ -393,8 +464,15 @@ public sealed class ResultsGrid : Control
                 var cellRect = new Rect(x, y, w, row);
                 if (index == set.SelectedRow && c == set.SelectedColumn)
                 {
-                    context.FillRectangle(Brush("SurfaceSelectionBrush")!, cellRect);
-                    context.DrawRectangle(new Pen(Brush("BorderFocusBrush"), 1), cellRect.Deflate(0.5));
+                    if (_surfaceSelection is not null)
+                    {
+                        context.FillRectangle(_surfaceSelection, cellRect);
+                    }
+
+                    if (_borderFocusPen is not null)
+                    {
+                        context.DrawRectangle(_borderFocusPen, cellRect.Deflate(0.5));
+                    }
                 }
 
                 DrawCell(context, ResultValueFormatter.Format(values[c], set.Columns[c].Kind), cellRect);
@@ -415,16 +493,20 @@ public sealed class ResultsGrid : Control
         {
             case CellStyle.Null:
                 {
-                    var text = Text("NULL", new Typeface(_mono.FontFamily, FontStyle.Italic), Brush("TextMutedBrush"), _fontSize - 1);
+                    var text = Text("NULL", _monoItalic, _textMuted, _fontSize - 1);
                     var pill = new Rect(inner.X, inner.Y + ((inner.Height - 16) / 2), text.Width + 8, 16);
-                    context.DrawRectangle(null, new Pen(Brush("BorderSubtleBrush"), 1), pill.Deflate(0.5), 2, 2);
+                    if (_borderSubtlePen is not null)
+                    {
+                        context.DrawRectangle(null, _borderSubtlePen, pill.Deflate(0.5), 2, 2);
+                    }
+
                     context.DrawText(text, new Point(pill.X + 4, pill.Y + ((pill.Height - text.Height) / 2)));
                     break;
                 }
 
             case CellStyle.Number:
                 {
-                    var text = Text(cell.Main, _mono, Brush("TextPrimaryBrush"));
+                    var text = Text(cell.Main, _mono, _textPrimary);
                     context.DrawText(text, new Point(inner.Right - text.Width, Middle(inner, text)));
                     break;
                 }
@@ -433,16 +515,16 @@ public sealed class ResultsGrid : Control
                 {
                     var brush = cell.Style switch
                     {
-                        CellStyle.Boolean => Brush("SyntaxNumberBrush"),
-                        CellStyle.Json => Brush("SyntaxStringBrush"),
-                        CellStyle.Binary => Brush("TextMutedBrush"),
-                        _ => Brush("TextPrimaryBrush"),
+                        CellStyle.Boolean => _syntaxNumber,
+                        CellStyle.Json => _syntaxString,
+                        CellStyle.Binary => _textMuted,
+                        _ => _textPrimary,
                     };
                     var main = Text(Ellipsize(cell.Main, inner.Width), _mono, brush);
                     context.DrawText(main, new Point(inner.X, Middle(inner, main)));
                     if (cell.Suffix.Length > 0)
                     {
-                        var suffix = Text(cell.Suffix, _mono, Brush("TextMutedBrush"));
+                        var suffix = Text(cell.Suffix, _mono, _textMuted);
                         context.DrawText(suffix, new Point(inner.X + main.Width, Middle(inner, suffix)));
                     }
 
@@ -456,13 +538,21 @@ public sealed class ResultsGrid : Control
         var rect = new Rect(visible.Left, y, Math.Max(visible.Width, Bounds.Width), height);
         context.FillRectangle(panel!, rect);
         context.FillRectangle(line!, new Rect(rect.X, y + height - 1, rect.Width, 1));
-        var lines = (set.InspectorText ?? string.Empty).Split('\n');
-        var top = y + InspectorPadding;
-        foreach (var l in lines)
+        var lines = set.InspectorLines;
+        var lineHeight = _fontSize + 4;
+        var startY = y + InspectorPadding;
+        var first = Math.Max(0, (int)Math.Floor((visible.Top - startY) / lineHeight));
+        var x = visible.Left + _rowNumberWidth + 12;
+        for (var i = first; i < lines.Count; i++)
         {
-            var text = Text(l, _mono, Brush("TextPrimaryBrush"));
-            context.DrawText(text, new Point(visible.Left + _rowNumberWidth + 12, top));
-            top += _fontSize + 4;
+            var top = startY + (i * lineHeight);
+            if (top > visible.Bottom)
+            {
+                break;
+            }
+
+            var text = Text(lines[i], _mono, _textPrimary);
+            context.DrawText(text, new Point(x, top));
         }
     }
 
@@ -481,10 +571,10 @@ public sealed class ResultsGrid : Control
                 var rect = new Rect(x, top, w, height);
                 using (context.PushClip(rect.Deflate(new Thickness(CellPadding, 0))))
                 {
-                    var name = Text(column.Name, _sansBold, Brush("TextPrimaryBrush"));
+                    var name = Text(column.Name, _sansBold, _textPrimary);
                     context.DrawText(name, new Point(x + CellPadding, top + ((height - name.Height) / 2)));
                     var arrow = set.SortColumn == c ? (set.SortDescending ? " ▼" : " ▲") : string.Empty;
-                    var type = Text(column.DataType + arrow, _mono, Brush("TextMutedBrush"), _fontSize - 1);
+                    var type = Text(column.DataType + arrow, _mono, _textMuted, _fontSize - 1);
                     context.DrawText(type, new Point(x + CellPadding + name.Width + 6, top + ((height - type.Height) / 2)));
                 }
 
@@ -496,7 +586,7 @@ public sealed class ResultsGrid : Control
 
         // The corner over the row numbers.
         context.FillRectangle(panel!, new Rect(visible.Left, top, _rowNumberWidth, height));
-        var hash = Text("#", _mono, Brush("TextMutedBrush"));
+        var hash = Text("#", _mono, _textMuted);
         context.DrawText(hash, new Point(visible.Left + _rowNumberWidth - CellPadding - hash.Width, top + ((height - hash.Height) / 2)));
         context.FillRectangle(line!, new Rect(visible.Left + _rowNumberWidth - 1, top, 1, height));
         context.FillRectangle(line!, new Rect(visible.Left, top + height - 1, right - visible.Left, 1));
@@ -558,7 +648,12 @@ public sealed class ResultsGrid : Control
             y += RowHeight + (index == set.InspectedRow ? InspectorHeight(set) : 0);
         }
 
-        var x = _rowNumberWidth + _widths.Take(set.SelectedColumn).Sum();
+        var x = _rowNumberWidth;
+        for (var c = 0; c < set.SelectedColumn; c++)
+        {
+            x += _widths[c];
+        }
+
         var w = _widths[set.SelectedColumn];
         var offset = _scroller.Offset;
         var viewport = _scroller.Viewport;
@@ -587,14 +682,26 @@ public sealed class ResultsGrid : Control
 
     private string Ellipsize(string text, double width)
     {
-        if (text.Length < 8 || Text(text, _mono, null).Width <= width)
+        if (text.Length < 8 || (text.Length * _charWidth <= width * 0.85 && IsAscii(text)) || Text(text, _mono, null).Width <= width)
         {
             return text;
         }
 
-        var perChar = Text("0", _mono, null).Width;
-        var fit = Math.Max(1, (int)(width / Math.Max(1, perChar)) - 1);
+        var fit = Math.Max(1, (int)(width / Math.Max(1, _charWidth)) - 1);
         return fit >= text.Length ? text : text[..fit] + "…";
+    }
+
+    private static bool IsAscii(string text)
+    {
+        foreach (var ch in text)
+        {
+            if (ch > 0x7E)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static double Middle(Rect rect, FormattedText text) => rect.Y + ((rect.Height - text.Height) / 2);

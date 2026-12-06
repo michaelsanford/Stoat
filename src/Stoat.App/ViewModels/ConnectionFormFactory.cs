@@ -33,6 +33,7 @@ public sealed class ConnectionFormFactory
         _dispatcher = dispatcher;
     }
 
+    /// <summary>Creates a new connection form view model over the current AWS configuration.</summary>
     /// <param name="others">Every saved connection, for name uniqueness.</param>
     /// <param name="existing">The connection to edit, or null for a new one.</param>
     /// <param name="seed">Starting values for a new connection.</param>

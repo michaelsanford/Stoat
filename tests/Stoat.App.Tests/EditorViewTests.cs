@@ -4,6 +4,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Stoat.App.Editor;
 using Stoat.App.Tests.Fakes;
@@ -276,6 +277,44 @@ public sealed class EditorViewTests
                 PumpUntil(() => !harness.Main.Queries.Selected!.IsDirty);
                 Assert.False(DirtyDot(window)?.IsEffectivelyVisible ?? false);
                 Assert.Equal("select 1", Assert.Single(harness.Saver.Saved).Text);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void Multiline_comment_toggle_rehighlights_following_lines()
+    {
+        var (window, harness) = ExplorerViewTests.ShowTree();
+        using (harness)
+        {
+            try
+            {
+                var editor = OpenBlankTab(window, harness);
+                editor.Text = "select 1\nselect 2";
+                PumpUntil(() => editor.TextArea.TextView.GetVisualLine(2) is not null);
+                var commentColour = TokenColour(StoatThemes.Default, "SyntaxCommentBrush");
+
+                Color? FirstTokenColourOnLine2()
+                {
+                    editor.TextArea.TextView.EnsureVisualLines();
+                    var line2 = editor.TextArea.TextView.GetVisualLine(2);
+                    var brush = line2?.Elements.FirstOrDefault()?.TextRunProperties.ForegroundBrush;
+                    return brush is ISolidColorBrush solid ? solid.Color : null;
+                }
+
+                Assert.NotEqual(commentColour, FirstTokenColourOnLine2());
+
+                // Open /* on line 1 without touching line 2; line 2 should repaint as comment.
+                editor.Document.Insert(0, "/* ");
+                PumpUntil(() => FirstTokenColourOnLine2() == commentColour);
+
+                // Closing */ on line 1 should return line 2 to keyword colouring.
+                editor.Document.Insert(editor.Document.GetLineByNumber(1).EndOffset, " */");
+                PumpUntil(() => FirstTokenColourOnLine2() != commentColour);
             }
             finally
             {

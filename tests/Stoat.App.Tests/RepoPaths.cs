@@ -9,7 +9,7 @@ internal static class RepoPaths
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "Stoat.slnx")))
+            if (File.Exists(Path.Join(dir.FullName, "Stoat.slnx")))
             {
                 return dir.FullName;
             }

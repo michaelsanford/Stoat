@@ -35,7 +35,7 @@ public sealed class ResultsViewTests
             (i % 4) switch { 0 => "refunded", 1 => "paid", 2 => "pending", _ => "shipped" },
             Math.Round(19.99m * i, 2),
             i % 2 == 1,
-            new DateTimeOffset(2026, 11, 26, 2, 17, 1, TimeSpan.Zero).AddMinutes(i * 37),
+            new DateTimeOffset(2026, 11, 26, 2, 17, 1, TimeSpan.Zero).AddMinutes(i * 37.0),
             i % 3 == 0 ? null : $"{{\"channel\":\"web\",\"items\":{i},\"tags\":[\"gift\",\"rush\"]}}",
             i % 5 == 0 ? "call before delivery" : null,
         }),
@@ -142,6 +142,77 @@ public sealed class ResultsViewTests
                 PumpUntil(() => harness.Main.Execution.Current?.IsDone == true);
                 Assert.False(guardBar.IsEffectivelyVisible);
                 Assert.Single(harness.Executors.Requests);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void Enter_on_guard_cancel_dismisses_and_does_not_confirm_write()
+    {
+        var (window, harness) = ShowProdReadWrite();
+        using (harness)
+        {
+            try
+            {
+                OpenTab(window, harness, "UPDATE sales.orders SET status = 'cancelled' WHERE id = 7");
+                window.KeyPressQwerty(PhysicalKey.Enter, ToRaw(CommandKey));
+
+                var guardBar = Find<Border>(window, "WriteGuard");
+                PumpUntil(() => Find<TextBox>(window, "GuardInput").IsFocused);
+                window.KeyTextInput("orders-prod");
+                Assert.True(Find<Button>(window, "GuardConfirm").IsEffectivelyEnabled);
+
+                var cancel = Find<Button>(window, "GuardCancel");
+                Assert.True(cancel.Focus(NavigationMethod.Tab));
+                PumpUntil(() => cancel.IsFocused);
+                window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                PumpUntil(() => !guardBar.IsEffectivelyVisible);
+
+                Assert.Empty(harness.Executors.Requests);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void Switching_to_zero_row_result_set_keeps_result_set_picker_visible()
+    {
+        var (window, harness) = ExplorerViewTests.ShowTree();
+        using (harness)
+        {
+            try
+            {
+                harness.Executors.Respond = _ => new QueryBatchResult(
+                    [
+                        new StatementResult(0, OrderColumns, OrderRows(2), "SELECT 2", null, false, TimeSpan.FromMilliseconds(10), []),
+                        new StatementResult(1, OrderColumns, [], "SELECT 0", null, false, TimeSpan.FromMilliseconds(5), []),
+                    ],
+                    null);
+                OpenTab(window, harness, "SELECT * FROM sales.orders LIMIT 2; SELECT * FROM sales.orders WHERE false;");
+
+                window.KeyPressQwerty(PhysicalKey.Enter, ToRaw(CommandKey));
+                var execution = harness.Main.Execution;
+                PumpUntil(() => execution.Current?.IsDone == true);
+
+                var pane = Find<ResultsPaneView>(window, "ResultsPane");
+                var picker = Find<ItemsControl>(pane, "ResultSetPicker");
+                Assert.True(picker.IsEffectivelyVisible);
+                Assert.True(Find<StackPanel>(pane, "ResultsZero").IsEffectivelyVisible);
+
+                execution.Current!.SelectedResultSet = execution.Current.ResultSets[0];
+                PumpUntil(() => execution.ShowData);
+                Assert.True(picker.IsEffectivelyVisible);
+
+                execution.Current.SelectedResultSet = execution.Current.ResultSets[1];
+                PumpUntil(() => execution.ShowEmpty);
+                Assert.True(picker.IsEffectivelyVisible);
             }
             finally
             {

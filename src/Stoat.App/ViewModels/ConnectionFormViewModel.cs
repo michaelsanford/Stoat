@@ -802,71 +802,86 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
 
     private async Task LoadClustersAsync(string profile, string region, CancellationTokenSource cts)
     {
-        IReadOnlyList<ClusterInfo> clusters;
         try
         {
-            clusters = await Task.Run(() => _catalog.ListAsync(profile, region, cts.Token), cts.Token);
-        }
-        catch (OperationCanceledException) when (cts.IsCancellationRequested)
-        {
-            return;
-        }
-#pragma warning disable CA1031 // Listing failures are shown inline under the field with their real code.
-        catch (Exception ex)
-#pragma warning restore CA1031
-        {
-            if (cts.IsCancellationRequested)
+            using (cts)
             {
-                return;
+                IReadOnlyList<ClusterInfo> clusters;
+                try
+                {
+                    clusters = await Task.Run(() => _catalog.ListAsync(profile, region, cts.Token), cts.Token);
+                }
+                catch (OperationCanceledException) when (cts.IsCancellationRequested)
+                {
+                    return;
+                }
+#pragma warning disable CA1031 // Listing failures are shown inline under the field with their real code.
+                catch (Exception ex)
+#pragma warning restore CA1031
+                {
+                    if (cts.IsCancellationRequested || !ReferenceEquals(_clusterLoad, cts))
+                    {
+                        return;
+                    }
+
+                    _clusterLoad = null;
+                    IsLoadingClusters = false;
+                    ClusterLoadError = Display.Failure(ex);
+                    EnsureManualOption();
+                    return;
+                }
+
+                if (cts.IsCancellationRequested || !ReferenceEquals(_clusterLoad, cts))
+                {
+                    return;
+                }
+
+                _clusterLoad = null;
+                IsLoadingClusters = false;
+                var wanted = _wantedClusterId;
+                var manual = IsManualCluster ? ManualClusterId : null;
+                var previous = SelectedClusterOption?.Cluster;
+                ClusterOptions.Clear();
+                foreach (var c in clusters)
+                {
+                    ClusterOptions.Add(ClusterOption.For(c));
+                }
+
+                ClusterOptions.Add(ClusterOption.Manual);
+
+                if (manual is not null)
+                {
+                    SelectedClusterOption = ClusterOption.Manual;
+                }
+                else if (wanted is not null && ClusterOptions.FirstOrDefault(o => o.Cluster?.Id == wanted) is { } match)
+                {
+                    SelectedClusterOption = match;
+                }
+                else if (wanted is not null && previous is not null && previous.Id == wanted)
+                {
+                    // Saved or seeded cluster not listed here (other region, or no list permission): keep it typed.
+                    SelectedClusterOption = ClusterOption.Manual;
+                    ManualClusterId = wanted;
+                }
+                else if (clusters.Count == 1)
+                {
+                    SelectedClusterOption = ClusterOptions[0];
+                }
+                else
+                {
+                    SelectedClusterOption = null;
+                }
+
+                UpdateEndpoint();
             }
-
-            IsLoadingClusters = false;
-            ClusterLoadError = Display.Failure(ex);
-            EnsureManualOption();
-            return;
         }
-
-        if (cts.IsCancellationRequested)
+        finally
         {
-            return;
+            if (ReferenceEquals(_clusterLoad, cts))
+            {
+                _clusterLoad = null;
+            }
         }
-
-        IsLoadingClusters = false;
-        var wanted = _wantedClusterId;
-        var manual = IsManualCluster ? ManualClusterId : null;
-        var previous = SelectedClusterOption?.Cluster;
-        ClusterOptions.Clear();
-        foreach (var c in clusters)
-        {
-            ClusterOptions.Add(ClusterOption.For(c));
-        }
-
-        ClusterOptions.Add(ClusterOption.Manual);
-
-        if (manual is not null)
-        {
-            SelectedClusterOption = ClusterOption.Manual;
-        }
-        else if (wanted is not null && ClusterOptions.FirstOrDefault(o => o.Cluster?.Id == wanted) is { } match)
-        {
-            SelectedClusterOption = match;
-        }
-        else if (wanted is not null && previous is not null && previous.Id == wanted)
-        {
-            // Saved or seeded cluster not listed here (other region, or no list permission): keep it typed.
-            SelectedClusterOption = ClusterOption.Manual;
-            ManualClusterId = wanted;
-        }
-        else if (clusters.Count == 1)
-        {
-            SelectedClusterOption = ClusterOptions[0];
-        }
-        else
-        {
-            SelectedClusterOption = null;
-        }
-
-        UpdateEndpoint();
     }
 
     /// <summary>A different profile or region lists different clusters: drop the listed choice, keep a typed id.</summary>
@@ -896,7 +911,6 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
         if (_clusterLoad is { } cts)
         {
             cts.Cancel();
-            cts.Dispose();
             _clusterLoad = null;
         }
 
@@ -906,7 +920,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
     private async Task RunTestAsync(ConnectionProfile candidate)
     {
         CancelTest();
-        var cts = new CancellationTokenSource();
+        using var cts = new CancellationTokenSource();
         _test = cts;
         foreach (var s in Stages)
         {
@@ -928,6 +942,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
         {
             if (ReferenceEquals(_test, cts))
             {
+                _test = null;
                 TestState = ConnectionTestState.Idle;
             }
 
@@ -949,6 +964,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
             return;
         }
 
+        _test = null;
         ShowResult(result);
     }
 
@@ -1023,7 +1039,6 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
         if (_test is { } cts)
         {
             cts.Cancel();
-            cts.Dispose();
             _test = null;
         }
 
@@ -1038,7 +1053,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
     {
         public void Report(ConnectionTestStage value) => owner._dispatcher.Post(() =>
         {
-            if (!cts.IsCancellationRequested && ReferenceEquals(owner._test, cts))
+            if (ReferenceEquals(owner._test, cts) && !cts.IsCancellationRequested)
             {
                 owner.ReportStage(value);
             }

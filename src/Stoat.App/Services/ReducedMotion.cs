@@ -1,5 +1,5 @@
+using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Threading;
 
@@ -50,24 +50,24 @@ public static class ReducedMotion
         {
             if (OperatingSystem.IsWindows())
             {
-                return NativeMethods.SystemParametersInfoW(NativeMethods.SpiGetClientAreaAnimation, 0, out var enabled, 0) != 0
-                    && enabled == 0;
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop");
+                return key?.GetValue("UserPreferencesMask") is byte[] { Length: > 4 } mask && (mask[4] & 0x10) == 0;
             }
 
             if (OperatingSystem.IsMacOS())
             {
-                return Run("defaults", "read com.apple.universalaccess reduceMotion") == "1";
+                return Run("/usr/bin/defaults", ["read", "com.apple.universalaccess", "reduceMotion"]) == "1";
             }
 
             if (OperatingSystem.IsLinux())
             {
-                return Run("gsettings", "get org.gnome.desktop.interface enable-animations") == "false";
+                return Run("/usr/bin/gsettings", ["get", "org.gnome.desktop.interface", "enable-animations"]) == "false";
             }
         }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException
-            or DllNotFoundException or EntryPointNotFoundException or IOException)
+        catch (Exception e) when (e is Win32Exception or InvalidOperationException
+            or UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
-            // The tool or API is missing on this desktop: keep full motion.
+            // The tool or registry setting is missing on this desktop: keep full motion.
         }
 
         return false;
@@ -81,36 +81,47 @@ public static class ReducedMotion
         _ => null,
     };
 
-    private static string? Run(string file, string arguments)
+    private static string? Run(string file, IReadOnlyList<string> args)
     {
-        using var process = Process.Start(new ProcessStartInfo(file, arguments)
+        var startInfo = new ProcessStartInfo(file)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
-        });
+        };
+        foreach (var arg in args)
+        {
+            startInfo.ArgumentList.Add(arg);
+        }
+
+        using var process = Process.Start(startInfo);
         if (process is null)
         {
             return null;
         }
 
-        var output = process.StandardOutput.ReadToEnd();
-        if (!process.WaitForExit(2000))
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try
         {
-            process.Kill();
+            var outputTask = process.StandardOutput.ReadToEndAsync(cts.Token);
+            var errorTask = process.StandardError.ReadToEndAsync(cts.Token);
+            process.WaitForExitAsync(cts.Token).GetAwaiter().GetResult();
+            var output = outputTask.GetAwaiter().GetResult();
+            _ = errorTask.GetAwaiter().GetResult();
+            return process.ExitCode == 0 ? output.Trim() : null;
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+            {
+            }
+
             return null;
         }
-
-        return process.ExitCode == 0 ? output.Trim() : null;
-    }
-
-    private static class NativeMethods
-    {
-        public const uint SpiGetClientAreaAnimation = 0x1042;
-
-        [DllImport("user32.dll", ExactSpelling = true)]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        public static extern int SystemParametersInfoW(uint action, uint param, out int value, uint winIni);
     }
 }

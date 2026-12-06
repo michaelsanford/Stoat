@@ -50,6 +50,7 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
     private IReadOnlyList<ClusterInfo>? _clusters;
     private string? _selectedClusterId;
     private string? _highlightKey;
+    private volatile bool _disposed;
 
     public ProfileSwitcherViewModel(IAwsConfigSource source, IClusterCatalog catalog, IUiDispatcher dispatcher, SettingsService settings)
     {
@@ -306,6 +307,7 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
 
     public void Dispose()
     {
+        _disposed = true;
         _source.Changed -= OnSourceChanged;
         _settings.Changed -= OnSettingsChanged;
         CancelClusterLoad();
@@ -348,7 +350,13 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
         SelectedCluster = null;
     }
 
-    private void OnSourceChanged(object? sender, AwsConfigSnapshot snapshot) => _dispatcher.Post(() => Apply(snapshot));
+    private void OnSourceChanged(object? sender, AwsConfigSnapshot snapshot) => _dispatcher.Post(() =>
+    {
+        if (!_disposed)
+        {
+            Apply(snapshot);
+        }
+    });
 
     /// <summary>Takes a new snapshot, keeping the expanded profile and its clusters when it still exists.</summary>
     internal void Apply(AwsConfigSnapshot snapshot)
@@ -377,48 +385,62 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
     {
         try
         {
-            var clusters = await Task.Run(() => _catalog.ListAsync(profile, region, cts.Token), cts.Token);
-            if (cts.IsCancellationRequested)
+            using (cts)
             {
-                return;
-            }
+                try
+                {
+                    var clusters = await Task.Run(() => _catalog.ListAsync(profile, region, cts.Token), cts.Token);
+                    if (cts.IsCancellationRequested || !ReferenceEquals(_clusterLoad, cts) || _disposed)
+                    {
+                        return;
+                    }
 
-            _clusters = clusters;
-            _clusterFailure = null;
-        }
-        catch (OperationCanceledException) when (cts.IsCancellationRequested)
-        {
-            return;
-        }
+                    _clusters = clusters;
+                    _clusterFailure = null;
+                }
+                catch (OperationCanceledException) when (cts.IsCancellationRequested)
+                {
+                    return;
+                }
 #pragma warning disable CA1031 // Any listing failure is shown inline with its real code, never as a dialog.
-        catch (Exception ex)
+                catch (Exception ex)
 #pragma warning restore CA1031
-        {
-            if (cts.IsCancellationRequested)
-            {
-                return;
+                {
+                    if (cts.IsCancellationRequested || !ReferenceEquals(_clusterLoad, cts) || _disposed)
+                    {
+                        return;
+                    }
+
+                    _clusters = null;
+                    _clusterFailure = ex;
+                }
+
+                _clusterLoad = null;
+                _loading = false;
+                if (IsSsoExpired)
+                {
+                    Rebuild();
+                    SignInNeeded?.Invoke(this, new SignInRequest(profile, userInitiated));
+                    return;
+                }
+
+                if (_clusters is { Count: 1 } && _snapshot.Find(profile) is { } p)
+                {
+                    // One cluster auto-selects.
+                    _selectedClusterId = _clusters[0].Id;
+                    SelectedCluster = new ClusterChoice(p, region, _clusters[0]);
+                }
+
+                Rebuild();
             }
-
-            _clusters = null;
-            _clusterFailure = ex;
         }
-
-        _loading = false;
-        if (IsSsoExpired)
+        finally
         {
-            Rebuild();
-            SignInNeeded?.Invoke(this, new SignInRequest(profile, userInitiated));
-            return;
+            if (ReferenceEquals(_clusterLoad, cts))
+            {
+                _clusterLoad = null;
+            }
         }
-
-        if (_clusters is { Count: 1 } && _snapshot.Find(profile) is { } p)
-        {
-            // One cluster auto-selects.
-            _selectedClusterId = _clusters[0].Id;
-            SelectedCluster = new ClusterChoice(p, region, _clusters[0]);
-        }
-
-        Rebuild();
     }
 
     private void CancelClusterLoad()
@@ -426,7 +448,6 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
         if (_clusterLoad is { } cts)
         {
             cts.Cancel();
-            cts.Dispose();
             _clusterLoad = null;
         }
 

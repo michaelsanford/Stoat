@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Stoat.App.Services;
@@ -42,14 +43,19 @@ public sealed partial class SsoSignInPromptViewModel : ObservableObject, ISsoSig
     public void Show(SsoVerification verification)
     {
         ArgumentNullException.ThrowIfNull(verification);
+        var openUri = IsSafeVerificationUri(verification.VerificationUriComplete ?? verification.VerificationUri, out var parsed) ? parsed : null;
+        var displayUri = IsSafeVerificationUri(verification.VerificationUri, out _) ? verification.VerificationUri : null;
         _dispatcher.Post(() =>
         {
             UserCode = verification.UserCode;
-            VerificationUri = verification.VerificationUri;
-            _openUri = Uri.TryCreate(verification.VerificationUriComplete ?? verification.VerificationUri, UriKind.Absolute, out var u) ? u : null;
-            BrowserFailed = false;
+            VerificationUri = displayUri;
+            _openUri = openUri;
+            BrowserFailed = openUri is null;
             IsVisible = true;
-            _ = OpenBrowserAsync();
+            if (openUri is not null)
+            {
+                _ = OpenBrowserAsync();
+            }
         });
     }
 
@@ -66,12 +72,32 @@ public sealed partial class SsoSignInPromptViewModel : ObservableObject, ISsoSig
     [RelayCommand]
     public async Task OpenBrowserAsync()
     {
-        if (_openUri is null)
+        if (_openUri is not { } uri)
         {
             return;
         }
 
-        var ok = await _browser.OpenAsync(_openUri);
-        BrowserFailed = !ok;
+        try
+        {
+            BrowserFailed = !await _browser.OpenAsync(uri);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or IOException)
+        {
+            BrowserFailed = true;
+        }
+    }
+
+    private static bool IsSafeVerificationUri(string? raw, out Uri? uri)
+    {
+        if (Uri.TryCreate(raw, UriKind.Absolute, out var parsed)
+            && parsed.Scheme == Uri.UriSchemeHttps
+            && string.IsNullOrEmpty(parsed.UserInfo))
+        {
+            uri = parsed;
+            return true;
+        }
+
+        uri = null;
+        return false;
     }
 }

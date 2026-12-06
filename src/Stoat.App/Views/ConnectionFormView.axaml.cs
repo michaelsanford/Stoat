@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Stoat.App.Services;
 using Stoat.App.ViewModels;
 
@@ -61,7 +62,8 @@ public partial class ConnectionFormView : UserControl
         }
     }
 
-    private static bool IsDropDownOpen(object? source) => source is ComboBox { IsDropDownOpen: true };
+    private static bool IsDropDownOpen(object? source) =>
+        (source as Visual)?.FindAncestorOfType<ComboBox>(includeSelf: true) is { IsDropDownOpen: true };
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {

@@ -40,6 +40,8 @@ public sealed class SqlGutter : AbstractMargin
 
     private readonly Caret _caret;
     private int _caretLine = 1;
+    private Typeface _typeface;
+    private bool _caretSubscribed;
 
     static SqlGutter()
     {
@@ -51,14 +53,8 @@ public sealed class SqlGutter : AbstractMargin
     {
         ArgumentNullException.ThrowIfNull(caret);
         _caret = caret;
-        _caret.PositionChanged += (_, _) =>
-        {
-            if (_caret.Line != _caretLine)
-            {
-                _caretLine = _caret.Line;
-                InvalidateVisual();
-            }
-        };
+        _typeface = new Typeface(FontFamily);
+        SubscribeCaret(true);
     }
 
     public IBrush? Foreground { get => GetValue(ForegroundProperty); set => SetValue(ForegroundProperty, value); }
@@ -126,6 +122,55 @@ public sealed class SqlGutter : AbstractMargin
         InvalidateVisual();
     }
 
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == FontFamilyProperty)
+        {
+            _typeface = new Typeface(FontFamily);
+        }
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        SubscribeCaret(true);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        SubscribeCaret(false);
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void SubscribeCaret(bool subscribe)
+    {
+        if (subscribe == _caretSubscribed)
+        {
+            return;
+        }
+
+        if (subscribe)
+        {
+            _caret.PositionChanged += OnCaretPositionChanged;
+        }
+        else
+        {
+            _caret.PositionChanged -= OnCaretPositionChanged;
+        }
+
+        _caretSubscribed = subscribe;
+    }
+
+    private void OnCaretPositionChanged(object? sender, EventArgs e)
+    {
+        if (_caret.Line != _caretLine)
+        {
+            _caretLine = _caret.Line;
+            InvalidateVisual();
+        }
+    }
+
     private void OnVisualLinesChanged(object? sender, EventArgs e)
     {
         // The width follows the number of digits in the last line number.
@@ -134,5 +179,5 @@ public sealed class SqlGutter : AbstractMargin
     }
 
     private FormattedText Format(string text, IBrush? brush) =>
-        new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(FontFamily), FontSize, brush);
+        new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, _typeface, FontSize, brush);
 }

@@ -50,6 +50,8 @@ public sealed record TitleSegment(string Text, bool IsMatch);
 /// <summary>A command row, with the matched characters of its title marked.</summary>
 public sealed class PaletteCommandRow(PaletteCommand command, IReadOnlyList<int> matched) : PaletteRow
 {
+    private IReadOnlyList<TitleSegment>? _segments;
+
     public PaletteCommand Command { get; } = command;
 
     public string Title => Command.Title;
@@ -64,24 +66,52 @@ public sealed class PaletteCommandRow(PaletteCommand command, IReadOnlyList<int>
     public string AutomationName => HasKeys ? $"{Title}, {Keys}" : Title;
 
     /// <summary>The title split into matched and unmatched runs, for bolding.</summary>
-    public IReadOnlyList<TitleSegment> Segments
+    public IReadOnlyList<TitleSegment> Segments => _segments ??= BuildSegments();
+
+    private List<TitleSegment> BuildSegments()
     {
-        get
+        if (Title.Length == 0)
         {
-            var segments = new List<TitleSegment>();
-            var matched = new HashSet<int>(Matched);
-            var start = 0;
-            for (var i = 1; i <= Title.Length; i++)
+            return [];
+        }
+
+        if (Matched.Count == 0)
+        {
+            return [new TitleSegment(Title, false)];
+        }
+
+        var segments = new List<TitleSegment>();
+        var pos = 0;
+        var mIdx = 0;
+        while (pos < Title.Length)
+        {
+            while (mIdx < Matched.Count && Matched[mIdx] < pos)
             {
-                if (i == Title.Length || matched.Contains(i) != matched.Contains(start))
-                {
-                    segments.Add(new TitleSegment(Title[start..i], matched.Contains(start)));
-                    start = i;
-                }
+                mIdx++;
             }
 
-            return segments;
+            if (mIdx < Matched.Count && Matched[mIdx] == pos)
+            {
+                var end = pos + 1;
+                mIdx++;
+                while (mIdx < Matched.Count && Matched[mIdx] == end)
+                {
+                    end++;
+                    mIdx++;
+                }
+
+                segments.Add(new TitleSegment(Title[pos..end], true));
+                pos = end;
+            }
+            else
+            {
+                var nextMatch = mIdx < Matched.Count ? Matched[mIdx] : Title.Length;
+                segments.Add(new TitleSegment(Title[pos..nextMatch], false));
+                pos = nextMatch;
+            }
         }
+
+        return segments;
     }
 }
 
@@ -235,9 +265,21 @@ public sealed partial class CommandPaletteViewModel : ObservableObject
             return (0, []);
         }
 
-        var matched = new List<int>(query.Length);
+        var score = FuzzyScore(text.AsSpan(), query.AsSpan(), buildMatched: true, out var matched);
+        return score is { } value ? (value, matched!) : null;
+    }
+
+    private static int? FuzzyScore(ReadOnlySpan<char> text, ReadOnlySpan<char> query, bool buildMatched, out List<int>? matched)
+    {
+        matched = buildMatched ? new List<int>(query.Length) : null;
+        if (query.IsEmpty)
+        {
+            return 0;
+        }
+
         var score = 0;
         var t = 0;
+        var lastMatch = -2;
         foreach (var qc in query)
         {
             if (char.IsWhiteSpace(qc))
@@ -245,10 +287,11 @@ public sealed partial class CommandPaletteViewModel : ObservableObject
                 continue;
             }
 
+            var target = char.ToLowerInvariant(qc);
             var found = -1;
             for (; t < text.Length; t++)
             {
-                if (char.ToLowerInvariant(text[t]) == char.ToLowerInvariant(qc))
+                if (char.ToLowerInvariant(text[t]) == target)
                 {
                     found = t;
                     break;
@@ -257,17 +300,19 @@ public sealed partial class CommandPaletteViewModel : ObservableObject
 
             if (found < 0)
             {
+                matched = null;
                 return null;
             }
 
             var wordStart = found == 0 || !char.IsLetterOrDigit(text[found - 1]);
-            var consecutive = matched.Count > 0 && matched[^1] == found - 1;
+            var consecutive = found == lastMatch + 1;
             score += 1 + (wordStart ? 8 : 0) + (consecutive ? 4 : 0) + (found == 0 ? 6 : 0);
-            matched.Add(found);
+            matched?.Add(found);
+            lastMatch = found;
             t = found + 1;
         }
 
-        return (score - (text.Length / 8), matched);
+        return score - (text.Length / 8);
     }
 
     partial void OnQueryChanged(string value)
@@ -341,15 +386,51 @@ public sealed partial class CommandPaletteViewModel : ObservableObject
 
     private void BuildObjects(string query)
     {
-        var found = _objects()
-            .Select(o => (Object: o, Match: Fuzzy(o.Column is { } c ? $"{o.Table.Name}.{c.Name}" : o.Table.Name, query)))
-            .Where(m => m.Match is not null)
-            .OrderByDescending(m => m.Match!.Value.Score)
-            .ThenBy(m => m.Object.Column is null ? 0 : 1)
-            .Take(MaxObjects);
-        foreach (var m in found)
+        var querySpan = query.AsSpan();
+        var matches = new List<(PaletteObject Object, int Score)>();
+        foreach (var o in _objects())
         {
-            Rows.Add(new PaletteObjectRow(m.Object));
+            if (ScoreObject(o, querySpan) is { } score)
+            {
+                matches.Add((o, score));
+            }
         }
+
+        matches.Sort(static (a, b) =>
+        {
+            var cmp = b.Score.CompareTo(a.Score);
+            if (cmp != 0)
+            {
+                return cmp;
+            }
+
+            return (a.Object.Column is null ? 0 : 1).CompareTo(b.Object.Column is null ? 0 : 1);
+        });
+
+        var count = Math.Min(MaxObjects, matches.Count);
+        for (var i = 0; i < count; i++)
+        {
+            Rows.Add(new PaletteObjectRow(matches[i].Object));
+        }
+    }
+
+    private static int? ScoreObject(PaletteObject o, ReadOnlySpan<char> query)
+    {
+        if (o.Column is not { } c)
+        {
+            return FuzzyScore(o.Table.Name.AsSpan(), query, buildMatched: false, out _);
+        }
+
+        var total = o.Table.Name.Length + 1 + c.Name.Length;
+        if (total <= 128)
+        {
+            Span<char> buffer = stackalloc char[total];
+            o.Table.Name.AsSpan().CopyTo(buffer);
+            buffer[o.Table.Name.Length] = '.';
+            c.Name.AsSpan().CopyTo(buffer[(o.Table.Name.Length + 1)..]);
+            return FuzzyScore(buffer, query, buildMatched: false, out _);
+        }
+
+        return FuzzyScore($"{o.Table.Name}.{c.Name}".AsSpan(), query, buildMatched: false, out _);
     }
 }

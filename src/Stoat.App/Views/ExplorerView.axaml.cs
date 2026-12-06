@@ -69,9 +69,9 @@ public partial class ExplorerView : UserControl
 
     private void OnRowsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        // A rebuild replaces the containers, which can drop the focused one; keep keyboard focus on the selected row.
+        // A rebuild replaces the containers, which can drop the focused row; restore focus only when focus was inside the explorer tree.
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
-        if (TreeList.IsKeyboardFocusWithin || (focused is not null && !focused.IsAttachedToVisualTree()))
+        if (TreeList.IsKeyboardFocusWithin || (focused is { DataContext: ExplorerRow } && !focused.IsAttachedToVisualTree()))
         {
             Dispatcher.UIThread.Post(FocusSelected, DispatcherPriority.Loaded);
         }

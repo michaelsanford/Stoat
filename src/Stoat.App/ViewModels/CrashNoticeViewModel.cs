@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -74,16 +76,35 @@ public sealed partial class CrashNoticeViewModel : ObservableObject
     /// <summary>Looks for unseen reports off the UI thread; shows the banner when there is one.</summary>
     public async Task LoadAsync()
     {
-        var unseen = await Task.Run(_store.FindUnseen).ConfigureAwait(true);
-        UnseenCount = unseen.Count;
-        Report = unseen.Count > 0 ? unseen[0] : null;
-        IsVisible = Report is not null;
+        try
+        {
+            var unseen = await Task.Run(_store.FindUnseen).ConfigureAwait(true);
+            UnseenCount = unseen.Count;
+            Report = unseen.Count > 0 ? unseen[0] : null;
+            IsVisible = Report is not null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Trace.TraceWarning("Could not scan crash reports: {0}", ex.GetType().Name);
+            UnseenCount = 0;
+            Report = null;
+            IsVisible = false;
+        }
     }
 
     /// <summary>Opens the crash reports folder without touching the banner; for the command palette.</summary>
     public async Task<bool> OpenFolderOnlyAsync()
     {
-        var opened = await _folders.OpenAsync(_store.Directory);
+        var opened = false;
+        try
+        {
+            opened = await _folders.OpenAsync(_store.Directory);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Win32Exception)
+        {
+            opened = false;
+        }
+
         ActionError = opened ? null : "Could not open the folder. It is " + _store.Directory;
         return opened;
     }
@@ -118,7 +139,17 @@ public sealed partial class CrashNoticeViewModel : ObservableObject
 
         await MarkSeenAsync();
         var uri = GitHubIssueLink.ForReport(report.Summary, report.Text, report.FileName);
-        ActionError = await _browser.OpenAsync(uri) ? null : "Could not open the browser. Copy the report and open an issue yourself.";
+        var opened = false;
+        try
+        {
+            opened = await _browser.OpenAsync(uri);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or IOException)
+        {
+            opened = false;
+        }
+
+        ActionError = opened ? null : "Could not open the browser. Copy the report and open an issue yourself.";
     }
 
     [RelayCommand]
@@ -128,5 +159,15 @@ public sealed partial class CrashNoticeViewModel : ObservableObject
         await MarkSeenAsync();
     }
 
-    private Task MarkSeenAsync() => Task.Run(_store.MarkSeen);
+    private async Task MarkSeenAsync()
+    {
+        try
+        {
+            await Task.Run(_store.MarkSeen).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning("Could not mark crash reports seen: {0}", ex.GetType().Name);
+        }
+    }
 }

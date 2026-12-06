@@ -409,6 +409,97 @@ public sealed class ExecutionViewModelTests : IDisposable
         Assert.True(Execution.IsReadOnlyContext);
     });
 
+    [Fact]
+    public Task Editing_connection_updates_open_tabs_and_dismisses_stale_guard() => OneThread.Run(async () =>
+    {
+        var tab = await OpenTab("orders-prod", EnvironmentKind.Prod, "DELETE FROM sales.orders", readOnly: false);
+        Execution.RunCommand.Execute(null);
+        Assert.NotNull(Execution.Guard);
+
+        Main.Execution.EditConnectionCommand.Execute(null);
+        Assert.NotNull(Main.Dialog);
+        Main.Dialog!.ReadOnly = true;
+        Main.Dialog.SaveCommand.Execute(null);
+        await Main.DialogTask;
+
+        Assert.Null(Execution.Guard);
+        Assert.True(tab.Connection!.ReadOnly);
+        Assert.True(Execution.IsReadOnlyContext);
+
+        Execution.RunCommand.Execute(null);
+        Assert.True(Execution.HasNotice);
+        Assert.Empty(_h.Executors.Requests);
+    });
+
+    [Fact]
+    public Task Retry_fix_enforces_read_only_and_may_write_guards() => OneThread.Run(async () =>
+    {
+        _h.Executors.Respond = _ => FakeQueryExecutorFactory.Fails(
+            new QueryError(0, "40001", "serialization failure", null, null, null, QueryErrorKind.Conflict));
+        var tab = await OpenTab("orders-prod", EnvironmentKind.Prod, "DO $$ BEGIN END $$", readOnly: false);
+
+        Execution.RunCommand.Execute(null);
+        var guard = Assert.IsType<WriteGuardViewModel>(Execution.Guard);
+        guard.Typed = "orders-prod";
+        guard.ConfirmCommand.Execute(null);
+        await Finish();
+
+        Assert.Equal(RunState.Failed, tab.Run!.State);
+        var retry = Assert.Single(tab.Run.Fixes, f => f.Fix.Kind == FixKind.Retry);
+
+        // Retrying a MayWrite statement (DO/CALL/EXECUTE) must trigger the write guard again.
+        await Execution.ApplyFixCommand.ExecuteAsync(retry);
+        Assert.IsType<WriteGuardViewModel>(Execution.Guard);
+        Assert.Single(_h.Executors.Requests);
+    });
+
+    [Fact]
+    public Task Unexpected_executor_exception_fails_cleanly_without_wedging_tab() => OneThread.Run(async () =>
+    {
+        var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1");
+        _h.Executors.Failure = new InvalidOperationException("unexpected driver failure");
+
+        Execution.RunCommand.Execute(null);
+        await Finish();
+
+        Assert.False(tab.IsRunning);
+        Assert.True(tab.HasError);
+        Assert.Equal(RunState.Failed, tab.Run!.State);
+        Assert.Contains("unexpected driver failure", tab.Run.ErrorMessage, StringComparison.Ordinal);
+        Assert.True(Execution.CanRun);
+    });
+
+    [Fact]
+    public Task Closing_a_running_tab_cancels_the_query() => OneThread.Run(async () =>
+    {
+        _h.Executors.Gate = new TaskCompletionSource();
+        var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1");
+        tab.MarkSaved(null);
+
+        Execution.RunCommand.Execute(null);
+        Assert.True(tab.IsRunning);
+
+        Main.Queries.CloseCommand.Execute(tab);
+        await Finish();
+
+        Assert.Equal(RunState.Cancelled, tab.Run!.State);
+        Assert.False(Execution.IsRunning);
+    });
+
+    [Fact]
+    public Task Modal_dialog_blocks_tab_and_format_shortcuts() => OneThread.Run(async () =>
+    {
+        var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "select   1");
+        tab.MarkSaved(null);
+        Main.OpenSettings();
+        Assert.True(Main.IsDialogOpen);
+
+        Main.CloseTabCommand.Execute(null);
+        Main.FormatCommand.Execute(null);
+        Assert.Single(Main.Queries.Tabs);
+        Assert.Equal("select   1", tab.Sql);
+    });
+
     private async Task<QueryTabViewModel> OpenTab(string name, EnvironmentKind env, string sql, bool? readOnly = null)
     {
         var connection = Sample.Connection(name, env);

@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Stoat.Core.Settings;
 
 namespace Stoat.App.Services;
@@ -32,6 +34,7 @@ public sealed class CodeFontService
     private Task<IReadOnlyList<string>>? _families;
     private (string? Family, double? Size)? _applied;
 
+    /// <summary>Creates a service that applies code font settings to the application resources.</summary>
     /// <param name="settings">The shared settings; the font follows them from now on.</param>
     /// <param name="resources">Where overrides go, normally the application's resources; null (no application) skips applying.</param>
     /// <param name="listMonospaced">Lists installed monospaced family names; called once, on the thread pool.</param>
@@ -80,10 +83,12 @@ public sealed class CodeFontService
         var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var family in manager.SystemFonts)
         {
-            if (manager.TryGetGlyphTypeface(new Typeface(family), out var typeface) && IsMonospaced(typeface))
+            if (!manager.TryGetGlyphTypeface(new Typeface(family), out var typeface) || !IsMonospaced(typeface))
             {
-                names.Add(family.Name);
+                continue;
             }
+
+            names.Add(family.Name);
         }
 
         return [.. names];
@@ -118,6 +123,17 @@ public sealed class CodeFontService
     }
 
     private void Apply(UserSettings settings)
+    {
+        if (Application.Current is not null && !Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => ApplyCore(settings));
+            return;
+        }
+
+        ApplyCore(settings);
+    }
+
+    private void ApplyCore(UserSettings settings)
     {
         var wanted = (settings.EffectiveCodeFontFamily, settings.EffectiveCodeFontSize);
         if (_applied == wanted || _resources() is not { } resources)

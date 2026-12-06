@@ -15,8 +15,6 @@ namespace Stoat.App.ViewModels;
 /// </summary>
 public sealed partial class QueryTabViewModel : ObservableObject
 {
-    private string _savedText;
-
     public QueryTabViewModel(string title, string sql, ConnectionProfile? connection, bool startsDirty = false)
     {
         ArgumentNullException.ThrowIfNull(title);
@@ -25,12 +23,24 @@ public sealed partial class QueryTabViewModel : ObservableObject
         Connection = connection;
         Document = new TextDocument(sql);
         Document.UndoStack.ClearAll();
-        _savedText = startsDirty ? string.Empty : sql;
+        if (!startsDirty)
+        {
+            Document.UndoStack.MarkAsOriginalFile();
+        }
+
         Document.TextChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(Sql));
             OnPropertyChanged(nameof(IsDirty));
             OnPropertyChanged(nameof(ShowDirtyDot));
+        };
+        Document.UndoStack.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(UndoStack.IsOriginalFile))
+            {
+                OnPropertyChanged(nameof(IsDirty));
+                OnPropertyChanged(nameof(ShowDirtyDot));
+            }
         };
     }
 
@@ -58,7 +68,7 @@ public sealed partial class QueryTabViewModel : ObservableObject
     }
 
     /// <summary>Changed since it was opened or last saved.</summary>
-    public bool IsDirty => !string.Equals(Document.Text, _savedText, StringComparison.Ordinal);
+    public bool IsDirty => !Document.UndoStack.IsOriginalFile;
 
     /// <summary>Where it was last saved.</summary>
     [ObservableProperty]
@@ -144,10 +154,24 @@ public sealed partial class QueryTabViewModel : ObservableObject
 
     public string ClosePrompt => $"Close {Title} with unsaved changes?";
 
+    /// <summary>Replaces the tab's connection snapshot (for instance after editing the connection) and refreshes metadata.</summary>
+    public void UpdateConnection(ConnectionProfile connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        Connection = connection;
+        OnPropertyChanged(nameof(Connection));
+        OnPropertyChanged(nameof(ToolTip));
+        OnPropertyChanged(nameof(AutomationName));
+        OnPropertyChanged(nameof(Environment));
+        OnPropertyChanged(nameof(IsProd));
+        OnPropertyChanged(nameof(IsStaging));
+        OnPropertyChanged(nameof(IsDev));
+    }
+
     /// <summary>Records a save: the text is the new baseline.</summary>
     public void MarkSaved(string? path)
     {
-        _savedText = Document.Text;
+        Document.UndoStack.MarkAsOriginalFile();
         FilePath = path ?? FilePath;
         OnPropertyChanged(nameof(IsDirty));
         OnPropertyChanged(nameof(ShowDirtyDot));

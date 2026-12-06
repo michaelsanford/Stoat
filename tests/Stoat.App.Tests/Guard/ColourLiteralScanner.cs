@@ -39,23 +39,17 @@ internal static partial class ColourLiteralScanner
         text = Blank(text, XmlnsDeclaration());
         var findings = new List<ColourFinding>();
         AddMatches(findings, text, HexColour(), "hex colour");
-        foreach (Match m in BrushAttribute().Matches(text))
-        {
-            if (NamedColours.Contains(m.Groups["value"].Value))
-            {
-                findings.Add(new ColourFinding(LineOf(text, m.Index), m.Value, "named colour"));
-            }
-        }
-
-        foreach (Match m in SetterValue().Matches(text))
-        {
-            if (NamedColours.Contains(m.Groups["value"].Value))
-            {
-                findings.Add(new ColourFinding(LineOf(text, m.Index), m.Value, "named colour"));
-            }
-        }
-
+        AddNamedColourMatches(findings, text, BrushAttribute());
+        AddNamedColourMatches(findings, text, SetterValue());
         return findings;
+    }
+
+    private static void AddNamedColourMatches(List<ColourFinding> findings, string text, Regex regex)
+    {
+        foreach (Match m in regex.Matches(text).Where(m => NamedColours.Contains(m.Groups["value"].Value)))
+        {
+            findings.Add(new ColourFinding(LineOf(text, m.Index), m.Value, "named colour"));
+        }
     }
 
     /// <summary>
@@ -138,12 +132,15 @@ internal static partial class ColourLiteralScanner
     private static int VerbatimPrefix(string s, int i)
     {
         static char At(string s, int k) => k < s.Length ? s[k] : '\0';
-        if (At(s, i) == '@' && At(s, i + 1) == '"')
+        var first = At(s, i);
+        if (first == '@' && At(s, i + 1) == '"')
         {
             return 1;
         }
 
-        return ((At(s, i) == '$' && At(s, i + 1) == '@') || (At(s, i) == '@' && At(s, i + 1) == '$')) && At(s, i + 2) == '"' ? 2 : 0;
+        var second = At(s, i + 1);
+        var interpolatedVerbatim = (first == '$' && second == '@') || (first == '@' && second == '$');
+        return interpolatedVerbatim && At(s, i + 2) == '"' ? 2 : 0;
     }
 
     private static void AddMatches(List<ColourFinding> findings, string text, Regex regex, string rule)

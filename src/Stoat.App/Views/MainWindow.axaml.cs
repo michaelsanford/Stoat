@@ -110,7 +110,7 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private static bool HandleRunKeys(MainWindowViewModel vm, KeyEventArgs e)
+    private bool HandleRunKeys(MainWindowViewModel vm, KeyEventArgs e)
     {
         var command = Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
         var execution = vm.Execution;
@@ -130,7 +130,9 @@ public partial class MainWindow : Window
             case Key.Escape when e.KeyModifiers == KeyModifiers.None && execution.CanCancel && !vm.Queries.Completion.IsOpen:
                 execution.CancelCommand.Execute(null);
                 return true;
-            case Key.Enter when e.KeyModifiers == KeyModifiers.None && execution.Guard is { CanConfirm: true } guard:
+            case Key.Enter when e.KeyModifiers == KeyModifiers.None
+                && execution.Guard is { CanConfirm: true } guard
+                && (e.Source as Visual)?.FindAncestorOfType<TextBox>(includeSelf: true) == GuardInput:
                 guard.ConfirmCommand.Execute(null);
                 return true;
             default:

@@ -33,6 +33,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private ITokenSession? _session;
     private QueryHost? _host;
     private SchemaCatalog? _attached;
+    private QueryTabViewModel? _watchedTab;
 
     public MainWindowViewModel(
         ThemeService themes,
@@ -399,17 +400,41 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     /// <summary>Ctrl+W.</summary>
     [RelayCommand]
-    public void CloseTab() => Queries.Close(null);
+    public void CloseTab()
+    {
+        if (IsDialogOpen)
+        {
+            return;
+        }
+
+        Queries.Close(null);
+    }
 
     /// <summary>Shift+Alt+F: formats the selection, or the whole tab.</summary>
     [RelayCommand]
-    public void Format() => Queries.Selected?.Format();
+    public void Format()
+    {
+        if (IsDialogOpen)
+        {
+            return;
+        }
+
+        Queries.Selected?.Format();
+    }
 
     [RelayCommand]
-    private Task<bool> SaveTab() => Queries.SaveAsync();
+    private Task<bool> SaveTab() => IsDialogOpen ? Task.FromResult(false) : Queries.SaveAsync();
 
     [RelayCommand]
-    private void FocusExplorerFilter() => FocusExplorerFilterRequested?.Invoke(this, EventArgs.Empty);
+    private void FocusExplorerFilter()
+    {
+        if (IsDialogOpen)
+        {
+            return;
+        }
+
+        FocusExplorerFilterRequested?.Invoke(this, EventArgs.Empty);
+    }
 
     private IReadOnlyList<PaletteCommand> BuildCommands()
     {
@@ -513,9 +538,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(CursorText));
-        if (Queries.Selected is { } tab)
+        if (_watchedTab is not null)
         {
-            tab.PropertyChanged -= OnSelectedTabChanged;
+            _watchedTab.PropertyChanged -= OnSelectedTabChanged;
+        }
+
+        _watchedTab = Queries.Selected;
+        if (_watchedTab is { } tab)
+        {
             tab.PropertyChanged += OnSelectedTabChanged;
 
             // A tab is bound to its connection: selecting it makes that connection the active one.
@@ -538,17 +568,45 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Ends the active token session; called on exit.</summary>
     public async Task ShutdownAsync()
     {
+        if (_watchedTab is not null)
+        {
+            _watchedTab.PropertyChanged -= OnSelectedTabChanged;
+            _watchedTab = null;
+        }
+
+        Themes.PropertyChanged -= OnThemesChanged;
+        Profiles.ClusterChosen -= OnClusterChosen;
+        Profiles.PropertyChanged -= OnContextSourceChanged;
+        Connections.PropertyChanged -= OnConnectionsChanged;
+        Auth.PropertyChanged -= OnAuthChanged;
+        Queries.PropertyChanged -= OnQueriesChanged;
+
+        if (Dialog is { } dialog)
+        {
+            dialog.CancelCommand.Execute(null);
+            Dialog = null;
+        }
+
+        if (SettingsDialog is { } settings)
+        {
+            settings.CloseCommand.Execute(null);
+            SettingsDialog = null;
+        }
+
         Auth.Attach(null);
         _attached?.Attach(null);
         _attached = null;
         Execution.SetHost(null);
         Execution.Dispose();
+        Queries.Completion.Dispose();
         _session = null;
         if (_host is { } host)
         {
             _host = null;
             await host.RetireAsync().ConfigureAwait(false);
         }
+
+        await _catalogs.DisposeAsync().ConfigureAwait(false);
     }
 
     private async Task OpenFormAsync(ConnectionProfile? existing, ConnectionFormSeed? seed)
@@ -569,6 +627,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         var wasActive = Connections.Active?.Connection.Id == result.Id;
         var item = await Connections.SaveAsync(result);
+        foreach (var tab in Queries.Tabs)
+        {
+            if (tab.Connection?.Id == result.Id)
+            {
+                tab.UpdateConnection(item.Connection);
+            }
+        }
+
+        Execution.OnConnectionUpdated(item.Connection);
         if (existing is null || wasActive)
         {
             // New connections become active; an edited active connection restarts its token session.
@@ -648,20 +715,31 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private void StartSession(ConnectionProfile? connection)
     {
         var old = _host;
-        _session = connection is null ? null : _sessions.Create(connection);
-        _host = _session is null ? null : new QueryHost(_session, _executors.Create(_session));
-        Execution.SetHost(_host);
-        Auth.Attach(_session);
-        ActivationError = null;
 
         // The active connection's catalogue reads through this session; the previous one keeps its cache only.
         _attached?.Attach(null);
         _attached = null;
-        if (connection is not null && _session is not null)
+
+        if (connection is not null)
         {
+            var session = _sessions.Create(connection);
+            var host = new QueryHost(session, _executors.Create(session));
+            _session = session;
+            _host = host;
+            Execution.SetHost(host);
+            Auth.Attach(session);
             _attached = _catalogs.Get(connection);
-            _attached.Attach(_introspectors.Create(_session));
+            _attached.Attach(_introspectors.Create(session));
         }
+        else
+        {
+            _session = null;
+            _host = null;
+            Execution.SetHost(null);
+            Auth.Attach(null);
+        }
+
+        ActivationError = null;
 
         Explorer.ActiveConnectionChanged();
         if (old is not null)
@@ -670,10 +748,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
             _ = RetireQuietlyAsync(old);
         }
 
-        if (_session is { } session)
+        if (_session is { } activeSession)
         {
             // A token per new connection; failures surface through the session status and the banner.
-            _ = WarmUpAsync(session);
+            _ = WarmUpAsync(activeSession);
         }
     }
 

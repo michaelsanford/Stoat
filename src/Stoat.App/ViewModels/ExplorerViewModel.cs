@@ -46,9 +46,11 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     private readonly HashSet<string> _expanded = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Exception> _errors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ExplorerRow> _byKey = new(StringComparer.Ordinal);
+    private readonly List<ConnectionItemViewModel> _watchedItems = [];
     private int _rebuildPosted;
     private CancellationTokenSource? _filterLoad;
     private bool _filterSearching;
+    private volatile bool _disposed;
 
     public ExplorerViewModel(ConnectionsViewModel connections, SchemaCatalogs catalogs, IUiDispatcher dispatcher)
     {
@@ -58,6 +60,12 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         _connections = connections;
         _catalogs = catalogs;
         _dispatcher = dispatcher;
+        foreach (var item in _connections.Items)
+        {
+            item.PropertyChanged += OnItemChanged;
+            _watchedItems.Add(item);
+        }
+
         _connections.Items.CollectionChanged += OnItemsChanged;
         _catalogs.Changed += OnCatalogChanged;
         Rebuild();
@@ -285,10 +293,12 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         _errors.Clear();
         foreach (var key in failed)
         {
-            if (_byKey.TryGetValue(key, out var row))
+            if (!_byKey.TryGetValue(key, out var row))
             {
-                StartLoad(row);
+                continue;
             }
+
+            StartLoad(row);
         }
 
         Rebuild();
@@ -327,13 +337,15 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         _connections.Items.CollectionChanged -= OnItemsChanged;
         _catalogs.Changed -= OnCatalogChanged;
-        foreach (var item in _connections.Items)
+        foreach (var item in _watchedItems)
         {
             item.PropertyChanged -= OnItemChanged;
         }
 
+        _watchedItems.Clear();
         CancelFilterLoad();
     }
 
@@ -455,13 +467,15 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         await LoadForFilterAsync(catalog, cts.Token).ConfigureAwait(false);
         _dispatcher.Post(() =>
         {
-            if (ReferenceEquals(_filterLoad, cts))
+            if (_disposed || !ReferenceEquals(_filterLoad, cts))
             {
-                _filterLoad = null;
-                _filterSearching = false;
-                cts.Dispose();
-                Rebuild();
+                return;
             }
+
+            _filterLoad = null;
+            _filterSearching = false;
+            cts.Dispose();
+            Rebuild();
         });
     }
 
@@ -519,6 +533,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         foreach (var item in e.OldItems?.OfType<ConnectionItemViewModel>() ?? [])
         {
             item.PropertyChanged -= OnItemChanged;
+            _watchedItems.Remove(item);
             _catalogs.Remove(item.Connection.Id);
             _expanded.RemoveWhere(k => k.StartsWith(ConnectionRow.KeyOf(item), StringComparison.Ordinal));
         }
@@ -526,14 +541,21 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         foreach (var item in e.NewItems?.OfType<ConnectionItemViewModel>() ?? [])
         {
             item.PropertyChanged += OnItemChanged;
+            _watchedItems.Add(item);
         }
 
         if (e.Action == NotifyCollectionChangedAction.Reset)
         {
-            foreach (var item in _connections.Items)
+            foreach (var item in _watchedItems)
             {
                 item.PropertyChanged -= OnItemChanged;
+            }
+
+            _watchedItems.Clear();
+            foreach (var item in _connections.Items)
+            {
                 item.PropertyChanged += OnItemChanged;
+                _watchedItems.Add(item);
             }
         }
 
@@ -543,7 +565,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     private void OnItemChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(ConnectionItemViewModel.IsConfirmingDelete) or nameof(ConnectionItemViewModel.Connection)
-            or nameof(ConnectionItemViewModel.Status) or nameof(ConnectionItemViewModel.IsActive))
+            or nameof(ConnectionItemViewModel.IsActive))
         {
             Rebuild();
         }
@@ -551,13 +573,21 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
 
     private void OnCatalogChanged(object? sender, EventArgs e)
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         // Coalesce bursts (loading started, finished) into one rebuild on the UI thread.
         if (Interlocked.Exchange(ref _rebuildPosted, 1) == 0)
         {
             _dispatcher.Post(() =>
             {
                 Volatile.Write(ref _rebuildPosted, 0);
-                Rebuild();
+                if (!_disposed)
+                {
+                    Rebuild();
+                }
             });
         }
     }

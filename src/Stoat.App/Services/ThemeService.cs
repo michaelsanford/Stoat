@@ -13,6 +13,7 @@ public sealed partial class ThemeService : ObservableObject
     private readonly SettingsService _settings;
     private readonly Action<StoatTheme> _applyTheme;
 
+    /// <summary>Creates a theme service backed by a settings store.</summary>
     /// <param name="store">Where the choice is persisted.</param>
     /// <param name="applyTheme">Applies a theme to the UI, normally <see cref="StoatThemes.Apply"/>.</param>
     public ThemeService(ISettingsStore store, Action<StoatTheme> applyTheme)
@@ -20,6 +21,7 @@ public sealed partial class ThemeService : ObservableObject
     {
     }
 
+    /// <summary>Creates a theme service backed by the shared <see cref="SettingsService"/>.</summary>
     /// <param name="settings">The shared settings, saved with every other preference.</param>
     /// <param name="applyTheme">Applies a theme to the UI, normally <see cref="StoatThemes.Apply"/>.</param>
     public ThemeService(SettingsService settings, Action<StoatTheme> applyTheme)

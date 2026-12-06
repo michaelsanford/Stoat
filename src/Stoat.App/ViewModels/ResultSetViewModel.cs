@@ -20,6 +20,7 @@ public sealed partial class ResultSetViewModel : ObservableObject
     private readonly ITextClipboard? _clipboard;
     private readonly string _exportName;
     private int[] _order;
+    private (int RowIndex, int Column, string? Text, IReadOnlyList<string> Lines) _inspectorCache = (-1, -1, null, []);
 
     public ResultSetViewModel(StatementResult result, IExportSaver? exports = null, ITextClipboard? clipboard = null, string exportName = "results")
     {
@@ -69,7 +70,7 @@ public sealed partial class ResultSetViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(PageText), nameof(CanGoBack), nameof(CanGoForward))]
     public partial int PageIndex { get; private set; }
 
-    public int PageCount => Math.Max(1, (RowCount + PageSize - 1) / PageSize);
+    public int PageCount => Math.Max(1, (RowCount + EffectivePageSize - 1) / EffectivePageSize);
 
     public string PageText => $"Page {PageIndex + 1} of {PageCount}";
 
@@ -78,10 +79,12 @@ public sealed partial class ResultSetViewModel : ObservableObject
     public bool CanGoForward => PageIndex < PageCount - 1;
 
     /// <summary>First row (in sort order) on the current page.</summary>
-    public int PageStart => PageIndex * PageSize;
+    public int PageStart => PageIndex * EffectivePageSize;
 
     /// <summary>Rows on the current page.</summary>
-    public int PageRowCount => Math.Max(0, Math.Min(PageSize, RowCount - PageStart));
+    public int PageRowCount => Math.Max(0, Math.Min(EffectivePageSize, RowCount - PageStart));
+
+    private int EffectivePageSize => Math.Max(1, PageSize);
 
     /// <summary>Selected row in sort order, or -1.</summary>
     [ObservableProperty]
@@ -89,10 +92,10 @@ public sealed partial class ResultSetViewModel : ObservableObject
     public partial int SelectedRow { get; private set; } = -1;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SelectionText))]
+    [NotifyPropertyChangedFor(nameof(SelectionText), nameof(HasSelection))]
     public partial int SelectedColumn { get; private set; } = -1;
 
-    public bool HasSelection => SelectedRow >= 0 && SelectedColumn >= 0;
+    public bool HasSelection => SelectedRow >= 0 && SelectedRow < RowCount && SelectedColumn >= 0 && SelectedColumn < Columns.Count;
 
     /// <summary>"R3 C2 · status".</summary>
     public string SelectionText => HasSelection ? $"R{SelectedRow + 1} C{SelectedColumn + 1} · {Columns[SelectedColumn].Name}" : string.Empty;
@@ -112,9 +115,37 @@ public sealed partial class ResultSetViewModel : ObservableObject
     public object?[] RowAt(int sortedIndex) => Result.Rows[_order[sortedIndex]];
 
     /// <summary>The inspector's indented JSON, or null when nothing is inspected.</summary>
-    public string? InspectorText => InspectedRow >= 0 && InspectedColumn >= 0 && RowAt(InspectedRow)[InspectedColumn] is string json
-        ? ResultValueFormatter.PrettyJson(json) ?? json
-        : null;
+    public string? InspectorText => GetInspectorCache().Text;
+
+    /// <summary>Pre-split lines of <see cref="InspectorText"/> for viewport-culled drawing.</summary>
+    public IReadOnlyList<string> InspectorLines => GetInspectorCache().Lines;
+
+    private (int RowIndex, int Column, string? Text, IReadOnlyList<string> Lines) GetInspectorCache()
+    {
+        if (InspectedRow < 0 || InspectedRow >= RowCount || InspectedColumn < 0 || InspectedColumn >= Columns.Count)
+        {
+            _inspectorCache = (-1, -1, null, []);
+            return _inspectorCache;
+        }
+
+        var rawRow = _order[InspectedRow];
+        if (_inspectorCache.RowIndex == rawRow && _inspectorCache.Column == InspectedColumn)
+        {
+            return _inspectorCache;
+        }
+
+        if (Result.Rows[rawRow][InspectedColumn] is string json)
+        {
+            var text = ResultValueFormatter.PrettyJson(json) ?? json;
+            _inspectorCache = (rawRow, InspectedColumn, text, text.Split('\n'));
+        }
+        else
+        {
+            _inspectorCache = (rawRow, InspectedColumn, null, []);
+        }
+
+        return _inspectorCache;
+    }
 
     /// <summary>Header click: ascending, descending, then back to the server's order. Nulls always sort last.</summary>
     public void CycleSort(int column)
@@ -146,7 +177,7 @@ public sealed partial class ResultSetViewModel : ObservableObject
         InspectedRow = inspected >= 0 ? Array.IndexOf(_order, inspected) : -1;
         if (SelectedRow >= 0)
         {
-            PageIndex = SelectedRow / PageSize;
+            PageIndex = SelectedRow / EffectivePageSize;
         }
 
         RaiseChanged();
@@ -161,7 +192,7 @@ public sealed partial class ResultSetViewModel : ObservableObject
 
         SelectedRow = row;
         SelectedColumn = column;
-        PageIndex = row / PageSize;
+        PageIndex = row / EffectivePageSize;
         RaiseChanged();
     }
 
@@ -245,11 +276,16 @@ public sealed partial class ResultSetViewModel : ObservableObject
             ExportFormat.Json => "JSON",
             _ => "Markdown",
         };
-        var rows = _order.Select(i => Result.Rows[i]).ToList();
+        var rows = new object?[_order.Length][];
+        for (var i = 0; i < _order.Length; i++)
+        {
+            rows[i] = Result.Rows[_order[i]];
+        }
+
         try
         {
             var path = await _exports.ExportAsync(
-                $"{_exportName}-{DateTime.Now:yyyy-MM-dd}",
+                $"{SanitizeFileName(_exportName)}-{DateTime.Now:yyyy-MM-dd}",
                 ResultExport.FileExtension(format),
                 writer =>
                 {
@@ -258,7 +294,7 @@ public sealed partial class ResultSetViewModel : ObservableObject
                 });
             if (path is not null)
             {
-                ExportStatus = $"Exported {rows.Count.ToString("N0", Canada)} {(rows.Count == 1 ? "row" : "rows")} as {name} to {path}";
+                ExportStatus = $"Exported {rows.Length.ToString("N0", Canada)} {(rows.Length == 1 ? "row" : "rows")} as {name} to {path}";
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -269,7 +305,13 @@ public sealed partial class ResultSetViewModel : ObservableObject
 
     partial void OnPageSizeChanged(int value)
     {
-        PageIndex = HasSelection ? SelectedRow / Math.Max(1, value) : 0;
+        if (value <= 0)
+        {
+            PageSize = UserSettings.DefaultPageSize;
+            return;
+        }
+
+        PageIndex = HasSelection ? SelectedRow / value : 0;
         RaiseChanged();
     }
 
@@ -289,9 +331,35 @@ public sealed partial class ResultSetViewModel : ObservableObject
         RaiseChanged();
     }
 
+    private static string SanitizeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var buffer = new char[name.Length];
+        var len = 0;
+        foreach (var ch in name)
+        {
+            if (ch is not ('/' or '\\') && Array.IndexOf(invalid, ch) < 0)
+            {
+                buffer[len++] = ch;
+            }
+            else if (len > 0 && buffer[len - 1] != '-')
+            {
+                buffer[len++] = '-';
+            }
+        }
+
+        var clean = new string(buffer, 0, len).Trim(' ', '.', '-');
+        return clean.Length > 0 ? clean : "results";
+    }
+
     private void Reorder()
     {
-        var order = Enumerable.Range(0, RowCount).ToArray();
+        var order = new int[RowCount];
+        for (var i = 0; i < order.Length; i++)
+        {
+            order[i] = i;
+        }
+
         if (SortColumn >= 0)
         {
             var column = SortColumn;
@@ -299,18 +367,23 @@ public sealed partial class ResultSetViewModel : ObservableObject
             var rows = Result.Rows;
             var sign = SortDescending ? -1 : 1;
 
-            // Stable, and nulls last in either direction.
-            order = [.. order.OrderBy(i => i, Comparer<int>.Create((a, b) =>
+            // Stable (tie-broken by original index), and nulls last in either direction.
+            Array.Sort(order, (a, b) =>
             {
                 var x = rows[a][column];
                 var y = rows[b][column];
+                int cmp;
                 if (x is null || y is null)
                 {
-                    return (x is null ? 1 : 0) - (y is null ? 1 : 0);
+                    cmp = (x is null ? 1 : 0) - (y is null ? 1 : 0);
+                }
+                else
+                {
+                    cmp = sign * ResultValueFormatter.Compare(x, y, kind);
                 }
 
-                return sign * ResultValueFormatter.Compare(x, y, kind);
-            }))];
+                return cmp != 0 ? cmp : a.CompareTo(b);
+            });
         }
 
         _order = order;
@@ -319,6 +392,7 @@ public sealed partial class ResultSetViewModel : ObservableObject
     private void RaiseChanged()
     {
         OnPropertyChanged(nameof(InspectorText));
+        OnPropertyChanged(nameof(InspectorLines));
         PreviousPageCommand.NotifyCanExecuteChanged();
         NextPageCommand.NotifyCanExecuteChanged();
         Changed?.Invoke(this, EventArgs.Empty);

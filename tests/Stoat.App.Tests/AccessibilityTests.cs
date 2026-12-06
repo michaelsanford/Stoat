@@ -37,7 +37,7 @@ public sealed class AccessibilityTests
                     Find<Button>(window, "NewConnectionButton"),
                     Find<TextBox>(window, "FilterBox"),
                     TreeItems(window).First(),
-                    (Control)Find<TabStrip>(window, "ResultsTabs").ContainerFromIndex(0)!,
+                    Find<TabStrip>(window, "ResultsTabs").ContainerFromIndex(0)!,
                     Find<Button>(window, "RunButton"),
                     Find<GridSplitter>(window, "ResultsDivider"),
                     Find<StackPanel>(window, "StatusContext"),
@@ -336,6 +336,24 @@ public sealed class AccessibilityTests
     public void Reduced_motion_override_parses(string? value, bool? expected)
     {
         Assert.Equal(expected, ReducedMotion.Parse(value));
+    }
+
+    [Fact]
+    public void Reduced_motion_detect_honours_environment_override()
+    {
+        const string key = "STOAT_REDUCE_MOTION";
+        var prior = Environment.GetEnvironmentVariable(key);
+        try
+        {
+            Environment.SetEnvironmentVariable(key, "1");
+            Assert.True(ReducedMotion.Detect());
+            Environment.SetEnvironmentVariable(key, "0");
+            Assert.False(ReducedMotion.Detect());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(key, prior);
+        }
     }
 
     private static RawInputModifiers CommandKey =>

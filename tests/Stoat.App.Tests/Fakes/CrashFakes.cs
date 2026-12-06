@@ -23,7 +23,7 @@ internal sealed class FakeCrashReportStore : ICrashReportStore
     private readonly Lock _gate = new();
     private readonly List<(CrashReportFile File, bool Seen)> _reports = [];
 
-    public string Directory => Path.Combine("fake", "crashes");
+    public string Directory => Path.Join("fake", "crashes");
 
     public int MarkSeenCalls { get; private set; }
 
@@ -31,7 +31,7 @@ internal sealed class FakeCrashReportStore : ICrashReportStore
     {
         var name = $"crash-20261205-1400{_reports.Count:00}.txt";
         var file = new CrashReportFile(
-            Path.Combine(Directory, name),
+            Path.Join(Directory, name),
             CrashKind.Fatal,
             summary,
             text ?? $"{CrashReportBuilder.Heading}\nKind: Fatal\nSummary: {summary}\n");

@@ -34,6 +34,8 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _action;
     private TokenState? _dismissed;
     private string? _pendingSignIn;
+    private int _signInGeneration;
+    private volatile bool _disposed;
 
     public AuthStatusViewModel(TimeProvider time, IUiDispatcher dispatcher, ISsoSignIn sso, SsoSignInPromptViewModel prompt, ITextClipboard clipboard)
     {
@@ -165,7 +167,40 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         State == TokenState.SsoExpired && Connection is { } c ? c.AwsProfile : _pendingSignIn ?? Connection?.AwsProfile;
 
     /// <summary>The CLI equivalent of "Sign in with AWS SSO".</summary>
-    public string CliCommand => SignInProfileName is { } p ? $"aws sso login --profile {p}" : string.Empty;
+    public string CliCommand => SignInProfileName is { } p && QuoteCliArg(p) is { } quoted
+        ? $"aws sso login --profile {quoted}"
+        : string.Empty;
+
+    internal static string? QuoteCliArg(string value)
+    {
+        foreach (var c in value)
+        {
+            if (char.IsControl(c))
+            {
+                return null;
+            }
+        }
+
+        if (value.Length == 0 || value[0] == '-')
+        {
+            return QuoteForShell(value);
+        }
+
+        foreach (var c in value)
+        {
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or ':' or '@' or '/' or '-'))
+            {
+                return QuoteForShell(value);
+            }
+        }
+
+        return value;
+    }
+
+    private static string QuoteForShell(string value) =>
+        OperatingSystem.IsWindows()
+            ? "\"" + value.Replace("\"", "\\\"", StringComparison.Ordinal).Replace("%", "%%", StringComparison.Ordinal) + "\""
+            : "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanStartSignIn))]
@@ -311,6 +346,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
 
         var session = _session;
         var refreshSession = session is not null && State == TokenState.SsoExpired;
+        var signInGeneration = ++_signInGeneration;
         var succeeded = false;
         IsSigningIn = true;
         OnPropertyChanged(nameof(CanStartSignIn));
@@ -336,13 +372,21 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            IsSigningIn = false;
+            if (_signInGeneration == signInGeneration)
+            {
+                IsSigningIn = false;
+            }
         }
 
-        if (succeeded)
+        if (succeeded && _signInGeneration == signInGeneration)
         {
             SetOnUi(() =>
             {
+                if (_disposed || _signInGeneration != signInGeneration)
+                {
+                    return;
+                }
+
                 if (_pendingSignIn == profile)
                 {
                     _pendingSignIn = null;
@@ -354,15 +398,22 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
                 SignedIn?.Invoke(this, profile);
             });
         }
-        else
+        else if (_signInGeneration == signInGeneration)
         {
-            SetOnUi(Refresh);
+            SetOnUi(() =>
+            {
+                if (!_disposed)
+                {
+                    Refresh();
+                }
+            });
         }
     }
 
     [RelayCommand]
     public void CancelSignIn()
     {
+        _signInGeneration++;
         CancelAction();
         Prompt.Hide();
         IsSigningIn = false;
@@ -390,6 +441,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         if (_session is not null)
         {
             _session.StatusChanged -= OnStatusChanged;
@@ -402,10 +454,13 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
 
     private void OnStatusChanged(object? sender, TokenStatus status)
     {
-        if (ReferenceEquals(sender, _session) || sender is null)
+        _dispatcher.Post(() =>
         {
-            _dispatcher.Post(() => Apply(status));
-        }
+            if (!_disposed && (ReferenceEquals(sender, _session) || sender is null))
+            {
+                Apply(status);
+            }
+        });
     }
 
     private void UpdateTicker()
@@ -477,7 +532,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
     private async Task RunActionAsync(Func<CancellationToken, Task> action)
     {
         CancelAction();
-        var cts = new CancellationTokenSource();
+        using var cts = new CancellationTokenSource();
         _action = cts;
         IsBusy = true;
         ActionError = null;
@@ -504,13 +559,11 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         {
             SetOnUi(() =>
             {
-                if (ReferenceEquals(_action, cts))
+                if (!_disposed && ReferenceEquals(_action, cts))
                 {
                     _action = null;
                     IsBusy = false;
                 }
-
-                cts.Dispose();
             });
         }
     }

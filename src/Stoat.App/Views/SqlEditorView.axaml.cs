@@ -22,13 +22,15 @@ namespace Stoat.App.Views;
 /// </summary>
 public partial class SqlEditorView : UserControl
 {
-    private static readonly TextDocument Blank = new();
+    private static readonly IReadOnlySet<string> EmptyRelations = new HashSet<string>(StringComparer.Ordinal);
+    private readonly TextDocument _blank = new();
     private readonly SqlColorizer _colorizer = new();
     private readonly SqlGutter _gutter;
     private readonly ConditionalWeakTable<QueryTabViewModel, StrongBox<Vector>> _scroll = [];
     private QueryTabsViewModel? _tabs;
     private QueryTabViewModel? _tab;
     private bool _updatePosted;
+    private bool _viewEventsWired;
 
     public SqlEditorView()
     {
@@ -43,7 +45,7 @@ public partial class SqlEditorView : UserControl
         Editor.Options.EnableHyperlinks = false;
         Editor.Options.EnableEmailHyperlinks = false;
         Editor.Options.HighlightCurrentLine = false;
-        Editor.Document = Blank;
+        Editor.Document = _blank;
         area.TextView.LineTransformers.Add(_colorizer);
         area.TextView.Margin = new Thickness(12, 8, 12, 0);
 
@@ -51,24 +53,8 @@ public partial class SqlEditorView : UserControl
         area.LeftMargins.Insert(0, _gutter);
 
         area.AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
-        area.TextEntered += OnTextEntered;
-        area.Caret.PositionChanged += OnCaretChanged;
-        area.SelectionChanged += OnSelectionChanged;
-        area.TextView.ScrollOffsetChanged += (_, _) => PlacePopup();
-        area.LostFocus += (_, _) => _tabs?.Completion.Close();
         CompletionList.AddHandler(PointerPressedEvent, OnCompletionPressed, RoutingStrategies.Tunnel);
-        CompletionPopup.SizeChanged += (_, _) => PlacePopup();
-        ActualThemeVariantChanged += (_, _) => ApplyTheme();
-
-        // The code font setting changes the editor's font live; the line numbers follow it.
-        Editor.PropertyChanged += (_, e) =>
-        {
-            if (e.Property.Name is nameof(AvaloniaEdit.TextEditor.FontFamily) or nameof(AvaloniaEdit.TextEditor.FontSize))
-            {
-                _gutter.FontFamily = Editor.FontFamily;
-                _gutter.FontSize = Editor.FontSize;
-            }
-        };
+        WireViewEvents(true);
     }
 
     /// <summary>The editor control, for tests.</summary>
@@ -77,7 +63,68 @@ public partial class SqlEditorView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        WireViewEvents(true);
+        _colorizer.Attach(_tab?.Document ?? _blank);
         ApplyTheme();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        WireViewEvents(false);
+        _colorizer.Attach(null);
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void WireViewEvents(bool wire)
+    {
+        if (wire == _viewEventsWired)
+        {
+            return;
+        }
+
+        var area = Editor.TextArea;
+        if (wire)
+        {
+            area.TextEntered += OnTextEntered;
+            area.Caret.PositionChanged += OnCaretChanged;
+            area.SelectionChanged += OnSelectionChanged;
+            area.TextView.ScrollOffsetChanged += OnScrollOffsetChanged;
+            area.LostFocus += OnAreaLostFocus;
+            CompletionPopup.SizeChanged += OnCompletionPopupSizeChanged;
+            ActualThemeVariantChanged += OnThemeVariantChanged;
+            Editor.PropertyChanged += OnEditorPropertyChanged;
+        }
+        else
+        {
+            area.TextEntered -= OnTextEntered;
+            area.Caret.PositionChanged -= OnCaretChanged;
+            area.SelectionChanged -= OnSelectionChanged;
+            area.TextView.ScrollOffsetChanged -= OnScrollOffsetChanged;
+            area.LostFocus -= OnAreaLostFocus;
+            CompletionPopup.SizeChanged -= OnCompletionPopupSizeChanged;
+            ActualThemeVariantChanged -= OnThemeVariantChanged;
+            Editor.PropertyChanged -= OnEditorPropertyChanged;
+        }
+
+        _viewEventsWired = wire;
+    }
+
+    private void OnScrollOffsetChanged(object? sender, EventArgs e) => PlacePopup();
+
+    private void OnAreaLostFocus(object? sender, RoutedEventArgs e) => _tabs?.Completion.Close();
+
+    private void OnCompletionPopupSizeChanged(object? sender, SizeChangedEventArgs e) => PlacePopup();
+
+    private void OnThemeVariantChanged(object? sender, EventArgs e) => ApplyTheme();
+
+    private void OnEditorPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        // The code font setting changes the editor's font live; the line numbers follow it.
+        if (e.Property.Name is nameof(AvaloniaEdit.TextEditor.FontFamily) or nameof(AvaloniaEdit.TextEditor.FontSize))
+        {
+            _gutter.FontFamily = Editor.FontFamily;
+            _gutter.FontSize = Editor.FontSize;
+        }
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -128,9 +175,9 @@ public partial class SqlEditorView : UserControl
         }
 
         _tab = tab;
-        var document = tab?.Document ?? Blank;
+        var document = tab?.Document ?? _blank;
         _colorizer.Attach(document);
-        _colorizer.KnownRelations = _tabs?.Completion.RelationNames(tab?.Connection) ?? new HashSet<string>();
+        _colorizer.KnownRelations = _tabs?.Completion.RelationNames(tab?.Connection) ?? EmptyRelations;
         Editor.Document = document;
         Editor.IsReadOnly = tab is null;
         _gutter.ErrorLine = tab?.ErrorLine;

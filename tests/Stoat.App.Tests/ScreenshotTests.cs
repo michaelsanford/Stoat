@@ -370,7 +370,7 @@ public sealed class ScreenshotTests
             if (!string.IsNullOrWhiteSpace(dir))
             {
                 Directory.CreateDirectory(dir);
-                frame.Save(Path.Combine(dir, $"{name}.png"), new PngBitmapEncoderOptions());
+                frame.Save(Path.Join(dir, $"{name}.png"), new PngBitmapEncoderOptions());
             }
         }
         finally

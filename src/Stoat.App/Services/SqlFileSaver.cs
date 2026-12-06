@@ -47,10 +47,11 @@ public sealed class AvaloniaSqlFileSaver : ISqlFileSaver, IExportSaver
                 return null;
             }
 
+            var safeName = SanitizeFileName(suggestedName, "query");
             var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = "Save SQL",
-                SuggestedFileName = suggestedName + ".sql",
+                SuggestedFileName = safeName + ".sql",
                 DefaultExtension = "sql",
                 FileTypeChoices = [SqlFiles],
                 ShowOverwritePrompt = true,
@@ -62,7 +63,9 @@ public sealed class AvaloniaSqlFileSaver : ISqlFileSaver, IExportSaver
             }
         }
 
-        await File.WriteAllTextAsync(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)).ConfigureAwait(false);
+        await WriteAtomicallyAsync(
+            path,
+            tmp => File.WriteAllTextAsync(tmp, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))).ConfigureAwait(false);
         return path;
     }
 
@@ -76,10 +79,11 @@ public sealed class AvaloniaSqlFileSaver : ISqlFileSaver, IExportSaver
             return null;
         }
 
+        var safeName = SanitizeFileName(suggestedName, "results");
         var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Export results",
-            SuggestedFileName = suggestedName + "." + extension,
+            SuggestedFileName = safeName + "." + extension,
             DefaultExtension = extension,
             FileTypeChoices = [new FilePickerFileType(extension.ToUpperInvariant()) { Patterns = ["*." + extension] }],
             ShowOverwritePrompt = true,
@@ -90,11 +94,66 @@ public sealed class AvaloniaSqlFileSaver : ISqlFileSaver, IExportSaver
         }
 
         // Written on the thread pool: an export of many rows must not block the UI.
-        await Task.Run(async () =>
+        await Task.Run(() => WriteAtomicallyAsync(path, async tmp =>
         {
-            await using var writer = new StreamWriter(path, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            await using var writer = new StreamWriter(tmp, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             await write(writer).ConfigureAwait(false);
-        }).ConfigureAwait(false);
+        })).ConfigureAwait(false);
         return path;
+    }
+
+    private static string SanitizeFileName(string? name, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return fallback;
+        }
+
+        var invalid = Path.GetInvalidFileNameChars();
+        var buffer = new char[name.Length];
+        var len = 0;
+        foreach (var ch in name)
+        {
+            if (ch is not ('/' or '\\') && Array.IndexOf(invalid, ch) < 0)
+            {
+                buffer[len++] = ch;
+            }
+            else if (len > 0 && buffer[len - 1] != '-')
+            {
+                buffer[len++] = '-';
+            }
+        }
+
+        var clean = new string(buffer, 0, len).Trim(' ', '.', '-');
+        return clean.Length > 0 ? clean : fallback;
+    }
+
+    private static async Task WriteAtomicallyAsync(string path, Func<string, Task> writeTemp)
+    {
+        var dir = Path.GetDirectoryName(path);
+        var temp = string.IsNullOrEmpty(dir)
+            ? $"{path}.tmp-{Guid.NewGuid():N}"
+            : Path.Join(dir, $".{Path.GetFileName(path)}.tmp-{Guid.NewGuid():N}");
+        try
+        {
+            await writeTemp(temp).ConfigureAwait(false);
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp))
+            {
+                try
+                {
+                    File.Delete(temp);
+                }
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+            }
+        }
     }
 }
