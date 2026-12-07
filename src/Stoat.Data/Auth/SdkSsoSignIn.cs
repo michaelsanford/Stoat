@@ -102,6 +102,7 @@ public sealed class SdkSsoSignIn : ISsoSignIn, IDisposable
                 }
                 catch (ObjectDisposedException)
                 {
+                    // Dispose raced with the finally block; nothing left to release.
                 }
             }
         }

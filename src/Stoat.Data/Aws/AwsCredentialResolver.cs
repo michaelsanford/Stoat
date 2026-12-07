@@ -119,7 +119,7 @@ public sealed class AwsCredentialResolver : IAwsCredentialResolver
         {
             lookup = _lookup(profileName);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Log.ProfileInvalid(_logger, profileName, ex.GetType().Name);
             throw new AuthException(

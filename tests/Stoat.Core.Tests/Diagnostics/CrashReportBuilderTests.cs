@@ -158,19 +158,7 @@ public sealed class CrashReportBuilderTests
         }
     }
 
-    private static Exception Thrown(Action action)
-    {
-        try
-        {
-            action();
-        }
-        catch (Exception ex)
-        {
-            return ex;
-        }
-
-        throw new InvalidOperationException("Did not throw.");
-    }
+    private static Exception Thrown(Action action) => Assert.ThrowsAny<Exception>(action);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ThrowFromNamedMethod() => throw new InvalidOperationException("named");

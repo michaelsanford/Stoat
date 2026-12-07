@@ -550,7 +550,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
             SetOnUi(() => ActionError = Display.Failure(ex));
         }
 #pragma warning disable CA1031 // Banner actions report any failure inline; a crash would lose tabs and results.
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
 #pragma warning restore CA1031
         {
             SetOnUi(() => ActionError = Display.Failure(ex));

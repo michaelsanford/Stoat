@@ -45,6 +45,7 @@ public sealed record CrashEnvironment(string AppVersion, string OperatingSystem,
         }
         catch (PlatformNotSupportedException)
         {
+            // Home directory is optional; path redaction skips home-path stripping when unavailable.
         }
 
         return new CrashEnvironment(
@@ -203,7 +204,7 @@ public static partial class CrashReportBuilder
                 code = codeOf(exception);
             }
 #pragma warning disable CA1031 // A failing hook must not cost the report.
-            catch (Exception)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
 #pragma warning restore CA1031
             {
                 code = null;
@@ -222,7 +223,7 @@ public static partial class CrashReportBuilder
             return new StackTrace(exception, fNeedFileInfo: true).GetFrames();
         }
 #pragma warning disable CA1031 // Symbol reading can fail in odd ways while the process is dying; frames are optional.
-        catch (Exception)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
 #pragma warning restore CA1031
         {
             return [];

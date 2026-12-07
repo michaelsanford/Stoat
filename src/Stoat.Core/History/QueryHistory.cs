@@ -286,21 +286,18 @@ public sealed class JsonLinesQueryHistoryStore : IQueryHistoryStore, IDisposable
             return (0, false);
         }
 
-        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 64 * 1024, useAsync: true);
-        await using (stream.ConfigureAwait(false))
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 64 * 1024, useAsync: true);
+        var buffer = new byte[64 * 1024];
+        var lines = 0;
+        var last = (byte)'\n';
+        int read;
+        while ((read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
         {
-            var buffer = new byte[64 * 1024];
-            var lines = 0;
-            var last = (byte)'\n';
-            int read;
-            while ((read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
-            {
-                lines += buffer.AsSpan(0, read).Count((byte)'\n');
-                last = buffer[read - 1];
-            }
-
-            return last == (byte)'\n' ? (lines, false) : (lines + 1, true);
+            lines += buffer.AsSpan(0, read).Count((byte)'\n');
+            last = buffer[read - 1];
         }
+
+        return last == (byte)'\n' ? (lines, false) : (lines + 1, true);
     }
 
     /// <summary>Rewrites the file with its newest readable entries; returns how many it kept.</summary>
@@ -311,20 +308,16 @@ public sealed class JsonLinesQueryHistoryStore : IQueryHistoryStore, IDisposable
         var temp = Path.Join(Directory, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
         try
         {
-            var stream = SecureFileSystem.OpenStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, useAsync: true, bufferSize: 64 * 1024);
-            await using (stream.ConfigureAwait(false))
             {
-                var writer = new StreamWriter(stream, Utf8, leaveOpen: true) { NewLine = "\n" };
-                await using (writer.ConfigureAwait(false))
+                await using var stream = SecureFileSystem.OpenStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, useAsync: true, bufferSize: 64 * 1024);
+                await using var writer = new StreamWriter(stream, Utf8, leaveOpen: true) { NewLine = "\n" };
+                foreach (var line in keep)
                 {
-                    foreach (var line in keep)
-                    {
-                        await writer.WriteLineAsync(line).ConfigureAwait(false);
-                    }
-
-                    await writer.FlushAsync().ConfigureAwait(false);
-                    stream.Flush(flushToDisk: true);
+                    await writer.WriteLineAsync(line).ConfigureAwait(false);
                 }
+
+                await writer.FlushAsync().ConfigureAwait(false);
+                stream.Flush(flushToDisk: true);
             }
 
             File.Move(temp, path, overwrite: true);

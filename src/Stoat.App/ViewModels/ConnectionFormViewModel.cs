@@ -816,7 +816,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
                     return;
                 }
 #pragma warning disable CA1031 // Listing failures are shown inline under the field with their real code.
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OutOfMemoryException)
 #pragma warning restore CA1031
                 {
                     if (cts.IsCancellationRequested || !ReferenceEquals(_clusterLoad, cts))
@@ -953,7 +953,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
             result = new ConnectionTestResult(false, null, ex.Code, ex.Message, null);
         }
 #pragma warning disable CA1031 // The test reports any failure inline with its type as the code.
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
 #pragma warning restore CA1031
         {
             result = new ConnectionTestResult(false, null, ex.GetType().Name, ex.Message, null);

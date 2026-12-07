@@ -403,7 +403,7 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
                     return;
                 }
 #pragma warning disable CA1031 // Any listing failure is shown inline with its real code, never as a dialog.
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OutOfMemoryException)
 #pragma warning restore CA1031
                 {
                     if (cts.IsCancellationRequested || !ReferenceEquals(_clusterLoad, cts) || _disposed)

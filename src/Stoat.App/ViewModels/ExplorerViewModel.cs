@@ -424,6 +424,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException)
         {
+            // Cancelled because the catalogue was invalidated or retired.
         }
         catch (Exception ex) when (ex is IntrospectionException or AuthException)
         {
@@ -499,6 +500,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException)
         {
+            // Filter changed or cleared while background loading was in flight.
         }
         catch (Exception ex) when (ex is IntrospectionException or AuthException)
         {

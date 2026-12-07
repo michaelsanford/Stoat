@@ -89,7 +89,7 @@ public sealed class DsqlConnectionTester : IConnectionTester
                 _logger,
                 connection.Id,
                 (long)probe.Latency.TotalMilliseconds,
-                probe.SessionReadOnlyVerified switch { true => "verified", false => "unavailable", null => "not requested" });
+                probe.SessionReadOnlyVerified is { } readOnlyVerified ? (readOnlyVerified ? "verified" : "unavailable") : "not requested");
 
             var hint = probe.SessionReadOnlyVerified == false
                 ? "Session-level read-only is not available; Stoat will run each statement in a read-only transaction."

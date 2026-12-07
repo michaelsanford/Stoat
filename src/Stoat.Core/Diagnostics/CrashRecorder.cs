@@ -61,7 +61,7 @@ public sealed class CrashRecorder
                 var report = CrashReportBuilder.Build(exception, kind, source, _time.GetUtcNow(), _environment(), _codeOf);
                 return _store.Write(report);
             }
-            catch (Exception)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 return null;
             }

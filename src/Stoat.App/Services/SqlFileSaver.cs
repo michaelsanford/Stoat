@@ -147,11 +147,9 @@ public sealed class AvaloniaSqlFileSaver : ISqlFileSaver, IExportSaver
                 {
                     File.Delete(temp);
                 }
-                catch (IOException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                }
-                catch (UnauthorizedAccessException)
-                {
+                    // Best-effort temp-file cleanup; a locked or already-removed file is harmless.
                 }
             }
         }

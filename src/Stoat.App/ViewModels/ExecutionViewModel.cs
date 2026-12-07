@@ -422,14 +422,8 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
     internal void Tick()
     {
         var now = _time.GetTimestamp();
-        foreach (var tab in _running.Keys)
+        foreach (var run in _running.Keys.Select(static tab => tab.Run).OfType<QueryRunViewModel>().Where(static r => r.IsRunning))
         {
-            var run = tab.Run;
-            if (run is null || !run.IsRunning)
-            {
-                continue;
-            }
-
             run.Elapsed = _time.GetElapsedTime(run.StartedTimestamp, now);
         }
 

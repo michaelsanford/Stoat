@@ -49,16 +49,10 @@ public class FakeDsql : DispatchProxy
         }
     }
 
-    private static Task<T> Run<T>(Func<T> f)
+    private static async Task<T> Run<T>(Func<T> f)
     {
-        try
-        {
-            return Task.FromResult(f());
-        }
-        catch (Exception ex)
-        {
-            return Task.FromException<T>(ex);
-        }
+        await Task.CompletedTask;
+        return f();
     }
 
     private async Task<GetClusterResponse> GetAsync(GetClusterRequest request)

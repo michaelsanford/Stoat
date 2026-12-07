@@ -16,16 +16,7 @@ internal static class OneThread
         {
             using var context = new PumpContext();
             SynchronizationContext.SetSynchronizationContext(context);
-            Task task;
-            try
-            {
-                task = body();
-            }
-            catch (Exception ex)
-            {
-                outcome.SetException(ex);
-                return;
-            }
+            var task = InvokeAsync(body);
 
             task.ContinueWith(_ => context.Complete(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             context.RunUntilComplete();
@@ -49,6 +40,8 @@ internal static class OneThread
         thread.Start();
         return outcome.Task;
     }
+
+    private static async Task InvokeAsync(Func<Task> body) => await body();
 
     private sealed class PumpContext : SynchronizationContext, IDisposable
     {

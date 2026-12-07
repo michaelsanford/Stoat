@@ -168,7 +168,7 @@ public sealed class AwsCredentialResolverTests
     public async Task AssumeRoleWrappingSsoConfiguresUnderlyingSsoCredentials()
     {
         var sso = new SimulatedSsoCredentials(_ => Task.FromResult(SimulatedSsoCredentials.Fresh()));
-        var role = new AssumeRoleAWSCredentials(sso, "arn:aws:iam::123456789012:role/Admin", "stoat-test");
+        using var role = new AssumeRoleAWSCredentials(sso, "arn:aws:iam::123456789012:role/Admin", "stoat-test");
         var resolver = new AwsCredentialResolver(_ => new CredentialLookup(true, role), _logger);
 
         await resolver.ResolveAsync("role-sso", allowInteractiveSignIn: false, Ct);

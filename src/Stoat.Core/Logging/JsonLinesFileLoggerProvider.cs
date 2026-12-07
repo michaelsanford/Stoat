@@ -129,11 +129,9 @@ public sealed class JsonLinesFileLoggerProvider : ILoggerProvider, IAsyncDisposa
         {
             await _writerLoop.WaitAsync(DrainTimeout).ConfigureAwait(false);
         }
-        catch (TimeoutException)
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException or IOException or UnauthorizedAccessException)
         {
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or IOException or UnauthorizedAccessException)
-        {
+            // Best-effort drain on shutdown; do not block or fail disposal.
         }
     }
 
@@ -310,22 +308,26 @@ public sealed class JsonLinesFileLoggerProvider : ILoggerProvider, IAsyncDisposa
         while (true)
         {
             var stream = SecureFileSystem.OpenStream(FilePathFor(_day, _index), FileMode.Append, FileAccess.Write, FileShare.Read, useAsync: false);
+            var kept = false;
             try
             {
-                if (stream.Length == 0 || stream.Length + nextBytes <= _options.MaxFileBytes)
+                var length = stream.Length;
+                if (length == 0 || length + nextBytes <= _options.MaxFileBytes)
                 {
                     _stream = stream;
-                    _size = stream.Length;
+                    _size = length;
+                    kept = true;
                     break;
                 }
             }
-            catch
+            finally
             {
-                stream.Dispose();
-                throw;
+                if (!kept)
+                {
+                    stream.Dispose();
+                }
             }
 
-            stream.Dispose();
             _index++;
         }
 
@@ -410,6 +412,7 @@ public sealed class JsonLinesFileLoggerProvider : ILoggerProvider, IAsyncDisposa
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // Closing a broken log stream must not surface during shutdown or rollover.
         }
 
         _stream = null;

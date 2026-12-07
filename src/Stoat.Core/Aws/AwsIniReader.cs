@@ -65,10 +65,11 @@ internal static class AwsIniReader
         var lineNumber = 0;
 
         var span = text.AsSpan();
-        foreach (var range in span.Split('\n'))
+        var lines = span.Split('\n');
+        while (lines.MoveNext())
         {
             lineNumber++;
-            var line = span[range];
+            var line = span[lines.Current];
             if (!line.IsEmpty && line[^1] == '\r')
             {
                 line = line[..^1];

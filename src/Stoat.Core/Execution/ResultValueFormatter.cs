@@ -373,6 +373,7 @@ public static class ResultValueFormatter
                 var reader = new Utf8JsonReader(buffer[..count]);
                 while (reader.Read())
                 {
+                    // Consume every token to validate the entire JSON payload.
                 }
 
                 return true;

@@ -386,15 +386,11 @@ public sealed partial class CommandPaletteViewModel : ObservableObject
 
     private void BuildObjects(string query)
     {
-        var querySpan = query.AsSpan();
-        var matches = new List<(PaletteObject Object, int Score)>();
-        foreach (var o in _objects())
-        {
-            if (ScoreObject(o, querySpan) is { } score)
-            {
-                matches.Add((o, score));
-            }
-        }
+        var matches = _objects()
+            .Select(o => (Object: o, Score: ScoreObject(o, query.AsSpan())))
+            .Where(static m => m.Score.HasValue)
+            .Select(static m => (m.Object, Score: m.Score!.Value))
+            .ToList();
 
         matches.Sort(static (a, b) =>
         {

@@ -119,6 +119,7 @@ public static class ReducedMotion
             }
             catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
             {
+                // Process already exited or cannot be killed after timing out.
             }
 
             return null;

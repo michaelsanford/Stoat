@@ -81,7 +81,7 @@ public sealed class CrashReportStore : ICrashReportStore
                     return path;
                 }
             }
-            catch (Exception)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 // Nowhere left to report to.
             }
@@ -123,7 +123,7 @@ public sealed class CrashReportStore : ICrashReportStore
 
                 return result;
             }
-            catch (Exception)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 return [];
             }
@@ -164,7 +164,7 @@ public sealed class CrashReportStore : ICrashReportStore
                     SecureFileSystem.TryDeleteTempFile(temp);
                 }
             }
-            catch (Exception)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 // Offered again next time; harmless.
             }
@@ -190,11 +190,9 @@ public sealed class CrashReportStore : ICrashReportStore
             {
                 File.Delete(old);
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-            }
-            catch (UnauthorizedAccessException)
-            {
+                // Old report may be open in an editor; rotation retries on the next write.
             }
         }
     }
@@ -243,14 +241,15 @@ public sealed class CrashReportStore : ICrashReportStore
         var prefix = name + ": ";
         var span = text.AsSpan();
         var lineIndex = 0;
-        foreach (var range in span.Split('\n'))
+        var lines = span.Split('\n');
+        while (lines.MoveNext())
         {
             if (lineIndex++ >= 12)
             {
                 break;
             }
 
-            var line = span[range];
+            var line = span[lines.Current];
             if (line.StartsWith(prefix.AsSpan(), StringComparison.Ordinal))
             {
                 return line[prefix.Length..].TrimEnd('\r').ToString();

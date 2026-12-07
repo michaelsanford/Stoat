@@ -627,12 +627,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         var wasActive = Connections.Active?.Connection.Id == result.Id;
         var item = await Connections.SaveAsync(result);
-        foreach (var tab in Queries.Tabs)
+        foreach (var tab in Queries.Tabs.Where(t => t.Connection?.Id == result.Id))
         {
-            if (tab.Connection?.Id == result.Id)
-            {
-                tab.UpdateConnection(item.Connection);
-            }
+            tab.UpdateConnection(item.Connection);
         }
 
         Execution.OnConnectionUpdated(item.Connection);
@@ -784,6 +781,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
         catch (ObjectDisposedException)
         {
+            // Host was already retired or disposed during shutdown.
         }
     }
 

@@ -195,21 +195,15 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
                 }
 
                 // Schemas with no visible tables (including ones whose tables were all dropped) become empty.
-                foreach (var s in _schemas ?? [])
+                foreach (var s in (_schemas ?? []).Where(s => !present.Contains(s.Name)))
                 {
-                    if (!present.Contains(s.Name))
-                    {
-                        _tables[s.Name] = [];
-                        present.Add(s.Name);
-                    }
+                    _tables[s.Name] = [];
+                    present.Add(s.Name);
                 }
 
-                foreach (var existing in _tables.Keys.ToArray())
+                foreach (var existing in _tables.Keys.Where(k => !present.Contains(k)).ToArray())
                 {
-                    if (!present.Contains(existing))
-                    {
-                        _tables[existing] = [];
-                    }
+                    _tables[existing] = [];
                 }
             },
             cancellationToken);
@@ -254,13 +248,9 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
             _lifetime = new CancellationTokenSource();
         }
 
-        try
+        using (oldLifetime)
         {
             oldLifetime.Cancel();
-        }
-        finally
-        {
-            oldLifetime.Dispose();
         }
 
         RaiseChanged();
@@ -285,13 +275,9 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
             _generation++;
         }
 
-        try
+        using (lifetime)
         {
             lifetime.Cancel();
-        }
-        finally
-        {
-            lifetime.Dispose();
         }
 
         if (old is not null)
@@ -302,13 +288,9 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
 
     private static void Retire(ISchemaIntrospector? introspector, CancellationTokenSource lifetime)
     {
-        try
+        using (lifetime)
         {
             lifetime.Cancel();
-        }
-        finally
-        {
-            lifetime.Dispose();
         }
 
         if (introspector is not null)
@@ -324,9 +306,10 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
             await introspector.DisposeAsync().ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // Disposal of a retired introspector must never surface.
-        catch (Exception)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
 #pragma warning restore CA1031
         {
+            // Disposal of a retired introspector must never surface.
         }
     }
 
@@ -393,7 +376,7 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
             result = await Task.Run(() => load(introspector, lifetime), lifetime).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // Handed to every waiter through the completion source.
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
 #pragma warning restore CA1031
         {
             failure = ex;
@@ -438,9 +421,10 @@ public sealed class SchemaCatalog : IAsyncDisposable, Sql.ISchemaSnapshot
             Changed?.Invoke(this, EventArgs.Empty);
         }
 #pragma warning disable CA1031 // Listener exceptions must never break catalog operations or crash background loads.
-        catch (Exception)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
 #pragma warning restore CA1031
         {
+            // Listener exceptions must never break catalog operations or crash background loads.
         }
     }
 }

@@ -154,13 +154,9 @@ public sealed class AwsConfigFileSource : IAwsConfigSource
         }
 
         _debouncer.Dispose();
-        try
+        using (_disposeCts)
         {
             _disposeCts.Cancel();
-        }
-        finally
-        {
-            _disposeCts.Dispose();
         }
 
         // Wait briefly for any in-flight reload using _gate to finish before disposing _gate.
@@ -197,9 +193,10 @@ public sealed class AwsConfigFileSource : IAwsConfigSource
             await ReloadAsync(cancellationToken).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // The watcher path must never throw: cancellation, disposal and subscriber errors are dropped.
-        catch (Exception)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
 #pragma warning restore CA1031
         {
+            // The watcher path must never throw: cancellation, disposal and subscriber errors are dropped.
         }
     }
 
@@ -226,20 +223,17 @@ public sealed class AwsConfigFileSource : IAwsConfigSource
             try
             {
                 // Share everything so an editor that is writing or replacing the file is not blocked by us.
-                var stream = new FileStream(
+                await using var stream = new FileStream(
                     path,
                     FileMode.Open,
                     FileAccess.Read,
                     FileShare.ReadWrite | FileShare.Delete,
                     4096,
                     useAsync: true);
-                await using (stream.ConfigureAwait(false))
-                {
-                    var text = await Settings.SecureFileSystem
-                        .ReadTextBoundedAsync(stream, MaxConfigFileBytes, detectEncodingFromByteOrderMarks: true, cancellationToken)
-                        .ConfigureAwait(false);
-                    return (text, null);
-                }
+                var text = await Settings.SecureFileSystem
+                    .ReadTextBoundedAsync(stream, MaxConfigFileBytes, detectEncodingFromByteOrderMarks: true, cancellationToken)
+                    .ConfigureAwait(false);
+                return (text, null);
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
@@ -421,9 +415,10 @@ public sealed class AwsConfigFileSource : IAwsConfigSource
             action();
         }
 #pragma warning disable CA1031 // Watcher callbacks run on runtime threads; an exception there would crash the process.
-        catch (Exception)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
 #pragma warning restore CA1031
         {
+            // Watcher callbacks run on runtime threads; non-fatal errors are dropped.
         }
     }
 }

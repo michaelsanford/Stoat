@@ -151,13 +151,9 @@ public sealed class TokenSession : ITokenSession
             CancelTimer(ref _expiryTimer);
         }
 
-        try
+        using (_disposeCts)
         {
             _disposeCts.Cancel();
-        }
-        finally
-        {
-            _disposeCts.Dispose();
         }
 
         return ValueTask.CompletedTask;
@@ -392,7 +388,7 @@ public sealed class TokenSession : ITokenSession
         {
             StatusChanged?.Invoke(this, status);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             TokenSessionLog.HandlerFailed(_logger, ex, Connection.Id);
         }

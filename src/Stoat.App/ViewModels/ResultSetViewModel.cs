@@ -372,15 +372,9 @@ public sealed partial class ResultSetViewModel : ObservableObject
             {
                 var x = rows[a][column];
                 var y = rows[b][column];
-                int cmp;
-                if (x is null || y is null)
-                {
-                    cmp = (x is null ? 1 : 0) - (y is null ? 1 : 0);
-                }
-                else
-                {
-                    cmp = sign * ResultValueFormatter.Compare(x, y, kind);
-                }
+                var cmp = x is null || y is null
+                    ? (x is null ? 1 : 0) - (y is null ? 1 : 0)
+                    : sign * ResultValueFormatter.Compare(x, y, kind);
 
                 return cmp != 0 ? cmp : a.CompareTo(b);
             });

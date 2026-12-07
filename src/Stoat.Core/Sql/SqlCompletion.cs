@@ -337,8 +337,9 @@ public static class SqlCompletion
         }
 
         var items = new List<Ranked>();
-        foreach (var column in detail.Columns)
+        for (var i = 0; i < detail.Columns.Count; i++)
         {
+            var column = detail.Columns[i];
             if (TryMatch(column.Name, prefix, out var at, out var cls))
             {
                 items.Add(new Ranked(ColumnItem(schema, table, column, at, prefix.Length), cls));
@@ -450,8 +451,9 @@ public static class SqlCompletion
                 Keywords(prefix), replaceStart, replaceLength, prefix, CompletionContext.General, "columns, functions and keywords", missing, needsSchemas);
         }
 
-        foreach (var f in SqlKeywords.Functions)
+        for (var i = 0; i < SqlKeywords.Functions.Count; i++)
         {
+            var f = SqlKeywords.Functions[i];
             if (TryMatch(f.Name, prefix, out var fAt, out var fCls))
             {
                 items.Add(new Ranked(
@@ -460,17 +462,7 @@ public static class SqlCompletion
             }
         }
 
-        var lowerKeywords = IsLowerPrefix(prefix);
-        foreach (var k in SqlKeywords.Keywords)
-        {
-            if (TryMatch(k, prefix, out var kAt, out var kCls))
-            {
-                var text = lowerKeywords ? k : k.ToUpperInvariant();
-                items.Add(new Ranked(
-                    new CompletionItem(CompletionKind.Keyword, text, text, string.Empty, "keyword", kAt, kAt >= 0 ? prefix.Length : 0),
-                    kCls));
-            }
-        }
+        AddMatchingKeywords(items, prefix);
 
         return Result(items, replaceStart, replaceLength, prefix, CompletionContext.General, "columns, functions and keywords", [], false);
     }
@@ -478,9 +470,17 @@ public static class SqlCompletion
     private static IReadOnlyList<CompletionItem> Keywords(string prefix)
     {
         var items = new List<Ranked>();
+        AddMatchingKeywords(items, prefix);
+
+        return Sort(items);
+    }
+
+    private static void AddMatchingKeywords(List<Ranked> items, string prefix)
+    {
         var lowerKeywords = IsLowerPrefix(prefix);
-        foreach (var k in SqlKeywords.Keywords)
+        for (var i = 0; i < SqlKeywords.Keywords.Count; i++)
         {
+            var k = SqlKeywords.Keywords[i];
             if (TryMatch(k, prefix, out var at, out var cls))
             {
                 var text = lowerKeywords ? k : k.ToUpperInvariant();
@@ -489,8 +489,6 @@ public static class SqlCompletion
                     cls));
             }
         }
-
-        return Sort(items);
     }
 
     private static bool IsLowerPrefix(string prefix) =>
