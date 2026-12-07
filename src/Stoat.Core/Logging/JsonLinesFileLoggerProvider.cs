@@ -307,27 +307,22 @@ public sealed class JsonLinesFileLoggerProvider : ILoggerProvider, IAsyncDisposa
         SecureFileSystem.CreateDirectory(Directory);
         while (true)
         {
-            var stream = SecureFileSystem.OpenStream(FilePathFor(_day, _index), FileMode.Append, FileAccess.Write, FileShare.Read, useAsync: false);
-            var kept = false;
-            try
+            var path = FilePathFor(_day, _index);
+            var info = new FileInfo(path);
+            if (info.Exists && info.Length > 0 && info.Length + nextBytes > _options.MaxFileBytes)
             {
-                var length = stream.Length;
-                if (length == 0 || length + nextBytes <= _options.MaxFileBytes)
-                {
-                    _stream = stream;
-                    _size = length;
-                    kept = true;
-                    break;
-                }
-            }
-            finally
-            {
-                if (!kept)
-                {
-                    stream.Dispose();
-                }
+                _index++;
+                continue;
             }
 
+            _stream = SecureFileSystem.OpenStream(path, FileMode.Append, FileAccess.Write, FileShare.Read, useAsync: false);
+            _size = _stream.Length;
+            if (_size == 0 || _size + nextBytes <= _options.MaxFileBytes)
+            {
+                break;
+            }
+
+            CloseStream();
             _index++;
         }
 
