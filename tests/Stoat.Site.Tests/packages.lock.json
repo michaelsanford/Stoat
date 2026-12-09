@@ -4,9 +4,9 @@
     "net11.0": {
       "AngleSharp": {
         "type": "Direct",
-        "requested": "[1.11.0, )",
-        "resolved": "1.11.0",
-        "contentHash": "1wEWfvt74q9RNAgWYLC9lfS1rT/CNfFw2rvjLJTaZEKRJ3qf35iTbwjH15VTQDwv48CjekHQIcVbxuD/GSiWcQ=="
+        "requested": "[1.11.1, )",
+        "resolved": "1.11.1",
+        "contentHash": "BskcFc5NYE33WUoUQyL3xOimeaWRlkV7pSdEfgVal20l9qoS/L1dwDBxug9nGVzWk7FF68HPtHWD6XgjrK1x3w=="
       },
       "coverlet.MTP": {
         "type": "Direct",
@@ -181,7 +181,7 @@
       },
       "Microsoft.Extensions.DependencyInjection": {
         "type": "CentralTransitive",
-        "requested": "[11.0.0, )",
+        "requested": "[11.0.1, )",
         "resolved": "10.0.14",
         "contentHash": "2LzcuVjemeXR+WdY9wGIr8iGb7fYsDAit+IScxXX2XJnX0b++mWcE/WO6fEGIqhdMfSQM2ZS5JGMHYZix7YXZg=="
       }
