@@ -200,4 +200,63 @@ public sealed class AwsCredentialResolverTests
         Assert.DoesNotContain("test-access-key", _logger.AllText, StringComparison.Ordinal);
         Assert.DoesNotContain("test-secret-key", _logger.AllText, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task ProfileFoundWithNullCredentialsIsInvalidProfile()
+    {
+        var resolver = new AwsCredentialResolver(_ => new CredentialLookup(true, null), _logger);
+
+        var ex = await Assert.ThrowsAsync<AuthException>(() => resolver.ResolveAsync("broken", Ct));
+
+        Assert.Equal(AuthFailureKind.ProfileNotFound, ex.Kind);
+        Assert.Equal(AuthCodes.InvalidProfile, ex.Code);
+    }
+
+    [Fact]
+    public void OnVerificationLogsWhenBrowserRefusesToOpen()
+    {
+        var prompt = new FakePrompt();
+        var browser = new FakeBrowser { Result = false };
+
+        AwsCredentialResolver.OnVerification(
+            new SsoVerificationArguments
+            {
+                UserCode = "ABCD-EFGH",
+                VerificationUri = "https://device.sso.us-east-1.amazonaws.com/",
+            },
+            "dev",
+            prompt,
+            browser,
+            _logger);
+
+        Assert.Single(prompt.Shown);
+        Assert.Single(browser.Opened);
+        Assert.Contains("dev", _logger.AllText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task InvalidateUnknownProfileIsNoOpAndDeepAssumeRoleChainStopsSafely()
+    {
+        var calls = 0;
+        var resolver = new AwsCredentialResolver(
+            _ =>
+            {
+                calls++;
+                return new CredentialLookup(true, new BasicAWSCredentials("k", "s"));
+            },
+            _logger);
+
+        _ = await resolver.ResolveAsync("dev", Ct);
+        resolver.Invalidate("other");
+        _ = await resolver.ResolveAsync("dev", Ct);
+        Assert.Equal(1, calls);
+
+        AWSCredentials chain = new BasicAWSCredentials("k", "s");
+        for (var i = 0; i < 10; i++)
+        {
+            chain = new AssumeRoleAWSCredentials(chain, $"arn:aws:iam::111122223333:role/R{i}", $"s{i}");
+        }
+
+        Assert.Null(AwsCredentialsHelper.FindSsoCredentials(chain));
+    }
 }

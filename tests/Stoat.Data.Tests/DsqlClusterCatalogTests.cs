@@ -16,6 +16,8 @@ public class FakeDsql : DispatchProxy
 
     public Func<GetClusterRequest, GetClusterResponse> Get { get; set; } = r => new GetClusterResponse { Identifier = r.Identifier };
 
+    public Func<GetClusterRequest, Task<GetClusterResponse>>? GetTask { get; set; }
+
     public ConcurrentQueue<string?> ListTokens { get; } = new();
 
     public int Disposed { get; private set; }
@@ -65,6 +67,11 @@ public class FakeDsql : DispatchProxy
 
         try
         {
+            if (GetTask is not null)
+            {
+                return await GetTask(request);
+            }
+
             await Task.Delay(5);
             return Get(request);
         }
@@ -250,5 +257,84 @@ public sealed class DsqlClusterCatalogTests
         using var catalog = Catalog(client);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => catalog.ListAsync("dev", Region, cts.Token));
+    }
+
+    [Fact]
+    public async Task RepeatedNextTokenStopsPaginationLoop()
+    {
+        var (client, fake) = FakeDsql.Create();
+        fake.List = r => r.NextToken switch
+        {
+            null => new ListClustersResponse { Clusters = [Summary(A)], NextToken = "same" },
+            "same" => new ListClustersResponse { Clusters = [Summary(B)], NextToken = "same" },
+            _ => new ListClustersResponse(),
+        };
+        using var catalog = Catalog(client);
+
+        var clusters = await catalog.ListAsync("dev", Region, Ct);
+
+        Assert.Equal([A, B], clusters.Select(c => c.Id));
+        Assert.Equal([null, "same"], fake.ListTokens);
+    }
+
+    [Fact]
+    public async Task CredentialRotationDefersDisposalUntilInFlightCallFinishes()
+    {
+        var (client1, fake1) = FakeDsql.Create();
+        var (client2, _) = FakeDsql.Create();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        fake1.List = _ => new ListClustersResponse { Clusters = [Summary(A)] };
+        fake1.GetTask = async r =>
+        {
+            started.TrySetResult();
+            await release.Task;
+            return new GetClusterResponse { Identifier = r.Identifier };
+        };
+
+        var created = 0;
+        using var catalog = new DsqlClusterCatalog(_resolver, _logger, (_, _) => Interlocked.Increment(ref created) == 1 ? client1 : client2);
+
+        var inflight = catalog.ListAsync("dev", Region, Ct);
+        await started.Task;
+
+        // Swap credentials while client1 still has an active lease.
+        _resolver.Credentials = new BasicAWSCredentials("test-access-key-2", "test-secret-key-2");
+        await catalog.ListAsync("dev", Region, Ct);
+        Assert.Equal(0, fake1.Disposed);
+
+        release.SetResult();
+        await inflight;
+        Assert.Equal(1, fake1.Disposed);
+    }
+
+    [Fact]
+    public async Task DisposeDefersUntilInFlightCallFinishesAndIsIdempotent()
+    {
+        var (client, fake) = FakeDsql.Create();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        fake.List = _ => new ListClustersResponse { Clusters = [Summary(A)] };
+        fake.GetTask = async r =>
+        {
+            started.TrySetResult();
+            await release.Task;
+            return new GetClusterResponse { Identifier = r.Identifier };
+        };
+
+        var catalog = Catalog(client);
+        var inflight = catalog.ListAsync("dev", Region, Ct);
+        await started.Task;
+
+        catalog.Dispose();
+        catalog.Dispose();
+        Assert.Equal(0, fake.Disposed);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => catalog.ListAsync("dev", Region, Ct));
+
+        release.SetResult();
+        await inflight;
+        Assert.Equal(1, fake.Disposed);
     }
 }

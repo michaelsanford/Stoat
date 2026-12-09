@@ -66,7 +66,22 @@ public sealed class StatementShapeTests
     [InlineData("SHOW transaction_read_only")]
     [InlineData("SELECT current_setting('transaction_read_only')")]
     [InlineData("DISCARD PLANS")]
+    [InlineData("-- comment only")]
+    [InlineData("")]
     public void AllowsHarmlessStatements(string statement) => Assert.False(StatementShape.CouldLeaveReadOnly(statement));
+
+    [Theory]
+    [InlineData("DELETE FROM pg_settings WHERE name = 'transaction_read_only'")]
+    [InlineData("SET \"transaction_read_only\" = off")]
+    public void DetectsAdditionalReadOnlyEscapes(string statement) => Assert.True(StatementShape.CouldLeaveReadOnly(statement));
+
+    [Fact]
+    public void FirstWordAndUtilityTagHandleEmptyAndForeignTable()
+    {
+        Assert.Equal(string.Empty, StatementShape.FirstWord("-- only comment"));
+        Assert.Equal(string.Empty, StatementShape.UtilityTag("-- only comment"));
+        Assert.Equal("CREATE FOREIGN TABLE", StatementShape.UtilityTag("CREATE FOREIGN TABLE t (id int)"));
+    }
 
     [Theory]
     [InlineData("SELECT * FROM generate_series(1, 100000)", true)]

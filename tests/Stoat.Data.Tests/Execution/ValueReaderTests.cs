@@ -176,4 +176,24 @@ public sealed class ValueReaderTests
         Assert.Null(ValueReader.ParseBytea("\\400"));
         Assert.Equal("--01:00:00", ValueReader.Parse("interval", "--01:00:00"));
     }
+
+    [Theory]
+    [InlineData("int8", "not-a-number")]
+    [InlineData("float8", "not-a-float")]
+    [InlineData("bool", "maybe")]
+    [InlineData("uuid", "not-a-uuid")]
+    [InlineData("date", "not-a-date")]
+    [InlineData("time", "not-a-time")]
+    [InlineData("timestamptz", "not-a-ts")]
+    [InlineData("interval", "")]
+    [InlineData("interval", "   ")]
+    [InlineData("interval", "00:00:60")]
+    [InlineData("interval", "00:00:01.12345678")]
+    [InlineData("interval", "00:00:01.1.2")]
+    [InlineData("interval", "9999999999999 days")]
+    [InlineData("bytea", "\\xZZZZ")]
+    [InlineData("bytea", "abc\u0080")]
+    [InlineData("bytea", "\\12")]
+    public void UnparseableTypedValuesFallBackToText(string type, string text) =>
+        Assert.Equal(text, ValueReader.Parse(type, text));
 }

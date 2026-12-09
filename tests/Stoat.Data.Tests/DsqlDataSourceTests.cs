@@ -74,11 +74,24 @@ public sealed class DsqlDataSourceTests
     [InlineData("a.dsql.us-east-1.on.aws,b.dsql.us-east-1.on.aws", "us-east-1")]
     [InlineData("a.dsql.us-east-1.on.aws:5432", "us-east-1")]
     [InlineData("/tmp/pgsock", "us-east-1")]
+    [InlineData("host\\path", "us-east-1")]
+    [InlineData("bad host", "us-east-1")]
+    [InlineData("a.dsql.us-east-1.on.aws", "")]
+    [InlineData("a.dsql.us-east-1.on.aws", "us east-1")]
     [InlineData("a.dsql.us-east-1.on.aws", "us-east-1\n")]
     public void UnsafeHostOrRegionIsRejected(string host, string region)
     {
         var profile = Profiles.Create(endpoint: host) with { Region = region };
         Assert.Throws<ArgumentException>(() => DsqlDataSourceFactory.CreateSettings(profile, pooling: true));
+    }
+
+    [Fact]
+    public void OverlongOrBlankHostIsRejected()
+    {
+        var profile = Profiles.Create(endpoint: new string('a', 254));
+        Assert.Throws<ArgumentException>(() => DsqlDataSourceFactory.CreateSettings(profile, pooling: true));
+        Assert.Throws<ArgumentException>(() => DsqlDataSourceFactory.ValidateHostAndRegion("", "us-east-1"));
+        Assert.Throws<ArgumentException>(() => DsqlDataSourceFactory.ValidateHostAndRegion("   ", "us-east-1"));
     }
 
     [Fact]
@@ -144,6 +157,23 @@ public sealed class DsqlDataSourceTests
             await dataSource.OpenConnectionAsync(TestContext.Current.CancellationToken));
 
         Assert.Same(expected, actual);
+    }
+
+    [Fact]
+    public void ClearPoolAndSyncDisposeWorkWithoutOpeningConnections()
+    {
+        using var dataSource = Create(Profiles.Create(readOnly: true));
+
+        dataSource.ClearPool();
+        dataSource.RecordSessionReadOnly(verified: true);
+        Assert.Equal(ReadOnlyEnforcement.Session, dataSource.ReadOnlyEnforcement);
+
+        dataSource.RecordSessionReadOnly(verified: false);
+        Assert.Equal(ReadOnlyEnforcement.PerTransaction, dataSource.ReadOnlyEnforcement);
+
+        // Sticky: once PerTransaction, a subsequent verification cannot flip back to Session.
+        dataSource.RecordSessionReadOnly(verified: true);
+        Assert.Equal(ReadOnlyEnforcement.PerTransaction, dataSource.ReadOnlyEnforcement);
     }
 
     private sealed class FailingTokenSession(ConnectionProfile connection, Exception failure) : ITokenSession

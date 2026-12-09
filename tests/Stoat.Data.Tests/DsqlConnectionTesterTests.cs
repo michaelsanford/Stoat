@@ -232,4 +232,33 @@ public sealed class DsqlConnectionTesterTests
 
         await Task.CompletedTask;
     }
+
+    [Fact]
+    public void MapsRemainingSqlStatesNpgsqlFallbackAndGenericFailure()
+    {
+        var profile = Profiles.Create();
+
+        var dbMissing = DsqlConnectionTester.MapFailure(new PostgresException("no db", "FATAL", "FATAL", "3D000"), profile);
+        Assert.Equal("3D000", dbMissing.Code);
+        Assert.Contains("postgres", dbMissing.Hint, StringComparison.Ordinal);
+
+        var tooMany = DsqlConnectionTester.MapFailure(new PostgresException("too many", "FATAL", "FATAL", "53300"), profile);
+        Assert.Equal("53300", tooMany.Code);
+        Assert.Contains("too many connections", tooMany.Hint, StringComparison.Ordinal);
+
+        var unknownSql = DsqlConnectionTester.MapFailure(new PostgresException("odd", "ERROR", "ERROR", "99999"), profile);
+        Assert.Equal("99999", unknownSql.Code);
+        Assert.Null(unknownSql.Hint);
+
+        var npgsqlSecret = DsqlConnectionTester.MapFailure(new NpgsqlException("connect failed with PASSWORD 'secret-pw'"), profile);
+        Assert.Equal(DsqlConnectionTester.CodeConnectionFailed, npgsqlSecret.Code);
+        Assert.DoesNotContain("secret-pw", npgsqlSecret.Message, StringComparison.Ordinal);
+
+        var authUnknown = DsqlConnectionTester.MapFailure(new AuthException(AuthFailureKind.Unknown, "Odd", "odd"), profile);
+        Assert.Equal("Odd", authUnknown.Code);
+        Assert.Null(authUnknown.Hint);
+
+        var generic = DsqlConnectionTester.MapFailure(new InvalidOperationException("unexpected"), profile);
+        Assert.Equal(AuthCodes.Unknown, generic.Code);
+    }
 }

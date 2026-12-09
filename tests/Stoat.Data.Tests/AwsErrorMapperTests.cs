@@ -99,4 +99,30 @@ public sealed class AwsErrorMapperTests
 
         Assert.Same(original, AwsErrorMapper.Map(new AggregateException(original), "dev"));
     }
+
+    [Fact]
+    public void MapsAssumeRoleFallbacksAndUnknownHttpRequestError()
+    {
+        var assumeGeneric = new AmazonClientException(
+            "Error calling AssumeRole for role arn:aws:iam::111122223333:role/Reader",
+            new InvalidOperationException("inner"));
+        var mappedGeneric = AwsErrorMapper.Map(assumeGeneric, "dev");
+        Assert.Equal(AuthFailureKind.CredentialSource, mappedGeneric.Kind);
+        Assert.Equal(AuthCodes.AssumeRole, mappedGeneric.Code);
+
+        var assumeService = new AmazonClientException(
+            "Error calling AssumeRole for role arn:aws:iam::111122223333:role/Reader",
+            Service("ThrottlingException"));
+        var mappedAssumeService = AwsErrorMapper.Map(assumeService, "dev");
+        Assert.Equal(AuthFailureKind.CredentialSource, mappedAssumeService.Kind);
+        Assert.Equal("ThrottlingException", mappedAssumeService.Code);
+
+        var plainService = AwsErrorMapper.Map(Service("ThrottlingException"), "dev");
+        Assert.Equal(AuthFailureKind.Unknown, plainService.Kind);
+        Assert.Equal("ThrottlingException", plainService.Code);
+
+        var unknownHttp = AwsErrorMapper.Map(new AmazonServiceException("net", new HttpRequestException("plain")), "dev");
+        Assert.Equal(AuthFailureKind.Network, unknownHttp.Kind);
+        Assert.Equal(AuthCodes.NetworkError, unknownHttp.Code);
+    }
 }

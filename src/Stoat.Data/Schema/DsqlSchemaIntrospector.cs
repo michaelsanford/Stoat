@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data;
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Logging;
@@ -9,6 +10,18 @@ using Stoat.Core.Schema;
 using Stoat.Data.Connections;
 
 namespace Stoat.Data.Schema;
+
+internal interface ICatalogSessionSource : IAsyncDisposable
+{
+    ConnectionProfile Connection { get; }
+
+    ValueTask<ICatalogSession> OpenSessionAsync(CancellationToken cancellationToken);
+}
+
+internal interface ICatalogSession : IAsyncDisposable
+{
+    Task<IReadOnlyList<T>> ExecuteAsync<T>(string sql, string? schema, Func<IDataRecord, T> read, CancellationToken cancellationToken);
+}
 
 /// <summary>
 /// Reads the catalogue of an Aurora DSQL (or PostgreSQL) database with read-only SELECTs over <c>pg_catalog</c>, on
@@ -30,23 +43,28 @@ public sealed class DsqlSchemaIntrospector : ISchemaIntrospector
 
     private const string AllSchemas = "*";
 
-    private readonly DsqlDataSource _dataSource;
+    private readonly ICatalogSessionSource _source;
     private readonly ILogger _logger;
     private readonly ConcurrentDictionary<string, bool> _degraded = new(StringComparer.Ordinal);
     private int _disposed;
 
     internal DsqlSchemaIntrospector(DsqlDataSource dataSource, ILogger logger)
+        : this(new NpgsqlCatalogSessionSource(dataSource), logger)
     {
-        ArgumentNullException.ThrowIfNull(dataSource);
+    }
+
+    internal DsqlSchemaIntrospector(ICatalogSessionSource source, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(logger);
-        _dataSource = dataSource;
+        _source = source;
         _logger = logger;
     }
 
     /// <inheritdoc />
-    public ConnectionProfile Connection => _dataSource.Connection;
+    public ConnectionProfile Connection => _source.Connection;
 
-    private Guid ConnectionId => _dataSource.Connection.Id;
+    private Guid ConnectionId => _source.Connection.Id;
 
     /// <inheritdoc />
     public Task<IReadOnlyList<SchemaSummary>> ListSchemasAsync(CancellationToken cancellationToken) =>
@@ -114,18 +132,18 @@ public sealed class DsqlSchemaIntrospector : ISchemaIntrospector
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
-            await _dataSource.DisposeAsync().ConfigureAwait(false);
+            await _source.DisposeAsync().ConfigureAwait(false);
         }
     }
 
-    private async Task<IReadOnlyList<RelationRow>> ReadSchemaRelationsAsync(NpgsqlConnection db, string schema, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<RelationRow>> ReadSchemaRelationsAsync(ICatalogSession db, string schema, CancellationToken cancellationToken)
     {
         var rows = await QueryAsync(db, CatalogQueries.SchemaRelations, schema, ReadRelation, cancellationToken).ConfigureAwait(false);
         CatalogMapper.EnsureReadable(rows, schema, Connection.DbUser);
         return rows;
     }
 
-    private async Task<IReadOnlyList<ForeignKeyRow>?> TryReadForeignKeysAsync(NpgsqlConnection db, string schema, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<ForeignKeyRow>?> TryReadForeignKeysAsync(ICatalogSession db, string schema, CancellationToken cancellationToken)
     {
         try
         {
@@ -139,12 +157,12 @@ public sealed class DsqlSchemaIntrospector : ISchemaIntrospector
     }
 
     // Opens a connection, runs the work, and maps failures. Cancellation by the caller propagates as is.
-    private async Task<T> RunAsync<T>(string operation, string? schema, Func<NpgsqlConnection, Task<T>> work, CancellationToken cancellationToken)
+    private async Task<T> RunAsync<T>(string operation, string? schema, Func<ICatalogSession, Task<T>> work, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         try
         {
-            var db = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            var db = await _source.OpenSessionAsync(cancellationToken).ConfigureAwait(false);
             await using (db.ConfigureAwait(false))
             {
                 return await work(db).ConfigureAwait(false);
@@ -179,70 +197,39 @@ public sealed class DsqlSchemaIntrospector : ISchemaIntrospector
 
     // Runs a catalogue query, switching to its fallback (for good) when the server lacks part of it.
     private async Task<IReadOnlyList<T>> QueryAsync<T>(
-        NpgsqlConnection db,
+        ICatalogSession db,
         CatalogQuery query,
         string? schema,
-        Func<NpgsqlDataReader, T> read,
+        Func<IDataRecord, T> read,
         CancellationToken cancellationToken)
     {
         if (query.FallbackSql is { } fallback && _degraded.ContainsKey(query.Name))
         {
-            return await ExecuteAsync(db, fallback, schema, read, cancellationToken).ConfigureAwait(false);
+            return await db.ExecuteAsync(fallback, schema, read, cancellationToken).ConfigureAwait(false);
         }
 
         try
         {
-            return await ExecuteAsync(db, query.Sql, schema, read, cancellationToken).ConfigureAwait(false);
+            return await db.ExecuteAsync(query.Sql, schema, read, cancellationToken).ConfigureAwait(false);
         }
         catch (PostgresException ex) when (CatalogErrors.ShouldFallBack(ex, query))
         {
             Log.CatalogQueryDegraded(_logger, query.Name, ConnectionId, ex.SqlState);
             _degraded.TryAdd(query.Name, true);
-            return await ExecuteAsync(db, query.FallbackSql!, schema, read, cancellationToken).ConfigureAwait(false);
+            return await db.ExecuteAsync(query.FallbackSql!, schema, read, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private static async Task<IReadOnlyList<T>> ExecuteAsync<T>(
-        NpgsqlConnection db,
-        string sql,
-        string? schema,
-        Func<NpgsqlDataReader, T> read,
-        CancellationToken cancellationToken)
-    {
-        await using var command = new NpgsqlCommand(sql, db) { CommandTimeout = (int)CommandTimeout.TotalSeconds };
-        if (sql.Contains("@hidden", StringComparison.Ordinal))
-        {
-            command.Parameters.Add(new NpgsqlParameter<string[]>("hidden", CatalogMapper.HiddenSchemaArray));
-        }
-
-        if (sql.Contains("@schema", StringComparison.Ordinal))
-        {
-            command.Parameters.Add(new NpgsqlParameter<string>("schema", schema ?? throw new InvalidOperationException("The query needs a schema.")));
-        }
-
-        var results = new List<T>();
-        var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        await using (reader.ConfigureAwait(false))
-        {
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                results.Add(read(reader));
-            }
-        }
-
-        return results;
-    }
-
-    private static SchemaRow ReadSchema(NpgsqlDataReader r) =>
+    private static SchemaRow ReadSchema(IDataRecord r) =>
         new(r.GetString(0), r.GetBoolean(1), r.GetInt32(2));
 
-    private static RelationRow ReadRelation(NpgsqlDataReader r) =>
+    private static RelationRow ReadRelation(IDataRecord r) =>
         new(r.GetString(0), r.GetBoolean(1), NullableString(r, 2), NullableString(r, 3), r.IsDBNull(4) ? null : r.GetDouble(4));
 
-    private static ColumnRow ReadColumn(NpgsqlDataReader r) =>
+    private static ColumnRow ReadColumn(IDataRecord r) =>
         new(r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetString(3), r.GetBoolean(4));
 
-    private static IndexColumnRow ReadIndexColumn(NpgsqlDataReader r) =>
+    private static IndexColumnRow ReadIndexColumn(IDataRecord r) =>
         new(
             r.GetString(0),
             r.GetString(1),
@@ -256,8 +243,60 @@ public sealed class DsqlSchemaIntrospector : ISchemaIntrospector
             NullableString(r, 9),
             NullableString(r, 10));
 
-    private static ForeignKeyRow ReadForeignKey(NpgsqlDataReader r) =>
+    private static ForeignKeyRow ReadForeignKey(IDataRecord r) =>
         new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5));
 
-    private static string? NullableString(NpgsqlDataReader r, int ordinal) => r.IsDBNull(ordinal) ? null : r.GetString(ordinal);
+    private static string? NullableString(IDataRecord r, int ordinal) => r.IsDBNull(ordinal) ? null : r.GetString(ordinal);
+
+    private sealed class NpgsqlCatalogSessionSource : ICatalogSessionSource
+    {
+        private readonly DsqlDataSource _dataSource;
+
+        public NpgsqlCatalogSessionSource(DsqlDataSource dataSource)
+        {
+            ArgumentNullException.ThrowIfNull(dataSource);
+            _dataSource = dataSource;
+        }
+
+        public ConnectionProfile Connection => _dataSource.Connection;
+
+        public async ValueTask<ICatalogSession> OpenSessionAsync(CancellationToken cancellationToken)
+        {
+            var db = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            return new NpgsqlCatalogSession(db);
+        }
+
+        public ValueTask DisposeAsync() => _dataSource.DisposeAsync();
+    }
+
+    private sealed class NpgsqlCatalogSession(NpgsqlConnection db) : ICatalogSession
+    {
+        public async Task<IReadOnlyList<T>> ExecuteAsync<T>(string sql, string? schema, Func<IDataRecord, T> read, CancellationToken cancellationToken)
+        {
+            await using var command = new NpgsqlCommand(sql, db) { CommandTimeout = (int)CommandTimeout.TotalSeconds };
+            if (sql.Contains("@hidden", StringComparison.Ordinal))
+            {
+                command.Parameters.Add(new NpgsqlParameter<string[]>("hidden", CatalogMapper.HiddenSchemaArray));
+            }
+
+            if (sql.Contains("@schema", StringComparison.Ordinal))
+            {
+                command.Parameters.Add(new NpgsqlParameter<string>("schema", schema ?? throw new InvalidOperationException("The query needs a schema.")));
+            }
+
+            var results = new List<T>();
+            var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            await using (reader.ConfigureAwait(false))
+            {
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    results.Add(read(reader));
+                }
+            }
+
+            return results;
+        }
+
+        public ValueTask DisposeAsync() => db.DisposeAsync();
+    }
 }

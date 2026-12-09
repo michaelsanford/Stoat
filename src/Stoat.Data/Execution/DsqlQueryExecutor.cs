@@ -2,11 +2,9 @@ using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Logging;
 using Npgsql;
-using Npgsql.PostgresTypes;
 using Stoat.Core.Connections;
 using Stoat.Core.Execution;
 using Stoat.Data.Connections;
-using ConnectionState = System.Data.ConnectionState;
 
 namespace Stoat.Data.Execution;
 
@@ -54,23 +52,31 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
     // Bounds Stoat's own short statements (BEGIN, COMMIT, ROLLBACK); user statements have no client timeout.
     private static readonly int ControlTimeoutSeconds = (int)DsqlDataSourceFactory.DefaultCommandTimeout.TotalSeconds;
     private static readonly int RollbackTimeoutSeconds = 5;
+    private static readonly TimeSpan DefaultEarlyDrainTimeout = TimeSpan.FromMilliseconds(2500);
 
-    private readonly DsqlDataSource _dataSource;
+    private readonly IDsqlExecutionSource _source;
     private readonly ILogger _logger;
+    private readonly TimeSpan _earlyDrainTimeout;
     private int _disposed;
 
     internal DsqlQueryExecutor(DsqlDataSource dataSource, ILogger logger)
+        : this(new NpgsqlExecutionSource(dataSource), logger)
     {
-        ArgumentNullException.ThrowIfNull(dataSource);
+    }
+
+    internal DsqlQueryExecutor(IDsqlExecutionSource source, ILogger logger, TimeSpan? earlyDrainTimeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(logger);
-        _dataSource = dataSource;
+        _source = source;
         _logger = logger;
+        _earlyDrainTimeout = earlyDrainTimeout ?? DefaultEarlyDrainTimeout;
     }
 
     /// <inheritdoc />
-    public ConnectionProfile Connection => _dataSource.Connection;
+    public ConnectionProfile Connection => _source.Connection;
 
-    private Guid ConnectionId => _dataSource.Connection.Id;
+    private Guid ConnectionId => _source.Connection.Id;
 
     /// <inheritdoc />
     /// <exception cref="ArgumentException">No statements, an empty statement, or not exactly one statement in Explain mode.</exception>
@@ -108,7 +114,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
-            await _dataSource.DisposeAsync().ConfigureAwait(false);
+            await _source.DisposeAsync().ConfigureAwait(false);
         }
     }
 
@@ -144,7 +150,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
     {
         private readonly List<QueryNotice> _notices = [];
         private readonly Lock _noticeLock = new();
-        private NpgsqlConnection? _db;
+        private IDsqlExecutionSession? _session;
         private bool _wrap;
         private bool _inWrapper;
 
@@ -160,7 +166,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                 return new QueryBatchResult([], opened);
             }
 
-            _wrap = owner._dataSource.RequiresReadOnlyTransactionWrapper;
+            _wrap = owner._source.RequiresReadOnlyTransactionWrapper;
             Log.BatchStarted(Logger, request.Statements.Count, request.Mode, ConnectionId, _wrap);
 
             return request.Mode == QueryMode.Explain
@@ -170,11 +176,11 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
 
         public async ValueTask DisposeAsync()
         {
-            if (_db is { } db)
+            if (_session is { } session)
             {
-                _db = null;
-                db.Notice -= OnNotice;
-                await db.DisposeAsync().ConfigureAwait(false);
+                _session = null;
+                session.NoticeReceived -= OnNotice;
+                await session.DisposeAsync().ConfigureAwait(false);
             }
         }
 
@@ -217,8 +223,8 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                     var stillReadOnly = false;
                     try
                     {
-                        stillReadOnly = _db is { FullState: ConnectionState.Open }
-                            && await ReadOnlySession.IsReadOnlyAsync(_db, CancellationToken.None).ConfigureAwait(false);
+                        stillReadOnly = _session is { IsOpen: true }
+                            && await _session.IsReadOnlyAsync(CancellationToken.None).ConfigureAwait(false);
                     }
                     catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException or IOException)
                     {
@@ -227,9 +233,9 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
 
                     if (!stillReadOnly)
                     {
-                        owner._dataSource.RecordSessionReadOnly(verified: false);
+                        owner._source.RecordSessionReadOnly(verified: false);
                         await DisposeAsync().ConfigureAwait(false);
-                        owner._dataSource.ClearPool();
+                        owner._source.ClearPool();
                         Log.StatementRefused(Logger, i, ConnectionId);
                         return new QueryBatchResult(
                             completed,
@@ -300,7 +306,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                     if (!rolledBack)
                     {
                         await DisposeAsync().ConfigureAwait(false);
-                        owner._dataSource.ClearPool();
+                        owner._source.ClearPool();
                     }
                 }
             }
@@ -320,99 +326,90 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
 
         private async Task<StatementOutcome> RunStatementAsync(int index, string sql, bool allowCancel)
         {
-            var db = _db!;
+            var session = _session!;
             lock (_noticeLock)
             {
                 _notices.Clear();
             }
 
             var stopwatch = Stopwatch.StartNew();
-            var command = new NpgsqlCommand(sql, db) { CommandTimeout = 0, AllResultTypesAreUnknown = true };
-            await using (command.ConfigureAwait(false))
+            var reader = await session.ExecuteReaderAsync(sql, cancellationToken).ConfigureAwait(false);
+            await using (reader.ConfigureAwait(false))
             {
-                var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-                await using (reader.ConfigureAwait(false))
+                var columns = reader.ReadColumns(out var parsers);
+                var rows = new List<object?[]>();
+                var truncated = false;
+                if (columns.Count > 0)
                 {
-                    // A live view: Npgsql fills in the statement type and row count when the command completes.
-#pragma warning disable CS0618 // Statements is obsolete in favour of NpgsqlBatch, which cannot request text results (AllResultTypesAreUnknown is internal there).
-                    var statementInfo = reader.Statements;
-#pragma warning restore CS0618
-                    var columns = ReadColumns(reader, out var parsers);
-                    var rows = new List<object?[]>();
-                    var truncated = false;
-                    if (columns.Count > 0)
+                    var warned = new bool[columns.Count];
+                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                     {
-                        var warned = new bool[columns.Count];
-                        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                        if (rows.Count == request.MaxRows)
                         {
-                            if (rows.Count == request.MaxRows)
-                            {
-                                truncated = true;
-                                break;
-                            }
-
-                            rows.Add(ReadRow(reader, columns, parsers, warned));
-                        }
-                    }
-
-                    var elapsed = stopwatch.Elapsed;
-                    var interrupted = false;
-                    if (truncated && allowCancel && StatementShape.IsCancellableQuery(sql))
-                    {
-                        interrupted = await StopEarlyAsync(command, reader).ConfigureAwait(false);
-                        Log.ResultTruncated(Logger, request.MaxRows, ConnectionId, interrupted ? "cancelled" : "completed");
-                    }
-                    else
-                    {
-                        while (await reader.NextResultAsync(cancellationToken).ConfigureAwait(false))
-                        {
-                            // A statement is one result; anything further is consumed so the connection stays usable.
+                            truncated = true;
+                            break;
                         }
 
-                        if (truncated)
-                        {
-                            Log.ResultTruncated(Logger, request.MaxRows, ConnectionId, "drained");
-                        }
+                        rows.Add(ReadRow(reader, columns, parsers, warned));
                     }
-
-                    if (columns.Count == 0)
-                    {
-                        elapsed = stopwatch.Elapsed;
-                    }
-
-                    var info = statementInfo.Count > 0 ? statementInfo[0] : null;
-                    var type = interrupted || info is null ? StatementType.Unknown : info.StatementType;
-                    var count = info?.Rows ?? 0;
-                    var tag = StatementShape.CommandTag(type, count, info?.OID ?? 0, rows.Count, sql);
-
-                    List<QueryNotice> notices;
-                    lock (_noticeLock)
-                    {
-                        notices = [.. _notices];
-                    }
-
-                    var result = new StatementResult(
-                        index,
-                        columns,
-                        rows,
-                        tag,
-                        StatementShape.RowsAffected(type, count),
-                        truncated,
-                        elapsed,
-                        notices);
-                    return new StatementOutcome(result, interrupted);
                 }
+
+                var elapsed = stopwatch.Elapsed;
+                var interrupted = false;
+                if (truncated && allowCancel && StatementShape.IsCancellableQuery(sql))
+                {
+                    interrupted = await StopEarlyAsync(reader).ConfigureAwait(false);
+                    Log.ResultTruncated(Logger, request.MaxRows, ConnectionId, interrupted ? "cancelled" : "completed");
+                }
+                else
+                {
+                    while (await reader.NextResultAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        // A statement is one result; anything further is consumed so the connection stays usable.
+                    }
+
+                    if (truncated)
+                    {
+                        Log.ResultTruncated(Logger, request.MaxRows, ConnectionId, "drained");
+                    }
+                }
+
+                if (columns.Count == 0)
+                {
+                    elapsed = stopwatch.Elapsed;
+                }
+
+                var (rawType, count, oid) = reader.GetStatementMetadata();
+                var type = interrupted ? StatementType.Unknown : rawType;
+                var tag = StatementShape.CommandTag(type, count, oid, rows.Count, sql);
+
+                List<QueryNotice> notices;
+                lock (_noticeLock)
+                {
+                    notices = [.. _notices];
+                }
+
+                var result = new StatementResult(
+                    index,
+                    columns,
+                    rows,
+                    tag,
+                    StatementShape.RowsAffected(type, count),
+                    truncated,
+                    elapsed,
+                    notices);
+                return new StatementOutcome(result, interrupted);
             }
         }
 
         // Cancels a truncated read-only statement and consumes what is left. True when it was cut short (the server
         // raised 57014, timed out draining, or the connection broke), which may have aborted the read-only wrapper transaction.
-        private async Task<bool> StopEarlyAsync(NpgsqlCommand command, NpgsqlDataReader reader)
+        private async Task<bool> StopEarlyAsync(IDsqlResultReader reader)
         {
             // Cancel does blocking network I/O (a separate cancel-request connection): keep it off the caller's thread.
-            await Task.Run(command.Cancel, CancellationToken.None).ConfigureAwait(false);
+            await Task.Run(reader.Cancel, CancellationToken.None).ConfigureAwait(false);
             using var drainCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            drainCts.CancelAfter(TimeSpan.FromMilliseconds(2500));
+            drainCts.CancelAfter(owner._earlyDrainTimeout);
             try
             {
                 bool more;
@@ -441,7 +438,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
         private async Task<QueryError?> RecoverAfterInterruptAsync(int index, IReadOnlyList<string> statements)
         {
             var more = index + 1 < statements.Count;
-            var open = _db?.FullState == ConnectionState.Open;
+            var open = _session?.IsOpen == true;
             if (_inWrapper)
             {
                 if (open)
@@ -466,7 +463,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                 }
 
                 var wasWrapped = _wrap;
-                _wrap = owner._dataSource.RequiresReadOnlyTransactionWrapper;
+                _wrap = owner._source.RequiresReadOnlyTransactionWrapper;
                 if (!wasWrapped && _wrap)
                 {
                     for (var j = index + 1; j < statements.Count; j++)
@@ -489,9 +486,9 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
         {
             try
             {
-                var db = await owner._dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-                db.Notice += OnNotice;
-                _db = db;
+                var session = await owner._source.OpenSessionAsync(cancellationToken).ConfigureAwait(false);
+                session.NoticeReceived += OnNotice;
+                _session = session;
                 return null;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -514,19 +511,13 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
             }
         }
 
-        private async Task ControlAsync(string sql)
-        {
-            var command = new NpgsqlCommand(sql, _db) { CommandTimeout = ControlTimeoutSeconds };
-            await using (command.ConfigureAwait(false))
-            {
-                await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            }
-        }
+        private Task ControlAsync(string sql) =>
+            _session!.ExecuteControlAsync(sql, ControlTimeoutSeconds, cancellationToken);
 
         // Best effort: returns false when ROLLBACK failed on a still-open connection.
         private async Task<bool> TryRollbackAsync()
         {
-            if (!_inWrapper || _db is not { FullState: ConnectionState.Open } db)
+            if (!_inWrapper || _session is not { IsOpen: true } session)
             {
                 _inWrapper = false;
                 return true;
@@ -535,12 +526,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
             _inWrapper = false;
             try
             {
-                var command = new NpgsqlCommand("ROLLBACK", db) { CommandTimeout = RollbackTimeoutSeconds };
-                await using (command.ConfigureAwait(false))
-                {
-                    await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
-                }
-
+                await session.ExecuteControlAsync("ROLLBACK", RollbackTimeoutSeconds, CancellationToken.None).ConfigureAwait(false);
                 return true;
             }
             catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException or IOException)
@@ -568,27 +554,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
             throw new UnreachableException();
         }
 
-        private static List<ResultColumn> ReadColumns(NpgsqlDataReader reader, out ValueReader.ColumnParser[] parsers)
-        {
-            var columns = new List<ResultColumn>(reader.FieldCount);
-            parsers = new ValueReader.ColumnParser[reader.FieldCount];
-            for (var i = 0; i < reader.FieldCount; i++)
-            {
-                var type = reader.GetPostgresType(i);
-                var dataType = type is UnknownBackendType
-                    ? $"oid {reader.GetDataTypeOID(i).ToString(System.Globalization.CultureInfo.InvariantCulture)}"
-                    : reader.GetDataTypeName(i);
-                var kind = ValueReader.KindOf(type);
-                parsers[i] = kind == ResultValueKind.Array || type.Namespace != "pg_catalog"
-                    ? ValueReader.ColumnParser.Text
-                    : ValueReader.ParserOf(type.InternalName);
-                columns.Add(new ResultColumn(reader.GetName(i), dataType, kind));
-            }
-
-            return columns;
-        }
-
-        private object?[] ReadRow(NpgsqlDataReader reader, List<ResultColumn> columns, ValueReader.ColumnParser[] parsers, bool[] warned)
+        private object?[] ReadRow(IDsqlResultReader reader, IReadOnlyList<ResultColumn> columns, ValueReader.ColumnParser[] parsers, bool[] warned)
         {
             var row = new object?[columns.Count];
             for (var i = 0; i < row.Length; i++)
@@ -618,9 +584,9 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
             return row;
         }
 
-        private void OnNotice(object sender, NpgsqlNoticeEventArgs e)
+        private void OnNotice(string severity, string sqlState, string message)
         {
-            var notice = new QueryNotice(e.Notice.Severity, e.Notice.SqlState, Stoat.Core.Logging.Redactor.Redact(e.Notice.MessageText));
+            var notice = new QueryNotice(severity, sqlState, Stoat.Core.Logging.Redactor.Redact(message));
             lock (_noticeLock)
             {
                 _notices.Add(notice);
