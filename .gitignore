@@ -9,6 +9,8 @@ TestResults/
 .idea/
 .vscode/
 *.DotSettings.user
+*.dcvr
+*.dcvr.*
 coverage*.xml
 .DS_Store
 Thumbs.db
