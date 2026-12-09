@@ -221,6 +221,12 @@ public sealed class SqlStatementsTests
     [InlineData("WITH a AS (SELECT 1), u AS (UPDATE t SET a = 1 RETURNING a) SELECT * FROM u", StatementKind.Write, "UPDATE")]
     [InlineData("WITH a AS (WITH b AS (INSERT INTO t VALUES (1) RETURNING 1) SELECT * FROM b) SELECT * FROM a", StatementKind.Write, "INSERT")]
     [InlineData("WITH d AS (DELETE FROM t RETURNING *) UPDATE u SET a = 1", StatementKind.Write, "UPDATE")]
+    [InlineData("WITH RECURSIVE t(id) AS (SELECT 1) CYCLE id SET is_cycle TO 'Y' DEFAULT 'N' USING path DELETE FROM orders", StatementKind.Write, "DELETE")]
+    [InlineData("WITH RECURSIVE t(id) AS (SELECT 1) CYCLE id SET is_cycle USING path DELETE FROM orders", StatementKind.Write, "DELETE")]
+    [InlineData("WITH RECURSIVE t(id) AS (SELECT 1) SEARCH DEPTH FIRST BY a, b SET seq UPDATE orders SET x = 1", StatementKind.Write, "UPDATE")]
+    [InlineData("WITH a AS (SELECT 1) stray_token DELETE FROM orders", StatementKind.Write, "DELETE")]
+    [InlineData("WITH a NOT_AS (SELECT 1) UPDATE orders SET x = 1", StatementKind.Write, "UPDATE")]
+    [InlineData("WITH a AS not_paren INSERT INTO orders VALUES (1)", StatementKind.Write, "INSERT")]
     [InlineData("-- c\n(WITH x AS (SELECT 1) DELETE FROM t)", StatementKind.Write, "DELETE")]
     // DDL
     [InlineData("SELECT a INTO new_table FROM t", StatementKind.Ddl, "SELECT INTO")]
@@ -258,6 +264,9 @@ public sealed class SqlStatementsTests
     [InlineData("ABORT", StatementKind.Transaction, "ABORT")]
     [InlineData("SAVEPOINT s", StatementKind.Transaction, "SAVEPOINT")]
     [InlineData("RELEASE SAVEPOINT s", StatementKind.Transaction, "RELEASE")]
+    [InlineData("PREPARE TRANSACTION 'tx1'", StatementKind.Transaction, "PREPARE TRANSACTION")]
+    [InlineData("COMMIT PREPARED 'tx1'", StatementKind.Transaction, "COMMIT PREPARED")]
+    [InlineData("ROLLBACK PREPARED 'tx1'", StatementKind.Transaction, "ROLLBACK PREPARED")]
     // Session
     [InlineData("SET search_path = acme", StatementKind.Session, "SET")]
     [InlineData("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY", StatementKind.Session, "SET")]

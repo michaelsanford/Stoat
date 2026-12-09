@@ -327,35 +327,47 @@ public static class SqlStatements
                 // SEARCH {BREADTH|DEPTH} FIRST BY col1, col2 SET ord
                 // CYCLE col1, col2 SET mark [TO val DEFAULT val] USING path
                 // Skip past BY column-list commas so multi-column SEARCH/CYCLE does not split the CTE list prematurely.
-                var broken = false;
                 while (j < to)
                 {
                     if (Is(j, to, "SEARCH") || Is(j, to, "CYCLE"))
                     {
                         var isCycle = Is(j, to, "CYCLE");
                         j++;
-                        while (j < to && !Is(j, to, "BY"))
+                        if (isCycle)
                         {
-                            j++;
-                        }
-
-                        if (Is(j, to, "BY"))
-                        {
-                            j++;
                             while (j < to && !Is(j, to, "SET"))
                             {
                                 j++;
+                            }
+                        }
+                        else
+                        {
+                            while (j < to && !Is(j, to, "BY"))
+                            {
+                                j++;
+                            }
+
+                            if (Is(j, to, "BY"))
+                            {
+                                j++;
+                                while (j < to && !Is(j, to, "SET"))
+                                {
+                                    j++;
+                                }
                             }
                         }
 
                         if (Is(j, to, "SET"))
                         {
                             j = Math.Min(j + 2, to);
-                            if (isCycle && Is(j, to, "TO"))
+                            if (isCycle)
                             {
-                                while (j < to && !Is(j, to, "USING"))
+                                if (Is(j, to, "TO"))
                                 {
-                                    j++;
+                                    while (j < to && !Is(j, to, "USING"))
+                                    {
+                                        j++;
+                                    }
                                 }
 
                                 if (Is(j, to, "USING"))
@@ -382,20 +394,19 @@ public static class SqlStatements
                     continue;
                 }
 
-                broken = j < to && tokens[j].Kind != SqlTokenKind.OpenParen && !IsMainVerb(j, to);
-                if (broken && cteWrite is null)
+                break;
+            }
+
+            if (cteWrite is null && j < to && tokens[j].Kind != SqlTokenKind.OpenParen && !IsMainVerb(j, to))
+            {
+                for (var k = j; k < to; k++)
                 {
-                    for (var k = j; k < to; k++)
+                    if (IsWord(k, to) && Upper(k) is "INSERT" or "UPDATE" or "DELETE" or "MERGE")
                     {
-                        if (IsWord(k, to) && Upper(k) is "INSERT" or "UPDATE" or "DELETE" or "MERGE")
-                        {
-                            cteWrite = Upper(k);
-                            break;
-                        }
+                        cteWrite = Upper(k);
+                        break;
                     }
                 }
-
-                break;
             }
 
             var main = ClassifySingle(j, to);
