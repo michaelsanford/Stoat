@@ -132,4 +132,53 @@ public sealed class CrashNoticeViewModelTests
         Assert.Equal([h.Crashes.Directory], h.Folders.Opened);
         Assert.Equal(0, h.Crashes.MarkSeenCalls);
     }
+
+    [Fact]
+    public async Task Store_and_launcher_io_errors_degrade_safely()
+    {
+        var failingStore = new FailingCrashReportStore();
+        var failingFolders = new FailingFolderLauncher();
+        var failingBrowser = new FailingBrowserLauncher();
+        var vm = new CrashNoticeViewModel(failingStore, _clipboard, failingBrowser, failingFolders);
+
+        // LoadAsync swallows IOException from FindUnseen.
+        await vm.LoadAsync();
+        Assert.False(vm.IsVisible);
+
+        // Now surface a report, then fail MarkSeen, OpenFolder, and ReportOnGitHub.
+        failingStore.Report = new CrashReportFile("crash-1.txt", CrashKind.Fatal, "Boom", "Stoat crash report\nKind: Fatal\nSummary: Boom\n");
+        await vm.LoadAsync();
+        Assert.True(vm.IsVisible);
+
+        await vm.OpenFolderCommand.ExecuteAsync(null);
+        Assert.True(vm.HasActionError);
+
+        await vm.ReportOnGitHubCommand.ExecuteAsync(null);
+        Assert.True(vm.HasActionError);
+        Assert.Contains("Copy the report", vm.ActionError, StringComparison.Ordinal);
+    }
+
+    private sealed class FailingCrashReportStore : ICrashReportStore
+    {
+        public string Directory => "failing-dir";
+
+        public CrashReportFile? Report { get; set; }
+
+        public string? Write(CrashReport report) => null;
+
+        public IReadOnlyList<CrashReportFile> FindUnseen() =>
+            Report is { } r ? [r] : throw new IOException("disk error");
+
+        public void MarkSeen() => throw new UnauthorizedAccessException("read-only");
+    }
+
+    private sealed class FailingFolderLauncher : Stoat.App.Services.IFolderLauncher
+    {
+        public Task<bool> OpenAsync(string path) => throw new IOException("cannot open");
+    }
+
+    private sealed class FailingBrowserLauncher : Stoat.App.Services.IBrowserLauncher
+    {
+        public Task<bool> OpenAsync(Uri uri) => throw new InvalidOperationException("no browser");
+    }
 }

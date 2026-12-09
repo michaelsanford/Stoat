@@ -25,7 +25,7 @@ public sealed class CrashHooks
 {
     private readonly CrashRecorder _recorder;
 
-    private CrashHooks(CrashRecorder recorder) => _recorder = recorder;
+    internal CrashHooks(CrashRecorder recorder) => _recorder = recorder;
 
     /// <summary>Subscribes the app-domain and task-scheduler hooks. Call as early in <c>Main</c> as possible.</summary>
     public static CrashHooks Install(CrashRecorder recorder)
@@ -40,14 +40,14 @@ public sealed class CrashHooks
     /// <summary>Subscribes the UI-thread hook; call once Avalonia's platform is set up.</summary>
     public void WatchUiThread() => Dispatcher.UIThread.UnhandledException += OnUiThreadException;
 
-    private void OnUnhandled(object? sender, UnhandledExceptionEventArgs e)
+    internal void HandleUnhandled(object? exceptionObject, bool isTerminating)
     {
-        var exception = e.ExceptionObject as Exception
+        var exception = exceptionObject as Exception
             ?? new InvalidOperationException("A non-exception object was thrown.");
-        _recorder.Record(exception, e.IsTerminating ? CrashKind.Fatal : CrashKind.NonFatal, "Unhandled exception");
+        _recorder.Record(exception, isTerminating ? CrashKind.Fatal : CrashKind.NonFatal, "Unhandled exception");
     }
 
-    private void OnUnobservedTask(object? sender, UnobservedTaskExceptionEventArgs e)
+    internal void HandleUnobservedTask(UnobservedTaskExceptionEventArgs e)
     {
         e.SetObserved();
         if (e.Exception.Flatten().InnerExceptions.All(ex => ex is OperationCanceledException))
@@ -59,6 +59,15 @@ public sealed class CrashHooks
         _recorder.Record(e.Exception, CrashKind.NonFatal, "Unobserved task exception");
     }
 
+    internal void HandleUiThreadException(Exception exception) =>
+        _recorder.Record(exception, CrashKind.Fatal, "UI thread");
+
+    private void OnUnhandled(object? sender, UnhandledExceptionEventArgs e) =>
+        HandleUnhandled(e.ExceptionObject, e.IsTerminating);
+
+    private void OnUnobservedTask(object? sender, UnobservedTaskExceptionEventArgs e) =>
+        HandleUnobservedTask(e);
+
     private void OnUiThreadException(object? sender, DispatcherUnhandledExceptionEventArgs e) =>
-        _recorder.Record(e.Exception, CrashKind.Fatal, "UI thread");
+        HandleUiThreadException(e.Exception);
 }

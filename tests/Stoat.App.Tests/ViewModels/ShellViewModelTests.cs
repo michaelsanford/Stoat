@@ -196,6 +196,33 @@ public sealed class ShellViewModelTests : IDisposable
         Assert.False(vm.Palette.IsOpen);
     }
 
+    [Fact]
+    public async Task Shutdown_cancels_open_dialogs_retires_host_and_disposes_session()
+    {
+        _h.Store.Saved.Add(Sample.Connection("orders-dev", EnvironmentKind.Dev));
+        var vm = _h.Main;
+        await vm.InitializeAsync(TestContext.Current.CancellationToken);
+        vm.Connections.Items[0].ActivateCommand.Execute(null);
+        var session = Assert.Single(_h.Sessions.Created);
+        var executor = Assert.Single(_h.Executors.Created);
+
+        vm.NewConnection();
+        Assert.NotNull(vm.Dialog);
+
+        await vm.ShutdownAsync();
+
+        Assert.Null(vm.Dialog);
+        Assert.Null(vm.Auth.Session);
+        Assert.True(session.Disposed);
+        Assert.True(executor.Disposed);
+
+        // Also verify ShutdownAsync cleans up an open SettingsDialog.
+        vm.OpenSettings();
+        Assert.NotNull(vm.SettingsDialog);
+        await vm.ShutdownAsync();
+        Assert.Null(vm.SettingsDialog);
+    }
+
     /// <summary>Runs queued UI work until <paramref name="condition"/> holds.</summary>
     private Task WaitFor(Func<bool> condition) => _ui.UntilAsync(condition);
 }

@@ -500,6 +500,135 @@ public sealed class ExecutionViewModelTests : IDisposable
         Assert.Equal("select   1", tab.Sql);
     });
 
+    [Fact]
+    public Task Closing_guarded_tab_and_clearing_tabs_dismiss_guards_and_cancel_runs() => OneThread.Run(async () =>
+    {
+        var tab1 = await OpenTab("orders-prod", EnvironmentKind.Prod, "DELETE FROM orders", readOnly: false);
+        tab1.MarkSaved(null);
+
+        Execution.RunCommand.Execute(null);
+        Assert.NotNull(Execution.Guard);
+
+        Main.Queries.CloseCommand.Execute(tab1);
+        Assert.Null(Execution.Guard);
+
+        _h.Executors.Gate = new TaskCompletionSource();
+        var tab2 = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1");
+        tab2.MarkSaved(null);
+        Execution.RunCommand.Execute(null);
+        Assert.True(Execution.IsRunning);
+
+        Main.Queries.Tabs.Clear();
+        await Finish();
+        Assert.False(Execution.IsRunning);
+        Assert.Equal(RunState.Cancelled, tab2.Run!.State);
+    });
+
+    [Fact]
+    public Task Host_mismatch_and_object_disposed_executor_fail_cleanly() => OneThread.Run(async () =>
+    {
+        var tabA = await OpenTab("a-dev", EnvironmentKind.Dev, "SELECT 1");
+        var connB = Sample.Connection("b-dev", EnvironmentKind.Dev);
+        var tabB = Main.Queries.NewTab(connB);
+        tabB.Sql = "SELECT 2";
+
+        // tabB's connection is not the active QueryHost connection.
+        Execution.RunCommand.Execute(null);
+        Assert.True(Execution.HasNotice);
+        Assert.Empty(_h.Executors.Requests);
+
+        // ObjectDisposedException from executor shows a clean connection-closed error without wedging.
+        Main.Queries.Selected = tabA;
+        _h.Executors.Failure = new ObjectDisposedException("DsqlQueryExecutor");
+        Execution.RunCommand.Execute(null);
+        await Finish();
+
+        Assert.False(tabA.IsRunning);
+        Assert.Equal(RunState.Failed, tabA.Run!.State);
+        Assert.Equal("The connection closed while the statement was running.", tabA.Run.ErrorMessage);
+    });
+
+    [Fact]
+    public Task History_io_failures_never_fail_execution_load_or_clear() => OneThread.Run(async () =>
+    {
+        var connection = Sample.Connection("orders-dev", EnvironmentKind.Dev);
+        _h.Store.Saved.Add(connection);
+        await Main.InitializeAsync(Ct);
+        Main.Connections.Items[0].ActivateCommand.Execute(null);
+        _ui.Drain();
+
+        var failingHistory = new FailingQueryHistoryStore();
+        using var exec = new ExecutionViewModel(
+            Main.Queries,
+            Main.Connections,
+            _h.Get<Stoat.Core.Schema.SchemaCatalogs>(),
+            failingHistory,
+            _h.Exports,
+            _h.Clipboard,
+            _h.Browser,
+            _h.Get<Stoat.App.Services.SettingsService>(),
+            _h.Time,
+            _ui);
+        exec.SetHost(new Stoat.App.Services.QueryHost(_h.Sessions.Created[^1], _h.Executors.Create(_h.Sessions.Created[^1])));
+
+        var tab = Main.Queries.NewTab(connection);
+        tab.Sql = "SELECT 1";
+        exec.RunCommand.Execute(null);
+        await _ui.UntilAsync(() => exec.LastRun.IsCompleted);
+        _ui.Drain();
+
+        Assert.Equal(RunState.Succeeded, tab.Run!.State);
+        await exec.ClearHistoryCommand.ExecuteAsync(null);
+    });
+
+    [Fact]
+    public Task ApplyFix_handles_goto_line_edit_connection_show_table_and_https_only_docs() => OneThread.Run(async () =>
+    {
+        var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1;\nSELECT * FROM bad_table;");
+        tab.CaretOffset = tab.Sql.IndexOf("bad_table", StringComparison.Ordinal);
+
+        _h.Executors.Respond = _ => FakeQueryExecutorFactory.Fails(
+            new QueryError(0, "42P01", "relation \"bad_table\" does not exist", null, null, 15, QueryErrorKind.UndefinedObject));
+        Execution.RunCommand.Execute(null);
+        await Finish();
+
+        var run = tab.Run!;
+        await Execution.ApplyFixCommand.ExecuteAsync(new FixButton(new ErrorFix(FixKind.GoToLine, "Go"), false));
+        Assert.Equal(run.ErrorOffset, tab.SelectionStart);
+
+        // Editing text forces GoToLine down the line/column fallback path.
+        tab.Sql = "SELECT 1;\nSELECT * FROM other_table;";
+        await Execution.ApplyFixCommand.ExecuteAsync(new FixButton(new ErrorFix(FixKind.GoToLine, "Go"), false));
+        Assert.True(tab.CaretOffset > 0);
+
+        ConnectionProfile? edited = null;
+        string? shownTable = null;
+        Execution.EditConnectionRequested += (_, c) => edited = c;
+        Execution.ShowTableRequested += (_, t) => shownTable = t;
+
+        await Execution.ApplyFixCommand.ExecuteAsync(new FixButton(new ErrorFix(FixKind.EditConnection, "Edit"), false));
+        await Execution.ApplyFixCommand.ExecuteAsync(new FixButton(new ErrorFix(FixKind.ShowTable, "Show", Target: "public.orders"), false));
+        await Execution.ApplyFixCommand.ExecuteAsync(new FixButton(new ErrorFix(FixKind.Docs, "Unsafe", Target: "http://example.com/docs"), false));
+        await Execution.ApplyFixCommand.ExecuteAsync(new FixButton(new ErrorFix(FixKind.Docs, "Docs", Target: "https://docs.aws.amazon.com/aurora-dsql/"), false));
+
+        Assert.Equal(tab.Connection, edited);
+        Assert.Equal("public.orders", shownTable);
+        var opened = Assert.Single(_h.Browser.Opened);
+        Assert.Equal("https://docs.aws.amazon.com/aurora-dsql/", opened.AbsoluteUri);
+    });
+
+    private sealed class FailingQueryHistoryStore : IQueryHistoryStore
+    {
+        public Task<IReadOnlyList<QueryHistoryEntry>> LoadAsync(Guid connectionId, CancellationToken cancellationToken) =>
+            Task.FromException<IReadOnlyList<QueryHistoryEntry>>(new IOException("load failed"));
+
+        public Task AppendAsync(QueryHistoryEntry entry, CancellationToken cancellationToken) =>
+            Task.FromException(new IOException("append failed"));
+
+        public Task ClearAsync(Guid connectionId, CancellationToken cancellationToken) =>
+            Task.FromException(new IOException("clear failed"));
+    }
+
     private async Task<QueryTabViewModel> OpenTab(string name, EnvironmentKind env, string sql, bool? readOnly = null)
     {
         var connection = Sample.Connection(name, env);
