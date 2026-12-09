@@ -29,11 +29,12 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
     private readonly IUiDispatcher _dispatcher;
     private readonly ISsoSignIn _sso;
     private readonly ITextClipboard _clipboard;
-    private ITokenSession? _session;
+    private volatile ITokenSession? _session;
     private ITimer? _ticker;
     private CancellationTokenSource? _action;
     private TokenState? _dismissed;
     private string? _pendingSignIn;
+    private string? _signingInProfile;
     private int _signInGeneration;
     private volatile bool _disposed;
 
@@ -88,7 +89,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         + (RoleText is { } role ? ", " + role : string.Empty);
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasToken), nameof(TokenTone), nameof(IsRefreshing), nameof(IsTokenWarning), nameof(IsTokenError), nameof(TokenAutomationName))]
+    [NotifyPropertyChangedFor(nameof(HasToken), nameof(TokenTone), nameof(IsRefreshing), nameof(IsTokenBusy), nameof(IsBannerBusy), nameof(IsTokenWarning), nameof(IsTokenError), nameof(TokenAutomationName))]
     public partial TokenState State { get; private set; }
 
     [ObservableProperty]
@@ -106,30 +107,35 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(TokenAutomationName))]
     public partial string TokenText { get; private set; } = string.Empty;
 
-    public bool HasToken => State != TokenState.None;
+    public bool HasToken => State != TokenState.None || (IsSigningIn && HasConnection);
 
     public bool IsRefreshing => State == TokenState.Refreshing;
 
-    public bool IsTokenWarning => State == TokenState.Expiring;
+    public bool IsTokenBusy => State == TokenState.Refreshing || (IsSigningIn && HasConnection);
 
-    public bool IsTokenError => State is TokenState.Expired or TokenState.SsoExpired;
+    public bool IsTokenWarning => !IsSigningIn && State == TokenState.Expiring;
+
+    public bool IsTokenError => !IsSigningIn && State is TokenState.Expired or TokenState.SsoExpired;
 
     /// <summary>Colour of the token segment: muted when valid, else the status colour, always with a word.</summary>
-    public StatusDotKind TokenTone => State switch
-    {
-        TokenState.Expiring => StatusDotKind.Warning,
-        TokenState.Refreshing => StatusDotKind.Info,
-        TokenState.Expired or TokenState.SsoExpired => StatusDotKind.Error,
-        TokenState.Valid => StatusDotKind.Connected,
-        _ => StatusDotKind.Idle,
-    };
+    public StatusDotKind TokenTone =>
+        IsSigningIn && HasConnection
+            ? StatusDotKind.Info
+            : State switch
+            {
+                TokenState.Expiring => StatusDotKind.Warning,
+                TokenState.Refreshing => StatusDotKind.Info,
+                TokenState.Expired or TokenState.SsoExpired => StatusDotKind.Error,
+                TokenState.Valid => StatusDotKind.Connected,
+                _ => StatusDotKind.Idle,
+            };
 
     public string TokenAutomationName => HasToken ? "Token state: " + TokenText : "No token";
 
     // Banner -------------------------------------------------------------------------------------
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsBannerVisible), nameof(IsWarningBanner), nameof(IsInfoBanner), nameof(IsErrorBanner))]
+    [NotifyPropertyChangedFor(nameof(IsBannerVisible), nameof(IsWarningBanner), nameof(IsInfoBanner), nameof(IsErrorBanner), nameof(IsBannerBusy))]
     public partial BannerKind Banner { get; private set; }
 
     public bool IsBannerVisible => Banner != BannerKind.None;
@@ -139,6 +145,8 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
     public bool IsInfoBanner => Banner == BannerKind.Info;
 
     public bool IsErrorBanner => Banner == BannerKind.Error;
+
+    public bool IsBannerBusy => IsInfoBanner && (IsRefreshing || IsSigningIn);
 
     [ObservableProperty]
     public partial string BannerLead { get; private set; } = string.Empty;
@@ -164,7 +172,8 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
     /// profile from <see cref="RequestSignIn"/>.
     /// </summary>
     public string? SignInProfileName =>
-        State == TokenState.SsoExpired && Connection is { } c ? c.AwsProfile : _pendingSignIn ?? Connection?.AwsProfile;
+        _signingInProfile
+        ?? (State == TokenState.SsoExpired && Connection is { } c ? c.AwsProfile : _pendingSignIn ?? Connection?.AwsProfile);
 
     /// <summary>The CLI equivalent of "Sign in with AWS SSO".</summary>
     public string CliCommand => SignInProfileName is { } p && QuoteCliArg(p) is { } quoted
@@ -203,7 +212,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
             : "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanStartSignIn))]
+    [NotifyPropertyChangedFor(nameof(CanStartSignIn), nameof(HasToken), nameof(TokenTone), nameof(IsTokenBusy), nameof(IsBannerBusy), nameof(IsTokenWarning), nameof(IsTokenError), nameof(TokenAutomationName))]
     public partial bool IsSigningIn { get; private set; }
 
     public bool CanStartSignIn => ShowSignIn && !IsSigningIn;
@@ -253,6 +262,11 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(Environment));
         OnPropertyChanged(nameof(RoleText));
         OnPropertyChanged(nameof(StatusAutomationName));
+        OnPropertyChanged(nameof(HasToken));
+        OnPropertyChanged(nameof(IsTokenBusy));
+        OnPropertyChanged(nameof(TokenTone));
+        OnPropertyChanged(nameof(TokenAutomationName));
+        OnPropertyChanged(nameof(SignInProfileName));
         OnPropertyChanged(nameof(CliCommand));
         if (session is null)
         {
@@ -345,11 +359,13 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         }
 
         var session = _session;
-        var refreshSession = session is not null && State == TokenState.SsoExpired;
+        var wasSsoExpired = session is not null
+            && (State == TokenState.SsoExpired || session.Status.State == TokenState.SsoExpired);
         var signInGeneration = ++_signInGeneration;
         var succeeded = false;
+        _signingInProfile = profile;
         IsSigningIn = true;
-        OnPropertyChanged(nameof(CanStartSignIn));
+        Refresh();
         try
         {
             await RunActionAsync(async ct =>
@@ -357,9 +373,12 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
                 try
                 {
                     await _sso.SignInAsync(profile, ct);
-                    if (refreshSession)
+                    var active = _session;
+                    if (active is not null
+                        && string.Equals(active.Connection.AwsProfile, profile, StringComparison.Ordinal)
+                        && (active.Status.State == TokenState.SsoExpired || (ReferenceEquals(active, session) && wasSsoExpired)))
                     {
-                        await session!.RefreshNowAsync(ct);
+                        await active.RefreshNowAsync(ct);
                     }
 
                     succeeded = true;
@@ -374,39 +393,29 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         {
             if (_signInGeneration == signInGeneration)
             {
-                IsSigningIn = false;
-            }
-        }
-
-        if (succeeded && _signInGeneration == signInGeneration)
-        {
-            SetOnUi(() =>
-            {
-                if (_disposed || _signInGeneration != signInGeneration)
+                SetOnUi(() =>
                 {
-                    return;
-                }
+                    if (_disposed || _signInGeneration != signInGeneration)
+                    {
+                        return;
+                    }
 
-                if (_pendingSignIn == profile)
-                {
-                    _pendingSignIn = null;
-                    OnPropertyChanged(nameof(SignInProfileName));
-                    OnPropertyChanged(nameof(CliCommand));
-                }
+                    _signingInProfile = null;
+                    IsSigningIn = false;
+                    if (succeeded && _pendingSignIn == profile)
+                    {
+                        _pendingSignIn = null;
+                        OnPropertyChanged(nameof(SignInProfileName));
+                        OnPropertyChanged(nameof(CliCommand));
+                    }
 
-                Refresh();
-                SignedIn?.Invoke(this, profile);
-            });
-        }
-        else if (_signInGeneration == signInGeneration)
-        {
-            SetOnUi(() =>
-            {
-                if (!_disposed)
-                {
                     Refresh();
-                }
-            });
+                    if (succeeded)
+                    {
+                        SignedIn?.Invoke(this, profile);
+                    }
+                });
+            }
         }
     }
 
@@ -416,7 +425,9 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         _signInGeneration++;
         CancelAction();
         Prompt.Hide();
+        _signingInProfile = null;
         IsSigningIn = false;
+        Refresh();
     }
 
     [RelayCommand]
@@ -480,49 +491,66 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
     private void Refresh()
     {
         Remaining = ExpiresAt is { } at ? Display.Countdown(at - _time.GetUtcNow()) : string.Empty;
-        TokenText = State switch
-        {
-            TokenState.Valid or TokenState.Expiring => Remaining.Length > 0 ? "Token " + Remaining : "Token",
-            TokenState.Refreshing => "Refreshing",
-            TokenState.Expired => "Token expired",
-            TokenState.SsoExpired => "Signed out",
-            _ => string.Empty,
-        };
+        TokenText = IsSigningIn && HasConnection
+            ? "Signing in"
+            : State switch
+            {
+                TokenState.Valid or TokenState.Expiring => Remaining.Length > 0 ? "Token " + Remaining : "Token",
+                TokenState.Refreshing => "Refreshing",
+                TokenState.Expired => "Token expired",
+                TokenState.SsoExpired => "Signed out",
+                _ => string.Empty,
+            };
 
-        var profile = Connection?.AwsProfile ?? string.Empty;
-        var code = LastError is { } e ? e.Code : null;
-        (Banner, BannerLead, BannerDetail) = State switch
+        if (IsSigningIn)
         {
-            TokenState.Expiring => (BannerKind.Warning, $"Token expires in {Remaining}",
-                code is null ? "Auto-refresh failed. Refresh now to keep working." : $"Auto-refresh failed: {code}. Refresh now to keep working."),
-            TokenState.Refreshing => (BannerKind.Info, "Refreshing credentials", $"generate-db-connect-auth-token · {profile}"),
-            TokenState.SsoExpired => (BannerKind.Error, "SSO session expired", "New queries are paused. Open tabs and results are kept."),
-            TokenState.Expired => (BannerKind.Info, "Disconnected",
-                "Token expired. Stoat reconnects with a new token on the next run." + (code is null ? string.Empty : $" Last refresh: {code}.")),
-            _ => (BannerKind.None, string.Empty, string.Empty),
-        };
+            (Banner, BannerLead, BannerDetail) = (
+                BannerKind.Info,
+                "Signing in with AWS SSO",
+                $"Complete sign-in in your browser for {SignInProfileName}.");
+            ShowRefreshNow = false;
+            RefreshLabel = "Refresh now";
+            ShowDismiss = false;
+            ShowSignIn = true;
+        }
+        else
+        {
+            var profile = Connection?.AwsProfile ?? string.Empty;
+            var code = LastError is { } e ? e.Code : null;
+            (Banner, BannerLead, BannerDetail) = State switch
+            {
+                TokenState.Expiring => (BannerKind.Warning, $"Token expires in {Remaining}",
+                    code is null ? "Auto-refresh failed. Refresh now to keep working." : $"Auto-refresh failed: {code}. Refresh now to keep working."),
+                TokenState.Refreshing => (BannerKind.Info, "Refreshing credentials", $"generate-db-connect-auth-token · {profile}"),
+                TokenState.SsoExpired => (BannerKind.Error, "SSO session expired", "New queries are paused. Open tabs and results are kept."),
+                TokenState.Expired => (BannerKind.Info, "Disconnected",
+                    "Token expired. Stoat reconnects with a new token on the next run." + (code is null ? string.Empty : $" Last refresh: {code}.")),
+                _ => (BannerKind.None, string.Empty, string.Empty),
+            };
 
-        if (_dismissed is { } d && d == State)
-        {
-            Banner = BannerKind.None;
+            if (_dismissed is { } d && d == State)
+            {
+                Banner = BannerKind.None;
+            }
+
+            // A profile picked in the switcher whose SSO session has expired: the same banner, for that profile.
+            var profileSignIn = State != TokenState.SsoExpired && _pendingSignIn is not null && Banner == BannerKind.None;
+            if (profileSignIn)
+            {
+                (Banner, BannerLead, BannerDetail) = (BannerKind.Error, "SSO session expired",
+                    $"Profile {_pendingSignIn}: sign in with AWS SSO to list its clusters.");
+            }
+
+            ShowRefreshNow = !profileSignIn && State is TokenState.Expiring or TokenState.Expired;
+            RefreshLabel = State == TokenState.Expired ? "Reconnect" : "Refresh now";
+            ShowDismiss = !profileSignIn && State == TokenState.Expiring;
+            ShowSignIn = State == TokenState.SsoExpired || profileSignIn;
         }
 
-        // A profile picked in the switcher whose SSO session has expired: the same banner, for that profile.
-        var profileSignIn = State != TokenState.SsoExpired && _pendingSignIn is not null
-            && (Banner == BannerKind.None || IsSigningIn);
-        if (profileSignIn)
-        {
-            (Banner, BannerLead, BannerDetail) = (BannerKind.Error, "SSO session expired",
-                $"Profile {_pendingSignIn}: sign in with AWS SSO to list its clusters.");
-        }
-
-        ShowRefreshNow = !profileSignIn && State is TokenState.Expiring or TokenState.Expired;
-        RefreshLabel = State == TokenState.Expired ? "Reconnect" : "Refresh now";
-        ShowDismiss = !profileSignIn && State == TokenState.Expiring;
-        ShowSignIn = State == TokenState.SsoExpired || profileSignIn;
         OnPropertyChanged(nameof(CanStartSignIn));
         OnPropertyChanged(nameof(SignInProfileName));
         OnPropertyChanged(nameof(CliCommand));
+        OnPropertyChanged(nameof(IsBannerBusy));
         if (!ShowSignIn)
         {
             CopyLabel = "Copy";

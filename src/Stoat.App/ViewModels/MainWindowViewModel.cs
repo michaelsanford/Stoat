@@ -695,9 +695,29 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private void OnAuthChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(AuthStatusViewModel.State) && Connections.Active is { } active)
+        if (e.PropertyName is nameof(AuthStatusViewModel.State) or nameof(AuthStatusViewModel.IsSigningIn))
         {
-            active.Status = Auth.State switch
+            UpdateActiveStatusDot();
+        }
+
+        if (e.PropertyName is nameof(AuthStatusViewModel.IsSigningIn) or nameof(AuthStatusViewModel.SignInProfileName))
+        {
+            var signingInProfile = Auth.IsSigningIn ? Auth.SignInProfileName : null;
+            Explorer.SetSigningInProfile(signingInProfile);
+            Profiles.SetSigningInProfile(signingInProfile);
+        }
+    }
+
+    private void UpdateActiveStatusDot()
+    {
+        if (Connections.Active is not { } active)
+        {
+            return;
+        }
+
+        active.Status = Auth.IsSigningIn
+            ? StatusDotKind.Info
+            : Auth.State switch
             {
                 TokenState.Valid => StatusDotKind.Connected,
                 TokenState.Expiring => StatusDotKind.Warning,
@@ -705,8 +725,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 TokenState.SsoExpired => StatusDotKind.Error,
                 _ => StatusDotKind.Idle,
             };
-            OnPropertyChanged(nameof(ContextDot));
-        }
+        OnPropertyChanged(nameof(ContextDot));
     }
 
     private void StartSession(ConnectionProfile? connection)
@@ -737,6 +756,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         ActivationError = null;
+        UpdateActiveStatusDot();
 
         Explorer.ActiveConnectionChanged();
         if (old is not null)
@@ -761,7 +781,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         catch (AuthException ex)
         {
             Trace.TraceInformation("Token generation failed: {0}", ex.Code);
-            if (ex.Kind == AuthFailureKind.SsoExpired && ReferenceEquals(session, _session))
+            if (ex.Kind == AuthFailureKind.SsoExpired
+                && session.Connection.AutoSsoSignIn
+                && ReferenceEquals(session, _session))
             {
                 // The user just chose this connection: sign in rather than wait for them to find the button.
                 await Auth.SignIn();

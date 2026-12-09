@@ -225,6 +225,9 @@
             <ctl:Icon Data="{StaticResource IconError}" />
             <TextBlock Classes="hint" Text="{Binding LifetimeError}" />
           </StackPanel>
+          <CheckBox x:Name="AutoSsoSignInBox" Classes="st" Margin="0,6,0,0"
+                    IsChecked="{Binding AutoSsoSignIn}" Content="Auto sign in with AWS SSO"
+                    AutomationProperties.Name="Auto sign in with AWS SSO" />
         </StackPanel>
 
         <!-- Safety -->

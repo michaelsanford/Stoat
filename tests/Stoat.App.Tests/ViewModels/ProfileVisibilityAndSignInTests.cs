@@ -1,3 +1,4 @@
+using Stoat.App.Controls;
 using Stoat.App.Services;
 using Stoat.App.Tests.Fakes;
 using Stoat.App.ViewModels;
@@ -180,15 +181,20 @@ public sealed class ProfileVisibilityAndSignInTests : IDisposable
         // The prompt shows once the sign-in has started on the thread pool and reported back.
         await WaitUntil(() => _h.Sso.Profiles.Count == 1 && main.Auth.Prompt.IsVisible);
 
-        // Started by itself: the device code is shown and the browser opened, in the banner above the status bar.
+        // Started by itself: calm info banner with device code and browser opened, no red error banner or competing button.
         Assert.Equal(["acme-prod"], _h.Sso.Profiles);
         Assert.True(main.Auth.IsSigningIn);
-        Assert.True(main.Auth.IsErrorBanner);
-        Assert.Equal("SSO session expired", main.Auth.BannerLead);
-        Assert.Equal("Profile acme-prod: sign in with AWS SSO to list its clusters.", main.Auth.BannerDetail);
+        Assert.False(main.Auth.CanStartSignIn);
+        Assert.True(main.Auth.IsInfoBanner);
+        Assert.True(main.Auth.IsBannerBusy);
+        Assert.Equal("Signing in with AWS SSO", main.Auth.BannerLead);
+        Assert.Equal("Complete sign-in in your browser for acme-prod.", main.Auth.BannerDetail);
         Assert.Equal("aws sso login --profile acme-prod", main.Auth.CliCommand);
         Assert.True(main.Auth.Prompt.IsVisible);
         Assert.Single(_h.Browser.Opened);
+        var switcherMessage = Assert.Single(main.Profiles.Rows.OfType<MessageRow>());
+        Assert.Equal(SwitcherMessageKind.Loading, switcherMessage.Kind);
+        Assert.Equal("Signing in with AWS SSO…", switcherMessage.Text);
 
         _h.Catalog.Failures.Clear();
         _h.Sso.Completion.SetResult();
@@ -217,8 +223,13 @@ public sealed class ProfileVisibilityAndSignInTests : IDisposable
         await WaitUntil(() => !main.Auth.IsBusy);
 
         Assert.True(main.Auth.IsBannerVisible);
+        Assert.True(main.Auth.IsErrorBanner);
+        Assert.Equal("SSO session expired", main.Auth.BannerLead);
         Assert.True(main.Auth.ShowSignIn);
         Assert.True(main.Auth.CanStartSignIn);
+        var switcherError = Assert.Single(main.Profiles.Rows.OfType<MessageRow>());
+        Assert.True(switcherError.IsError);
+        Assert.Equal("AWS SSO session expired. Sign in from the bar at the bottom of the window.", switcherError.Text);
         Assert.Single(_h.Sso.Profiles);
 
         main.Profiles.SelectProfile(_h.Aws.Current.Find("acme-staging")!);
@@ -245,9 +256,71 @@ public sealed class ProfileVisibilityAndSignInTests : IDisposable
         await WaitUntil(() => _h.Sso.Profiles.Count == 1);
 
         Assert.Equal(["acme-prod"], _h.Sso.Profiles);
+        Assert.Equal(StatusDotKind.Info, main.Connections.Items[0].Status);
         _h.Sso.Completion.SetResult();
         await WaitUntil(() => !main.Auth.IsSigningIn);
         await WaitUntil(() => _h.Sessions.Last!.RefreshCount == 1);
+    }
+
+    [Fact]
+    public async Task Choosing_a_connection_with_auto_sign_in_disabled_does_not_start_sign_in()
+    {
+        _h.Store.Saved.Add(Sample.Connection("orders-prod", EnvironmentKind.Prod) with { AutoSsoSignIn = false });
+        _h.Sessions.Configure = s =>
+        {
+            s.TokenFailure = SsoExpired;
+            s.Set(new TokenStatus(TokenState.SsoExpired, null, SsoExpired));
+        };
+        var main = _h.Main;
+        await main.InitializeAsync(Ct);
+
+        main.Connections.Items[0].ActivateCommand.Execute(null);
+        await WaitUntil(() => _h.Sessions.Last?.GetTokenCount >= 1);
+
+        Assert.Empty(_h.Sso.Profiles);
+        Assert.False(main.Auth.IsSigningIn);
+        Assert.True(main.Auth.IsErrorBanner);
+        Assert.Equal("SSO session expired", main.Auth.BannerLead);
+        Assert.True(main.Auth.CanStartSignIn);
+    }
+
+    [Fact]
+    public async Task Explorer_shows_signing_in_while_auto_sign_in_runs_and_error_if_cancelled()
+    {
+        _h.Store.Saved.Add(Sample.Connection("orders-prod", EnvironmentKind.Prod));
+        _h.Sessions.Configure = s =>
+        {
+            s.TokenFailure = SsoExpired;
+            s.Set(new TokenStatus(TokenState.SsoExpired, null, SsoExpired));
+        };
+        _h.Introspectors.Failures["schemas"] = SsoExpired;
+        var main = _h.Main;
+        await main.InitializeAsync(Ct);
+
+        main.Connections.Items[0].ActivateCommand.Execute(null);
+        await WaitUntil(() => main.Auth.Prompt.IsVisible);
+
+        Assert.Empty(main.Explorer.Rows.OfType<ExplorerErrorRow>());
+        var message = Assert.Single(main.Explorer.Rows.OfType<ExplorerMessageRow>());
+        Assert.True(message.IsLoading);
+        Assert.Equal("Signing in with AWS SSO…", message.Text);
+        Assert.Equal(StatusDotKind.Info, main.Connections.Items[0].Status);
+
+        main.Auth.CancelSignIn();
+        await WaitUntil(() => !main.Auth.IsBusy);
+
+        Assert.Equal(StatusDotKind.Error, main.Connections.Items[0].Status);
+        var error = Assert.Single(main.Explorer.Rows.OfType<ExplorerErrorRow>());
+        Assert.Equal("SsoTokenExpired", error.Code);
+
+        _h.Introspectors.Failures.Clear();
+        _h.Sso.Completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = main.Auth.SignIn();
+        await WaitUntil(() => main.Auth.IsSigningIn);
+        Assert.Empty(main.Explorer.Rows.OfType<ExplorerErrorRow>());
+
+        _h.Sso.Completion.SetResult();
+        await WaitUntil(() => !main.Auth.IsSigningIn && main.Explorer.Rows.OfType<SchemaRow>().Any());
     }
 
     /// <summary>Runs queued UI work until <paramref name="condition"/> holds.</summary>

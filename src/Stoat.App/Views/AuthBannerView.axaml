@@ -22,14 +22,10 @@
               <TextBlock VerticalAlignment="Center" Text="{Binding RefreshLabel}" />
             </StackPanel>
           </Button>
-          <Button x:Name="SignInButton" Classes="st primary" IsVisible="{Binding ShowSignIn}"
-                  IsHitTestVisible="{Binding CanStartSignIn}"
+          <Button x:Name="SignInButton" Classes="st primary" IsVisible="{Binding CanStartSignIn}"
                   Command="{Binding SignInCommand}"
                   AutomationProperties.Name="Sign in with AWS SSO">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <ctl:Spinner IsVisible="{Binding IsSigningIn}" VerticalAlignment="Center" />
-              <TextBlock VerticalAlignment="Center" Text="Sign in with AWS SSO" />
-            </StackPanel>
+            <TextBlock VerticalAlignment="Center" Text="Sign in with AWS SSO" />
           </Button>
           <Button Classes="st ghost" IsVisible="{Binding IsSigningIn}"
                   Command="{Binding CancelSignInCommand}"
@@ -44,12 +40,12 @@
         <WrapPanel VerticalAlignment="Center" ItemSpacing="{StaticResource Space2}">
           <StackPanel Classes="lead">
             <ctl:Icon Data="{StaticResource IconWarn}" IsVisible="{Binding IsWarningBanner}" />
-            <ctl:Spinner IsVisible="{Binding IsRefreshing}" VerticalAlignment="Center" />
+            <ctl:Spinner IsVisible="{Binding IsBannerBusy}" VerticalAlignment="Center" />
             <ctl:Icon Data="{StaticResource IconInfo}">
               <ctl:Icon.IsVisible>
                 <MultiBinding Converter="{x:Static BoolConverters.And}">
                   <Binding Path="IsInfoBanner" />
-                  <Binding Path="!IsRefreshing" />
+                  <Binding Path="!IsBannerBusy" />
                 </MultiBinding>
               </ctl:Icon.IsVisible>
             </ctl:Icon>
@@ -62,7 +58,7 @@
 
       <!-- SSO: the equivalent CLI command with a copy button. -->
       <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}" Margin="20,0,0,0"
-                  IsVisible="{Binding ShowSignIn}">
+                  IsVisible="{Binding CanStartSignIn}">
         <TextBlock Classes="muted" Text="Or run" />
         <Border Classes="badge" Padding="6,1">
           <SelectableTextBlock x:Name="CliCommandText" FontFamily="{StaticResource CodeMetaFontFamily}" FontSize="{StaticResource CodeMetaFontSize}" Text="{Binding CliCommand}"

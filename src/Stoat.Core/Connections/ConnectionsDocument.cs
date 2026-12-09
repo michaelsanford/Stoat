@@ -44,6 +44,8 @@ internal sealed class StoredConnection
 
     public bool ConfirmWrites { get; set; }
 
+    public bool AutoSsoSignIn { get; set; } = true;
+
     public static StoredConnection From(ConnectionProfile profile) => new()
     {
         Id = profile.Id,
@@ -58,6 +60,7 @@ internal sealed class StoredConnection
         TokenLifetime = profile.TokenLifetime,
         ReadOnly = profile.ReadOnly,
         ConfirmWrites = profile.ConfirmWrites,
+        AutoSsoSignIn = profile.AutoSsoSignIn,
     };
 
     /// <summary>Converts this persisted connection record into a validated <see cref="ConnectionProfile"/>.</summary>
@@ -102,6 +105,7 @@ internal sealed class StoredConnection
             TokenLifetime = lifetime,
             ReadOnly = ReadOnly,
             ConfirmWrites = ConfirmWrites,
+            AutoSsoSignIn = AutoSsoSignIn,
         };
     }
 

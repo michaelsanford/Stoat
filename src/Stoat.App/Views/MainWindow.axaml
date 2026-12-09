@@ -379,13 +379,13 @@
           <StackPanel x:Name="TokenSegment" Orientation="Horizontal" Spacing="5"
                       IsVisible="{Binding Auth.HasToken}"
                       Classes.tone-warning="{Binding Auth.IsTokenWarning}"
-                      Classes.tone-info="{Binding Auth.IsRefreshing}"
+                      Classes.tone-info="{Binding Auth.IsTokenBusy}"
                       Classes.tone-error="{Binding Auth.IsTokenError}"
                       Focusable="True" Background="Transparent"
                       AutomationProperties.LiveSetting="Polite"
                       AutomationProperties.Name="{Binding Auth.TokenAutomationName}">
-            <ctl:StatusDot Kind="{Binding Auth.TokenTone}" IsVisible="{Binding !Auth.IsRefreshing}" />
-            <ctl:Spinner IsVisible="{Binding Auth.IsRefreshing}" VerticalAlignment="Center" />
+            <ctl:StatusDot Kind="{Binding Auth.TokenTone}" IsVisible="{Binding !Auth.IsTokenBusy}" />
+            <ctl:Spinner IsVisible="{Binding Auth.IsTokenBusy}" VerticalAlignment="Center" />
             <TextBlock x:Name="TokenText" Classes="ui-dense" Text="{Binding Auth.TokenText}" />
           </StackPanel>
           <TextBlock Classes="ui-dense muted" x:Name="CursorStatus" Text="{Binding CursorText}" />

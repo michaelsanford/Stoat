@@ -190,6 +190,13 @@ public sealed class AuthStatusViewModelTests : IDisposable
 
         Assert.True(vm.IsSigningIn);
         Assert.False(vm.CanStartSignIn);
+        Assert.Equal(BannerKind.Info, vm.Banner);
+        Assert.True(vm.IsBannerBusy);
+        Assert.Equal("Signing in with AWS SSO", vm.BannerLead);
+        Assert.Equal("Complete sign-in in your browser for acme-prod.", vm.BannerDetail);
+        Assert.True(vm.IsTokenBusy);
+        Assert.Equal("Signing in", vm.TokenText);
+        Assert.Equal(StatusDotKind.Info, vm.TokenTone);
         Assert.Equal("WDJB-MJHT", vm.Prompt.UserCode);
         Assert.Equal("https://device.sso.us-east-1.amazonaws.com/", vm.Prompt.VerificationUri);
         await WaitFor(() => _h.Browser.Opened.Count == 1);
@@ -202,6 +209,8 @@ public sealed class AuthStatusViewModelTests : IDisposable
         Assert.False(vm.Prompt.IsVisible);
         Assert.Null(vm.Prompt.UserCode);
         Assert.False(vm.IsSigningIn);
+        Assert.False(vm.IsTokenBusy);
+        Assert.False(vm.IsBannerBusy);
         Assert.Equal(1, _session.RefreshCount);
     }
 
@@ -218,7 +227,33 @@ public sealed class AuthStatusViewModelTests : IDisposable
 
         Assert.False(vm.Prompt.IsVisible);
         Assert.False(vm.IsSigningIn);
+        Assert.Equal(BannerKind.Error, vm.Banner);
+        Assert.Equal("SSO session expired", vm.BannerLead);
+        Assert.True(vm.CanStartSignIn);
+        Assert.Equal("Signed out", vm.TokenText);
         Assert.Equal(0, _session.RefreshCount);
+    }
+
+    [Fact]
+    public async Task Sign_in_refreshes_session_even_when_status_changed_has_not_reached_ui_yet()
+    {
+        var ui = new QueueDispatcher();
+        using var h = new TestHarness(ui);
+        var session = new FakeTokenSession(Sample.Connection("orders-prod", EnvironmentKind.Prod));
+        var vm = h.Get<AuthStatusViewModel>();
+        vm.Attach(session);
+
+        // Simulate TokenSession entering SsoExpired on a background thread before StatusChanged runs on the UI thread.
+        session.Set(new TokenStatus(TokenState.SsoExpired, null, new AuthException(AuthFailureKind.SsoExpired, "SsoTokenExpired", "Expired")));
+        Assert.Equal(TokenState.None, vm.State);
+
+        var signIn = vm.SignIn();
+        await ui.UntilAsync(() => h.Sso.Profiles.Count == 1);
+        h.Sso.Completion.SetResult();
+        await ui.UntilAsync(() => !vm.IsSigningIn);
+        await signIn;
+
+        Assert.Equal(1, session.RefreshCount);
     }
 
     [Fact]

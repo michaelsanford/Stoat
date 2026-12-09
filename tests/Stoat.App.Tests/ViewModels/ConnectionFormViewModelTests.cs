@@ -34,20 +34,24 @@ public sealed class ConnectionFormViewModelTests : IDisposable
         Assert.Equal(EnvironmentKind.Dev, form.Environment);
         Assert.False(form.ReadOnly);
         Assert.False(form.ConfirmWrites);
+        Assert.True(form.AutoSsoSignIn);
     }
 
     [Fact]
     public void Choosing_prod_turns_on_read_only_and_confirm_writes()
     {
         using var form = NewForm();
+        form.AutoSsoSignIn = false;
         form.IsProd = true;
         Assert.Equal(EnvironmentKind.Prod, form.Environment);
         Assert.True(form.ReadOnly);
         Assert.True(form.ConfirmWrites);
+        Assert.False(form.AutoSsoSignIn);
 
         form.IsStaging = true;
         Assert.False(form.ReadOnly);
         Assert.False(form.ConfirmWrites);
+        Assert.False(form.AutoSsoSignIn);
         Assert.True(form.IsStaging);
         Assert.False(form.IsProd);
     }
@@ -172,6 +176,26 @@ public sealed class ConnectionFormViewModelTests : IDisposable
         Assert.Equal(TimeSpan.FromHours(1), result.TokenLifetime);
         Assert.True(result.ReadOnly);
         Assert.True(result.ConfirmWrites);
+        Assert.True(result.AutoSsoSignIn);
+    }
+
+    [Fact]
+    public async Task Auto_sso_sign_in_loads_from_existing_and_saves()
+    {
+        var existing = Sample.Connection("orders-prod", EnvironmentKind.Prod) with { AutoSsoSignIn = false };
+        using var form = NewForm(existing);
+        Assert.False(form.AutoSsoSignIn);
+
+        form.AutoSsoSignIn = true;
+        form.Save();
+        var updated = await form.Completion;
+        Assert.True(updated!.AutoSsoSignIn);
+
+        using var disabledForm = NewForm(updated);
+        disabledForm.AutoSsoSignIn = false;
+        disabledForm.Save();
+        var disabled = await disabledForm.Completion;
+        Assert.False(disabled!.AutoSsoSignIn);
     }
 
     [Fact]

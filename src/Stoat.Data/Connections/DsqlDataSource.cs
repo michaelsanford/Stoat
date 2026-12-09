@@ -111,10 +111,15 @@ public sealed class DsqlDataSource : IAsyncDisposable, IDisposable
     public bool RequiresReadOnlyTransactionWrapper => Connection.ReadOnly && SessionReadOnlySupported != true;
 
     /// <summary>Opens a pooled connection. A new physical connection fetches a token and, when read-only, sets up the session.</summary>
-    /// <exception cref="AuthException">The token could not be generated (may be wrapped by Npgsql).</exception>
+    /// <exception cref="AuthException">The token could not be generated.</exception>
     /// <exception cref="NpgsqlException">Connecting failed.</exception>
-    public ValueTask<NpgsqlConnection> OpenConnectionAsync(CancellationToken cancellationToken) =>
-        _inner.OpenConnectionAsync(cancellationToken);
+    public async ValueTask<NpgsqlConnection> OpenConnectionAsync(CancellationToken cancellationToken)
+    {
+        // Acquire or validate the token before entering Npgsql so auth failures propagate directly
+        // through Stoat code instead of crossing Npgsql's external-code password callback.
+        _ = await _tokenSession.GetTokenAsync(cancellationToken).ConfigureAwait(false);
+        return await _inner.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>Closes idle physical connections, for example after the token session changed credentials.</summary>
     public void ClearPool() => _inner.Clear();

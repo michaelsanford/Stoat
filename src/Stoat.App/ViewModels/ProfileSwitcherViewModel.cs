@@ -50,6 +50,7 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
     private IReadOnlyList<ClusterInfo>? _clusters;
     private string? _selectedClusterId;
     private string? _highlightKey;
+    private string? _signingInProfile;
     private volatile bool _disposed;
 
     public ProfileSwitcherViewModel(IAwsConfigSource source, IClusterCatalog catalog, IUiDispatcher dispatcher, SettingsService settings)
@@ -231,6 +232,18 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
         {
             SetHidden(row.Name, !row.IsHidden);
         }
+    }
+
+    /// <summary>Shows a calm loading message instead of the expired-SSO error while <paramref name="profileName"/> signs in.</summary>
+    public void SetSigningInProfile(string? profileName)
+    {
+        if (string.Equals(_signingInProfile, profileName, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _signingInProfile = profileName;
+        Rebuild();
     }
 
     /// <summary>Lists the expanded profile's clusters again if the last attempt failed, for example after signing in.</summary>
@@ -532,6 +545,10 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
             else if (_loading)
             {
                 rows.Add(new MessageRow(SwitcherMessageKind.Loading, $"Listing DSQL clusters in {_region}"));
+            }
+            else if (IsSsoExpired && string.Equals(_signingInProfile, p.Name, StringComparison.Ordinal))
+            {
+                rows.Add(new MessageRow(SwitcherMessageKind.Loading, "Signing in with AWS SSO…"));
             }
             else if (IsSsoExpired)
             {

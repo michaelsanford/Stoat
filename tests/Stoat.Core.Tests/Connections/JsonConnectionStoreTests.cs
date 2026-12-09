@@ -34,6 +34,7 @@ public sealed partial class JsonConnectionStoreTests : IDisposable
         TokenLifetime = TimeSpan.FromMinutes(42),
         ReadOnly = true,
         ConfirmWrites = true,
+        AutoSsoSignIn = true,
     };
 
     public void Dispose()
@@ -164,6 +165,21 @@ public sealed partial class JsonConnectionStoreTests : IDisposable
 
         Assert.Equal(EnvironmentKind.Staging, loaded.Environment);
         Assert.Equal(ConnectionProfile.DefaultTokenLifetime, loaded.TokenLifetime);
+        Assert.True(loaded.AutoSsoSignIn);
+    }
+
+    [Fact]
+    public async Task Auto_sso_sign_in_false_round_trips()
+    {
+        var disabled = ConnectionProfile.CreateDefault(EnvironmentKind.Dev, "dev", "us-east-1", "zyxwvutsrqponmlkjihgfedcba", "Dev") with
+        {
+            AutoSsoSignIn = false,
+        };
+
+        await _store.SaveAsync([disabled], Ct);
+        var loaded = Assert.Single(await new JsonConnectionStore(_dir.Path).LoadAsync(Ct));
+
+        Assert.False(loaded.AutoSsoSignIn);
     }
 
     [Fact]

@@ -50,6 +50,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     private int _rebuildPosted;
     private CancellationTokenSource? _filterLoad;
     private bool _filterSearching;
+    private string? _signingInProfile;
     private volatile bool _disposed;
 
     public ExplorerViewModel(ConnectionsViewModel connections, SchemaCatalogs catalogs, IUiDispatcher dispatcher)
@@ -284,6 +285,18 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         ClearErrorsUnder(key);
         var catalog = _catalogs.Get(active.Connection);
         RefreshTask = RefreshAsync(catalog);
+    }
+
+    /// <summary>Hides expired-SSO error rows for <paramref name="profileName"/> while SSO sign-in is underway.</summary>
+    public void SetSigningInProfile(string? profileName)
+    {
+        if (string.Equals(_signingInProfile, profileName, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _signingInProfile = profileName;
+        Rebuild();
     }
 
     /// <summary>Loads again every node that failed, for example after an AWS SSO sign-in.</summary>
@@ -659,7 +672,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         }
 
         var catalog = CatalogFor(item);
-        if (AddError(rows, key, 1))
+        if (AddError(rows, key, 1, item.Connection.AwsProfile))
         {
             return;
         }
@@ -680,7 +693,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
             var sKey = $"{key}/s:{schema.Name}";
             var sOpen = _expanded.Contains(sKey);
             rows.Add(new SchemaRow(sKey, key, schema, null) { IsExpanded = sOpen });
-            if (!sOpen || AddError(rows, sKey, 2))
+            if (!sOpen || AddError(rows, sKey, 2, item.Connection.AwsProfile))
             {
                 continue;
             }
@@ -698,17 +711,17 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
 
             foreach (var table in tables)
             {
-                AddTable(rows, catalog, sKey, table);
+                AddTable(rows, catalog, sKey, table, item.Connection.AwsProfile);
             }
         }
     }
 
-    private void AddTable(List<ExplorerRow> rows, SchemaCatalog catalog, string sKey, TableSummary table)
+    private void AddTable(List<ExplorerRow> rows, SchemaCatalog catalog, string sKey, TableSummary table, string awsProfile)
     {
         var tKey = $"{sKey}/t:{table.Name}";
         var tOpen = _expanded.Contains(tKey);
         rows.Add(new TableRow(tKey, sKey, table, null) { IsExpanded = tOpen });
-        if (!tOpen || AddError(rows, tKey, 3))
+        if (!tOpen || AddError(rows, tKey, 3, awsProfile))
         {
             return;
         }
@@ -797,11 +810,19 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         }
     }
 
-    private bool AddError(List<ExplorerRow> rows, string key, int depth)
+    private bool AddError(List<ExplorerRow> rows, string key, int depth, string awsProfile)
     {
         if (!_errors.TryGetValue(key, out var ex))
         {
             return false;
+        }
+
+        if (ex is AuthException { Kind: AuthFailureKind.SsoExpired }
+            && _signingInProfile is not null
+            && string.Equals(awsProfile, _signingInProfile, StringComparison.Ordinal))
+        {
+            rows.Add(new ExplorerMessageRow(key + "/…", depth, key, ExplorerMessageKind.Loading, "Signing in with AWS SSO…"));
+            return true;
         }
 
         rows.Add(ex switch

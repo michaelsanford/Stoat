@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using Stoat.Core.Auth;
 using Stoat.Core.Connections;
 using Stoat.Data.Connections;
 
@@ -130,5 +131,38 @@ public sealed class DsqlDataSourceTests
         Assert.Equal(ReadOnlyEnforcement.PerTransaction, dataSource.ReadOnlyEnforcement);
         Assert.False(dataSource.SessionReadOnlySupported);
         Assert.True(dataSource.RequiresReadOnlyTransactionWrapper);
+    }
+
+    [Fact]
+    public async Task OpenConnectionAsync_propagates_auth_exception_before_entering_npgsql()
+    {
+        var expected = new AuthException(AuthFailureKind.SsoExpired, "SsoTokenExpired", "Expired");
+        await using var dataSource = new DsqlDataSourceFactory(NullLoggerFactory.Instance)
+            .Create(new FailingTokenSession(Profiles.Create(), expected));
+
+        var actual = await Assert.ThrowsAsync<AuthException>(async () =>
+            await dataSource.OpenConnectionAsync(TestContext.Current.CancellationToken));
+
+        Assert.Same(expected, actual);
+    }
+
+    private sealed class FailingTokenSession(ConnectionProfile connection, Exception failure) : ITokenSession
+    {
+        public ConnectionProfile Connection { get; } = connection;
+
+        public TokenStatus Status { get; } = new(TokenState.SsoExpired, null, null);
+
+        public event EventHandler<TokenStatus>? StatusChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public Task<AuthToken> GetTokenAsync(CancellationToken cancellationToken) =>
+            Task.FromException<AuthToken>(failure);
+
+        public Task RefreshNowAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

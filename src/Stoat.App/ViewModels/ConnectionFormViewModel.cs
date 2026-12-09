@@ -194,6 +194,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
             SelectedLifetime = LifetimeOptions.First(l => l.Value == existing.TokenLifetime);
             ReadOnly = existing.ReadOnly;
             ConfirmWrites = existing.ConfirmWrites;
+            AutoSsoSignIn = existing.AutoSsoSignIn;
             if (existing.ClusterId.Length > 0)
             {
                 var known = new ClusterInfo(existing.ClusterId, string.Empty, existing.Region, string.Empty, existing.Endpoint, null, []);
@@ -208,6 +209,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
             Environment = EnvironmentKind.Dev;
             SelectedRole = RoleOptions[0];
             SelectedLifetime = LifetimeOptions[0];
+            AutoSsoSignIn = true;
             SelectedProfile = (seed?.AwsProfile is { } name ? Profiles.FirstOrDefault(p => p.Name == name) : null)
                 ?? Profiles.FirstOrDefault(p => p.Name == "default")
                 ?? (Profiles.Count > 0 ? Profiles[0] : null);
@@ -439,6 +441,9 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
     [ObservableProperty]
     public partial bool ConfirmWrites { get; set; }
 
+    [ObservableProperty]
+    public partial bool AutoSsoSignIn { get; set; } = true;
+
     /// <summary>Errors the validator reported against no visible field.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasFormError))]
@@ -544,6 +549,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
         TokenLifetime = SelectedLifetime.Value,
         ReadOnly = ReadOnly,
         ConfirmWrites = ConfirmWrites,
+        AutoSsoSignIn = AutoSsoSignIn,
     };
 
     /// <summary>Runs the validator and shows each error under its field. True when valid.</summary>

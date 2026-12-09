@@ -61,6 +61,9 @@ public sealed record ConnectionProfile
     /// <summary>Require typed cluster-name confirmation for DML and DDL. Defaults on for PROD.</summary>
     public bool ConfirmWrites { get; init; }
 
+    /// <summary>Start AWS SSO sign-in automatically when activating this connection with an expired session. Defaults on.</summary>
+    public bool AutoSsoSignIn { get; init; } = true;
+
     /// <summary>The host to connect to.</summary>
     public string Host => string.IsNullOrWhiteSpace(Endpoint) ? DeriveEndpoint(ClusterId, Region) : Endpoint!;
 
