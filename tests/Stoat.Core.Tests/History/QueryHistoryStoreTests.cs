@@ -238,6 +238,23 @@ public sealed class QueryHistoryStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Failed_append_invalidates_cached_line_count_so_next_append_succeeds()
+    {
+        await _store.AppendAsync(Entry(1), Ct);
+        var path = _store.FilePathFor(_connection);
+        File.Delete(path);
+        Directory.CreateDirectory(path);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => _store.AppendAsync(Entry(2), Ct));
+        Directory.Delete(path);
+
+        await _store.AppendAsync(Entry(3), Ct);
+        var loaded = await _store.LoadAsync(_connection, Ct);
+        Assert.Single(loaded);
+        Assert.Equal("SELECT 3", loaded[0].Sql);
+    }
+
+    [Fact]
     public void Rejects_a_blank_directory() => Assert.Throws<ArgumentException>(() => new JsonLinesQueryHistoryStore(" "));
 
     // In memory

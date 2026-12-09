@@ -11,6 +11,23 @@ public sealed partial class JsonLinesFileLoggerProviderTests : IDisposable
     private const string AccessKeyId = "AKIAIOSFODNN7EXAMPLE";
     private const string SecretKey = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
 
+    private static readonly KeyValuePair<string, object?>[] PrimitiveState =
+    [
+        new("NullVal", null),
+        new("BoolVal", true),
+        new("IntVal", 1),
+        new("LongVal", 2L),
+        new("DecimalVal", 3.5m),
+        new("DoubleVal", 4.25d),
+        new("NanVal", double.NaN),
+        new("InfVal", double.PositiveInfinity),
+        new("ShortVal", (short)7),
+        new("UIntVal", 8u),
+        new("FloatVal", 1.5f),
+        new("DtVal", new DateTime(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc)),
+        new("DtoVal", new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero)),
+    ];
+
     private readonly TempDirectory _dir = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 4, 13, 5, 9, TimeSpan.Zero));
 
@@ -204,6 +221,70 @@ public sealed partial class JsonLinesFileLoggerProviderTests : IDisposable
         using var provider = new JsonLinesFileLoggerProvider(_dir.Path);
 
         Assert.Same(provider.CreateLogger("a"), provider.CreateLogger("a"));
+    }
+
+    [Fact]
+    public async Task Serializes_all_primitive_types_and_non_finite_doubles_safely()
+    {
+        await using var provider = new JsonLinesFileLoggerProvider(_dir.Path, timeProvider: _time);
+        var logger = provider.CreateLogger("Types");
+
+        using (logger.BeginScope("ignored"))
+        {
+            logger.Log(
+                LogLevel.Information,
+                new EventId(5000),
+                PrimitiveState,
+                null,
+                static (_, _) => "types");
+        }
+
+        await provider.DisposeAsync();
+
+        var line = Assert.Single(await ReadLinesAsync("stoat-2026-12-04.jsonl"));
+        using var doc = JsonDocument.Parse(line);
+        var state = doc.RootElement.GetProperty("state");
+        Assert.Equal(JsonValueKind.Null, state.GetProperty("NullVal").ValueKind);
+        Assert.Equal(3.5m, state.GetProperty("DecimalVal").GetDecimal());
+        Assert.Equal(4.25d, state.GetProperty("DoubleVal").GetDouble());
+        Assert.Equal("NaN", state.GetProperty("NanVal").GetString());
+        Assert.Equal("Infinity", state.GetProperty("InfVal").GetString());
+        Assert.Equal(7, state.GetProperty("ShortVal").GetInt32());
+        Assert.Equal(8L, state.GetProperty("UIntVal").GetInt64());
+        Assert.Equal("2026-12-04T12:00:00.0000000Z", state.GetProperty("DtVal").GetString());
+    }
+
+    [Fact]
+    public async Task Resumes_rollover_from_highest_existing_index()
+    {
+        Directory.CreateDirectory(_dir.Path);
+        await File.WriteAllTextAsync(Path.Join(_dir.Path, "stoat-2026-12-04.jsonl"), new string('a', 1100), Ct);
+        await File.WriteAllTextAsync(Path.Join(_dir.Path, "stoat-2026-12-04.1.jsonl"), new string('b', 1100), Ct);
+
+        await using var provider = new JsonLinesFileLoggerProvider(
+            _dir.Path,
+            new JsonLinesFileLoggerOptions { MaxFileBytes = 1024, MaxRetainedFiles = 5 },
+            _time);
+        var logger = provider.CreateLogger("Resume");
+        Plain(logger, LogLevel.Information, "next");
+        await provider.DisposeAsync();
+
+        Assert.True(File.Exists(Path.Join(_dir.Path, "stoat-2026-12-04.2.jsonl")));
+        Assert.Equal(1100, new FileInfo(Path.Join(_dir.Path, "stoat-2026-12-04.jsonl")).Length);
+        Assert.Equal(1100, new FileInfo(Path.Join(_dir.Path, "stoat-2026-12-04.1.jsonl")).Length);
+    }
+
+    [Fact]
+    public async Task Write_failures_never_crash_logger_or_dispose()
+    {
+        Directory.CreateDirectory(_dir.Path);
+        var blocker = Path.Join(_dir.Path, "not-a-dir");
+        await File.WriteAllTextAsync(blocker, "file", Ct);
+
+        await using var provider = new JsonLinesFileLoggerProvider(Path.Join(blocker, "logs"), timeProvider: _time);
+        var logger = provider.CreateLogger("Fail");
+        Plain(logger, LogLevel.Error, "dropped quietly");
+        await provider.DisposeAsync();
     }
 
     private async Task<List<string>> ReadLinesAsync(string fileName)

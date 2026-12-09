@@ -387,6 +387,48 @@ public sealed class TokenSessionTests : IAsyncDisposable
         Assert.Equal(TokenState.Expiring, session.Status.State);
     }
 
+    [Fact]
+    public async Task Short_lived_token_refreshes_at_half_life_and_clamps_minimum_delay()
+    {
+        _provider.Lifetime = TimeSpan.FromSeconds(30);
+        await _session.GetTokenAsync(Ct);
+        await _session.WhenIdleAsync();
+
+        await AdvanceAsync(TimeSpan.FromSeconds(14));
+        Assert.Equal(1, _provider.Calls);
+
+        await AdvanceAsync(TimeSpan.FromSeconds(1));
+        Assert.Equal(2, _provider.Calls);
+
+        // Ultra-short lifetime (< 2 s) clamps refresh timer to at least 1 s instead of hot-spinning.
+        _provider.Lifetime = TimeSpan.FromMilliseconds(500);
+        await _session.RefreshNowAsync(Ct);
+        await _session.WhenIdleAsync();
+        Assert.Equal(3, _provider.Calls);
+
+        // Already-expired token from provider clamps timer due time without throwing.
+        _provider.Lifetime = TimeSpan.FromSeconds(-5);
+        await _session.RefreshNowAsync(Ct);
+        await _session.WhenIdleAsync();
+        Assert.Equal(4, _provider.Calls);
+    }
+
+    [Fact]
+    public async Task Repeating_identical_status_does_not_emit_duplicate_events()
+    {
+        var error = new AuthException(AuthFailureKind.Network, "Timeout", "timed out");
+        _provider.Then(_ => Task.FromException<AuthToken>(error));
+        _provider.Then(_ => Task.FromException<AuthToken>(error));
+
+        await Assert.ThrowsAsync<AuthException>(() => _session.GetTokenAsync(Ct));
+        await _session.WhenIdleAsync();
+        await Assert.ThrowsAsync<AuthException>(() => _session.GetTokenAsync(Ct));
+        await _session.WhenIdleAsync();
+
+        Assert.Single(_events);
+        Assert.Equal(TokenState.None, _session.Status.State);
+    }
+
     private TokenSession CreateSession(TokenSessionOptions? options = null)
     {
         var session = new TokenSession(Connection, _provider, _time, NullLogger.Instance, options);

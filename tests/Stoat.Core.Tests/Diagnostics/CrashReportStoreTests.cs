@@ -106,4 +106,34 @@ public sealed class CrashReportStoreTests : IDisposable
         Assert.Null(store.Write(Report(Start)));
         Assert.Empty(store.FindUnseen());
     }
+
+    [Fact]
+    public void Locked_old_report_does_not_fail_write_and_locked_unseen_report_is_skipped()
+    {
+        var store = new CrashReportStore(_temp.Path, keep: 1);
+        var older = store.Write(Report(Start))!;
+
+        // A folder or unreadable entry matching crash-*.txt should be skipped by FindUnseen and ignored by Rotate.
+        var third = store.Write(Report(Start.AddMinutes(1)))!;
+        Assert.True(File.Exists(third));
+        Assert.False(File.Exists(older));
+
+        var blocked = Path.Join(_temp.Path, "crash-20261205-140200.txt");
+        Directory.CreateDirectory(blocked);
+        var fourth = store.Write(Report(Start.AddMinutes(3)))!;
+        Assert.True(File.Exists(fourth));
+        var unseen = store.FindUnseen();
+        Assert.Contains(unseen, u => u.Path == fourth);
+    }
+
+    [Fact]
+    public void Null_crash_report_store_is_safe_and_empty()
+    {
+        var store = NullCrashReportStore.Instance;
+
+        Assert.False(string.IsNullOrWhiteSpace(store.Directory));
+        Assert.Null(store.Write(Report(Start)));
+        Assert.Empty(store.FindUnseen());
+        store.MarkSeen();
+    }
 }

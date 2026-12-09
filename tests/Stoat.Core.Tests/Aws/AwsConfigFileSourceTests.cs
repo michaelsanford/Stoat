@@ -266,6 +266,40 @@ public sealed class AwsConfigFileSourceTests : IDisposable
         await seen.WaitAsync(WatchTimeout, Ct);
     }
 
+    [Fact]
+    public async Task Oversized_config_file_becomes_an_error_diagnostic()
+    {
+        Directory.CreateDirectory(_dir.Path);
+        await File.WriteAllTextAsync(Paths.ConfigFile, new string('x', (4 * 1024 * 1024) + 1), Ct);
+        using var source = CreateUnwatched();
+
+        var snapshot = await source.ReloadAsync(Ct);
+
+        var error = Assert.Single(snapshot.Diagnostics);
+        Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+        Assert.Equal(Paths.ConfigFile, error.File);
+    }
+
+    [Fact]
+    public async Task Locked_file_retries_then_reports_error_diagnostic()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(_dir.Path);
+        await File.WriteAllTextAsync(Paths.ConfigFile, "[default]\nregion = us-east-1", Ct);
+        await using var exclusive = new FileStream(Paths.ConfigFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var source = CreateUnwatched();
+
+        var snapshot = await source.ReloadAsync(Ct);
+
+        var error = Assert.Single(snapshot.Diagnostics);
+        Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+        Assert.Equal(Paths.ConfigFile, error.File);
+    }
+
     private static Task WaitForProfile(AwsConfigFileSource source, string name)
     {
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
