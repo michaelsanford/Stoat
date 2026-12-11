@@ -14,11 +14,11 @@
     <PackageVersion Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
   </ItemGroup>
   <ItemGroup Label="Data and AWS">
-    <PackageVersion Include="AWSSDK.Core" Version="4.1.2" />
-    <PackageVersion Include="AWSSDK.DSQL" Version="4.1.1.4" />
-    <PackageVersion Include="AWSSDK.SSO" Version="4.1.0.5" />
-    <PackageVersion Include="AWSSDK.SSOOIDC" Version="4.1.0.5" />
-    <PackageVersion Include="AWSSDK.SecurityToken" Version="4.1.3.1" />
+    <PackageVersion Include="AWSSDK.Core" Version="4.1.3.1" />
+    <PackageVersion Include="AWSSDK.DSQL" Version="4.1.2" />
+    <PackageVersion Include="AWSSDK.SSO" Version="4.1.0.7" />
+    <PackageVersion Include="AWSSDK.SSOOIDC" Version="4.1.0.7" />
+    <PackageVersion Include="AWSSDK.SecurityToken" Version="4.1.3.3" />
     <!-- PostgreSQL licence (permissive), approved 2026-12-04. -->
     <PackageVersion Include="Npgsql" Version="11.0.0" />
   </ItemGroup>
