@@ -4,6 +4,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Stoat.App.ViewModels;
 using Stoat.Core.Execution;
@@ -47,6 +48,13 @@ public sealed class ResultsGrid : Control
     private double _rowHeight = 24;
     private double _radiusSm;
     private double _charWidth = 7;
+
+    // Shaped text per drawn cell (row array by reference, column), so scrolling and selection redraws do not format
+    // and shape every visible value again. Cleared when fonts, theme, widths or the result set change; bounded.
+    private const int MaxCachedCells = 4096;
+    private readonly Dictionary<(object?[] Row, int Column), CachedCell> _cells = [];
+    private ResultSetViewModel? _cellsFor;
+    private bool _resourcesChangePending;
     private IBrush? _surfaceCanvas;
     private IBrush? _surfacePanel;
     private IBrush? _surfaceSelection;
@@ -377,12 +385,29 @@ public sealed class ResultsGrid : Control
 
     private void OnScrollChanged(object? sender, ScrollChangedEventArgs e) => InvalidateVisual();
 
-    private void OnResourcesChanged(object? sender, ResourcesChangedEventArgs e) => OnThemeChanged(sender, EventArgs.Empty);
+    // A font or theme change replaces several resources at once: resolve metrics once, after the last of them.
+    private void OnResourcesChanged(object? sender, ResourcesChangedEventArgs e)
+    {
+        if (_resourcesChangePending)
+        {
+            return;
+        }
+
+        _resourcesChangePending = true;
+        Dispatcher.UIThread.Post(
+            () =>
+            {
+                _resourcesChangePending = false;
+                OnThemeChanged(sender, EventArgs.Empty);
+            },
+            DispatcherPriority.Background);
+    }
 
     private void OnThemeChanged(object? sender, EventArgs e)
     {
         ResolveMetrics();
         _widths.Clear();
+        _cells.Clear();
         InvalidateMeasure();
         InvalidateVisual();
     }
@@ -417,6 +442,7 @@ public sealed class ResultsGrid : Control
     private void MeasureColumns(ResultSetViewModel set)
     {
         _widths.Clear();
+        _cells.Clear();
         var digits = Math.Max(2, set.RowCount.ToString("N0", Canada).Length);
         _rowNumberWidth = Math.Max(RowNumberMinWidth, Text(new string('9', digits), _mono, null).Width + (2 * CellPadding));
         var sample = Math.Min(set.RowCount, SampleRows);
@@ -475,7 +501,7 @@ public sealed class ResultsGrid : Control
                     }
                 }
 
-                DrawCell(context, ResultValueFormatter.Format(values[c], set.Columns[c].Kind), cellRect);
+                DrawCell(context, Cell(set, values, c, w), cellRect);
                 context.FillRectangle(line!, new Rect(x + w - 1, y, 1, row));
             }
 
@@ -485,7 +511,48 @@ public sealed class ResultsGrid : Control
         context.FillRectangle(line!, new Rect(visible.Left, y + row - 1, Math.Max(x, visible.Right) - visible.Left, 1));
     }
 
-    private void DrawCell(DrawingContext context, CellText cell, Rect rect)
+    private CachedCell Cell(ResultSetViewModel set, object?[] values, int column, double width)
+    {
+        if (!ReferenceEquals(_cellsFor, set))
+        {
+            _cells.Clear();
+            _cellsFor = set;
+        }
+
+        if (_cells.TryGetValue((values, column), out var cached))
+        {
+            return cached;
+        }
+
+        if (_cells.Count >= MaxCachedCells)
+        {
+            _cells.Clear();
+        }
+
+        var cell = ResultValueFormatter.Format(values[column], set.Columns[column].Kind);
+        var inner = Math.Max(0, width - (2 * CellPadding));
+        cached = cell.Style switch
+        {
+            CellStyle.Null => new CachedCell(cell.Style, Text("NULL", _monoItalic, _textMuted, _fontSize - 1), null),
+            CellStyle.Number => new CachedCell(cell.Style, Text(cell.Main, _mono, _textPrimary), null),
+            _ => new CachedCell(
+                cell.Style,
+                Text(Ellipsize(cell.Main, inner), _mono, cell.Style switch
+                {
+                    CellStyle.Boolean => _syntaxNumber,
+                    CellStyle.Json => _syntaxString,
+                    CellStyle.Binary => _textMuted,
+                    _ => _textPrimary,
+                }),
+                cell.Suffix.Length > 0 ? Text(cell.Suffix, _mono, _textMuted) : null),
+        };
+        _cells[(values, column)] = cached;
+        return cached;
+    }
+
+    private sealed record CachedCell(CellStyle Style, FormattedText Main, FormattedText? Suffix);
+
+    private void DrawCell(DrawingContext context, CachedCell cell, Rect rect)
     {
         using var clip = context.PushClip(rect.Deflate(new Thickness(CellPadding, 0)));
         var inner = rect.Deflate(new Thickness(CellPadding, 0));
@@ -493,7 +560,7 @@ public sealed class ResultsGrid : Control
         {
             case CellStyle.Null:
                 {
-                    var text = Text("NULL", _monoItalic, _textMuted, _fontSize - 1);
+                    var text = cell.Main;
                     var pill = new Rect(inner.X, inner.Y + ((inner.Height - 16) / 2), text.Width + 8, 16);
                     if (_borderSubtlePen is not null)
                     {
@@ -506,25 +573,17 @@ public sealed class ResultsGrid : Control
 
             case CellStyle.Number:
                 {
-                    var text = Text(cell.Main, _mono, _textPrimary);
+                    var text = cell.Main;
                     context.DrawText(text, new Point(inner.Right - text.Width, Middle(inner, text)));
                     break;
                 }
 
             default:
                 {
-                    var brush = cell.Style switch
-                    {
-                        CellStyle.Boolean => _syntaxNumber,
-                        CellStyle.Json => _syntaxString,
-                        CellStyle.Binary => _textMuted,
-                        _ => _textPrimary,
-                    };
-                    var main = Text(Ellipsize(cell.Main, inner.Width), _mono, brush);
+                    var main = cell.Main;
                     context.DrawText(main, new Point(inner.X, Middle(inner, main)));
-                    if (cell.Suffix.Length > 0)
+                    if (cell.Suffix is { } suffix)
                     {
-                        var suffix = Text(cell.Suffix, _mono, _textMuted);
                         context.DrawText(suffix, new Point(inner.X + main.Width, Middle(inner, suffix)));
                     }
 
@@ -682,12 +741,19 @@ public sealed class ResultsGrid : Control
 
     private string Ellipsize(string text, double width)
     {
+        var fit = Math.Max(1, (int)(width / Math.Max(1, _charWidth)) - 1);
+
+        // A value far longer than the column (up to 64 KiB) is never measured or scanned whole.
+        if (text.Length > (4 * fit) + 8)
+        {
+            return text[..fit] + "…";
+        }
+
         if (text.Length < 8 || (text.Length * _charWidth <= width * 0.85 && IsAscii(text)) || Text(text, _mono, null).Width <= width)
         {
             return text;
         }
 
-        var fit = Math.Max(1, (int)(width / Math.Max(1, _charWidth)) - 1);
         return fit >= text.Length ? text : text[..fit] + "…";
     }
 
