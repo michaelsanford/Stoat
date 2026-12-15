@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
 using Stoat.App.Controls;
 using Stoat.App.Tests.Fakes;
 using Stoat.App.Themes;
@@ -142,6 +143,41 @@ public sealed class ResultsViewTests
                 PumpUntil(() => harness.Main.Execution.Current?.IsDone == true);
                 Assert.False(guardBar.IsEffectivelyVisible);
                 Assert.Single(harness.Executors.Requests);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void The_guard_title_wraps_and_a_batch_of_writes_shows_its_note()
+    {
+        var (window, harness) = ShowProdReadWrite();
+        using (harness)
+        {
+            try
+            {
+                var editor = OpenTab(window, harness, "UPDATE sales.orders SET status = 'x'; DELETE FROM sales.carts;");
+                editor.SelectAll();
+                harness.Main.Execution.RunCommand.Execute(null);
+
+                var title = Find<TextBlock>(window, "GuardTitle");
+                var note = Find<TextBlock>(window, "GuardBatchNote");
+                PumpUntil(() => Find<Border>(window, "WriteGuard").IsEffectivelyVisible);
+                Assert.Equal(TextWrapping.Wrap, title.TextWrapping);
+                Assert.Equal(TextTrimming.None, title.TextTrimming);
+                Assert.True(note.IsEffectivelyVisible);
+                Assert.Equal(TextWrapping.Wrap, note.TextWrapping);
+                Assert.Equal("2 statements in this run change data or schema.", note.Text);
+
+                harness.Main.Execution.Guard!.DismissCommand.Execute(null);
+                OpenTab(window, harness, "UPDATE sales.orders SET status = 'x' WHERE id = 1");
+                harness.Main.Execution.RunCommand.Execute(null);
+                PumpUntil(() => Find<Border>(window, "WriteGuard").IsEffectivelyVisible);
+                Assert.False(note.IsEffectivelyVisible);
+                Assert.Empty(harness.Executors.Requests);
             }
             finally
             {

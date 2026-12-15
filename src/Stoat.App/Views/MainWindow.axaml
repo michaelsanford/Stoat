@@ -293,13 +293,16 @@
                 <Button x:Name="GuardCancel" Classes="st ghost" Command="{Binding Execution.Guard.DismissCommand}"
                         AutomationProperties.Name="Cancel" Content="Ca_ncel" />
               </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <StackPanel Classes="lead" Orientation="Horizontal" Spacing="6">
+              <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="2">
+                <StackPanel Classes="lead" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
                   <ctl:Icon Data="{StaticResource IconWarn}" />
                   <TextBlock x:Name="GuardLead" Text="{Binding Execution.Guard.Lead}" />
                 </StackPanel>
-                <TextBlock x:Name="GuardTitle" Classes="muted" Text="{Binding Execution.Guard.Title}" TextTrimming="CharacterEllipsis" />
-              </StackPanel>
+                <TextBlock x:Name="GuardTitle" Grid.Column="1" Classes="muted" Text="{Binding Execution.Guard.Title}" TextWrapping="Wrap" />
+                <TextBlock x:Name="GuardBatchNote" Grid.Row="1" Grid.Column="1" Classes="muted" TextWrapping="Wrap"
+                           Text="{Binding Execution.Guard.BatchNote}"
+                           IsVisible="{Binding Execution.Guard.HasBatchNote, FallbackValue=False}" />
+              </Grid>
             </DockPanel>
           </Border>
           <Border x:Name="RunNotice" DockPanel.Dock="Top" Classes="banner docked-bottom"
