@@ -4,6 +4,7 @@ using Stoat.Core.Auth;
 using Stoat.Core.Connections;
 using Stoat.Core.Execution;
 using Stoat.Core.History;
+using Stoat.Core.Sql;
 
 namespace Stoat.App.Tests.ViewModels;
 
@@ -1102,6 +1103,104 @@ public sealed class ExecutionViewModelTests : IDisposable
 
             base.Dispose(disposing);
         }
+    }
+
+    [Fact]
+    public Task Announcements_follow_the_run_state_once_each_and_never_the_clock() => OneThread.Run(async () =>
+    {
+        _h.Executors.Gate = new TaskCompletionSource();
+        _h.Executors.Respond = _ => FakeQueryExecutorFactory.Rows(OrderColumns, ["paid", 3L], ["pending", 1L], ["void", 0L], ["new", 9L]);
+        var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT status, count(*) FROM sales.orders GROUP BY status");
+        var heard = Record(Execution);
+
+        Execution.RunCommand.Execute(null);
+        Assert.Equal(["Running on orders-dev"], heard);
+
+        // The telemetry ticks every 100 ms; the announcement changes once, when the run turns slow.
+        for (var i = 0; i < 40; i++)
+        {
+            _h.Time.Advance(ExecutionViewModel.TickInterval);
+            Execution.Tick();
+        }
+
+        Assert.Equal("Running 4.0 s", Execution.TelemetryText);
+        Assert.Equal(["Running on orders-dev", "Still running after 2 seconds"], heard);
+
+        _h.Executors.Gate.SetResult();
+        await Finish();
+        Assert.Equal(3, heard.Count);
+        Assert.Equal("SELECT, 4 rows, 4,000 ms", heard[^1]);
+        Assert.Equal(heard[^1], Execution.Announcement);
+
+        // Switching tabs, and back, says nothing: the tab strip speaks for itself.
+        var other = Main.Queries.NewTab(tab.Connection);
+        Main.Queries.Selected = tab;
+        Assert.NotSame(other, Main.Queries.Selected);
+        Assert.Equal(3, heard.Count);
+    });
+
+    [Fact]
+    public Task Cancelling_and_failing_are_announced_with_the_sqlstate_and_first_line() => OneThread.Run(async () =>
+    {
+        _h.Executors.Gate = new TaskCompletionSource();
+        await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT pg_sleep(60)");
+        var heard = Record(Execution);
+
+        Execution.RunCommand.Execute(null);
+        Execution.CancelCommand.Execute(null);
+        Execution.CancelCommand.Execute(null);
+        await Finish();
+
+        Assert.Equal(3, heard.Count);
+        Assert.Equal(["Running on orders-dev", "Cancelling"], heard[..2]);
+        Assert.StartsWith("Cancelled, ", heard[2], StringComparison.Ordinal);
+
+        _h.Executors.Gate = null;
+        _h.Executors.Respond = _ => FakeQueryExecutorFactory.Fails(
+            new QueryError(0, "42703", "column \"nme\" does not exist\nsecond line", null, null, 8, QueryErrorKind.UndefinedObject));
+        Execution.RunCommand.Execute(null);
+        await Finish();
+
+        Assert.Equal("Error 42703: column \"nme\" does not exist", heard[^1]);
+        Assert.Equal(5, heard.Count);
+    });
+
+    [Fact]
+    public void Outcome_announcements_read_the_telemetry_as_a_sentence()
+    {
+        var statements = SqlStatements.Split("UPDATE t SET a = 1; UPDATE t SET a = 2;");
+        var source = "UPDATE t SET a = 1; UPDATE t SET a = 2;";
+        var run = new QueryRunViewModel(QueryMode.Run, source, statements, 0);
+        run.Complete(
+            new QueryBatchResult(
+                [
+                    new StatementResult(0, [], [], "UPDATE 3", 3, false, TimeSpan.FromMilliseconds(5), []),
+                    new StatementResult(1, [], [], "UPDATE 2", 2, false, TimeSpan.FromMilliseconds(7), []),
+                ],
+                null),
+            TimeSpan.FromMilliseconds(12),
+            (e, _) => QueryErrorAdvisor.Advise(e, string.Empty, null),
+            _ => throw new InvalidOperationException());
+
+        Assert.Equal("2 statements, UPDATE, 2 rows, 12 ms", RunAnnouncements.Outcome(run, heldForConfirmation: false));
+        Assert.Equal(RunAnnouncements.HeldForConfirmation, RunAnnouncements.Outcome(run, heldForConfirmation: true));
+        Assert.Equal("Running EXPLAIN ANALYZE on orders-prod", RunAnnouncements.Started("orders-prod", QueryMode.Explain));
+        Assert.Equal("Conflict, retrying (retry 2)", RunAnnouncements.Retrying(2));
+        Assert.DoesNotContain('—', RunAnnouncements.Slow + RunAnnouncements.HeldForConfirmation);
+    }
+
+    /// <summary>Each announcement the live region would speak, in order.</summary>
+    private static List<string> Record(ExecutionViewModel execution)
+    {
+        var heard = new List<string>();
+        execution.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ExecutionViewModel.Announcement))
+            {
+                heard.Add(execution.Announcement);
+            }
+        };
+        return heard;
     }
 
     private sealed class FailingQueryHistoryStore(Exception? appendFailure = null) : IQueryHistoryStore

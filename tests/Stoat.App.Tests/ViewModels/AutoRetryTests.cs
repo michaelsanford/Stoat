@@ -43,10 +43,22 @@ public sealed class AutoRetryTests : IDisposable
         var calls = 0;
         _h.Executors.Respond = _ => ++calls <= 2 ? FakeQueryExecutorFactory.Fails(Conflict()) : FakeQueryExecutorFactory.Rows(Columns, [1L]);
         var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT n FROM sales.counters");
+        var heard = new List<string>();
+        Execution.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ExecutionViewModel.Announcement))
+            {
+                heard.Add(Execution.Announcement);
+            }
+        };
 
         Execution.RunCommand.Execute(null);
         await FinishThroughBackoffs();
 
+        Assert.Equal(["Running on orders-dev", "Conflict, retrying (retry 1)", "Conflict, retrying (retry 2)"], heard[..3]);
+        Assert.Equal(4, heard.Count);
+        Assert.StartsWith("SELECT, 1 row, ", heard[3], StringComparison.Ordinal);
+        Assert.EndsWith(" ms, retried 2 times", heard[3], StringComparison.Ordinal);
         Assert.Equal(3, _h.Executors.Requests.Count);
         var run = tab.Run!;
         Assert.Equal(RunState.Succeeded, run.State);

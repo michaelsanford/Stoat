@@ -36,6 +36,8 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
     private string? _pendingSignIn;
     private string? _signingInProfile;
     private int _signInGeneration;
+    private bool _attaching;
+    private bool _refreshAnnounced;
     private volatile bool _disposed;
 
     public AuthStatusViewModel(TimeProvider time, IUiDispatcher dispatcher, ISsoSignIn sso, SsoSignInPromptViewModel prompt, ITextClipboard clipboard)
@@ -131,6 +133,14 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
             };
 
     public string TokenAutomationName => HasToken ? "Token state: " + TokenText : "No token";
+
+    /// <summary>
+    /// The status bar's live region for credentials: set when the token state changes in a way worth hearing (expiring,
+    /// expired, a refresh after a problem and its result, SSO expired, signing in, signed in, an action failing). The
+    /// countdown never changes it, and a silent scheduled refresh of a healthy token says nothing.
+    /// </summary>
+    [ObservableProperty]
+    public partial string Announcement { get; private set; } = string.Empty;
 
     // Banner -------------------------------------------------------------------------------------
 
@@ -275,13 +285,22 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         }
 
         session.StatusChanged += OnStatusChanged;
-        Apply(session.Status);
+        _attaching = true;
+        try
+        {
+            Apply(session.Status);
+        }
+        finally
+        {
+            _attaching = false;
+        }
     }
 
     /// <summary>Applies a status on the UI thread.</summary>
     public void Apply(TokenStatus status)
     {
         ArgumentNullException.ThrowIfNull(status);
+        var previous = State;
         if (status.State != State)
         {
             _dismissed = null;
@@ -297,6 +316,17 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
 
         UpdateTicker();
         Refresh();
+        if (_attaching)
+        {
+            // A different connection: its state is news, but not as a change from the last connection's.
+            _refreshAnnounced = false;
+            previous = TokenState.None;
+        }
+
+        if (status.State != previous)
+        {
+            AnnounceTransition(previous, status.State);
+        }
     }
 
     /// <summary>Recomputes the countdown; called once per second while a token is live.</summary>
@@ -325,6 +355,11 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SignInProfileName));
         OnPropertyChanged(nameof(CliCommand));
         Refresh();
+        if (Banner == BannerKind.Error)
+        {
+            Announcement = $"SSO session expired for profile {profileName}";
+        }
+
         if (start)
         {
             _ = SignIn();
@@ -366,6 +401,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         _signingInProfile = profile;
         IsSigningIn = true;
         Refresh();
+        Announcement = "Signing in with AWS SSO. Complete sign-in in your browser";
         try
         {
             await RunActionAsync(async ct =>
@@ -412,6 +448,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
                     Refresh();
                     if (succeeded)
                     {
+                        Announcement = $"Signed in with AWS SSO, profile {profile}";
                         SignedIn?.Invoke(this, profile);
                     }
                 });
@@ -428,6 +465,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         _signingInProfile = null;
         IsSigningIn = false;
         Refresh();
+        Announcement = "Sign-in cancelled";
     }
 
     [RelayCommand]
@@ -478,6 +516,45 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
                 Apply(status);
             }
         });
+    }
+
+    partial void OnActionErrorChanged(string? value)
+    {
+        if (value is not null)
+        {
+            Announcement = value;
+        }
+    }
+
+    private void AnnounceTransition(TokenState previous, TokenState next)
+    {
+        switch (next)
+        {
+            // A scheduled refresh of a healthy token is silent; one that follows a problem (or Refresh now) is not.
+            case TokenState.Refreshing when previous is TokenState.Expiring or TokenState.Expired or TokenState.SsoExpired:
+                _refreshAnnounced = true;
+                Announcement = "Refreshing credentials";
+                return;
+            case TokenState.Valid when _refreshAnnounced:
+                Announcement = "Credentials refreshed";
+                break;
+            case TokenState.Expiring:
+                Announcement = "Token expiring soon. Auto-refresh failed";
+                break;
+            case TokenState.Expired:
+                Announcement = "Token expired. Stoat reconnects with a new token on the next run";
+                break;
+            case TokenState.SsoExpired:
+                Announcement = "SSO session expired. Sign in with AWS SSO to continue";
+                break;
+            default:
+                break;
+        }
+
+        if (next != TokenState.Refreshing)
+        {
+            _refreshAnnounced = false;
+        }
     }
 
     private void UpdateTicker()

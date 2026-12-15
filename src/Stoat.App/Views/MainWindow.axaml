@@ -18,6 +18,14 @@
         FontFamily="{StaticResource UiBodyFontFamily}"
         FontSize="{StaticResource UiBodyFontSize}">
   <Panel>
+  <!--
+    Live regions with no size: they speak state changes only. The telemetry and the token countdown tick on screen
+    and stay silent; see ExecutionViewModel.Announcement and AuthStatusViewModel.Announcement.
+  -->
+  <Panel x:Name="LiveRegions" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top">
+    <ctl:LiveAnnouncer x:Name="RunAnnouncer" Text="{Binding Execution.Announcement}" />
+    <ctl:LiveAnnouncer x:Name="AuthAnnouncer" Text="{Binding Auth.Announcement}" />
+  </Panel>
   <Grid x:Name="Shell" RowDefinitions="*,Auto,Auto,Auto" IsHitTestVisible="{Binding !IsDialogOpen}">
 
     <!-- Three panes: Explorer | divider | Editor over Results. -->
@@ -183,7 +191,6 @@
             </Button>
             <StackPanel x:Name="Telemetry" DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" Margin="0,0,8,0"
                         VerticalAlignment="Center"
-                        AutomationProperties.LiveSetting="Polite"
                         AutomationProperties.Name="{Binding Execution.TelemetryText}"
                         Classes.tone-info="{Binding Execution.IsRunning}"
                         Classes.tone-ok="{Binding Execution.IsTelemetryOk}"
@@ -391,7 +398,6 @@
                       Classes.tone-info="{Binding Auth.IsTokenBusy}"
                       Classes.tone-error="{Binding Auth.IsTokenError}"
                       Focusable="True" Background="Transparent"
-                      AutomationProperties.LiveSetting="Polite"
                       AutomationProperties.Name="{Binding Auth.TokenAutomationName}">
             <ctl:StatusDot Kind="{Binding Auth.TokenTone}" IsVisible="{Binding !Auth.IsTokenBusy}" />
             <ctl:Spinner IsVisible="{Binding Auth.IsTokenBusy}" VerticalAlignment="Center" />

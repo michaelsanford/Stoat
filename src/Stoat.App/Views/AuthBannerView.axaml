@@ -9,7 +9,6 @@
           Classes.warn="{Binding IsWarningBanner}"
           Classes.info="{Binding IsInfoBanner}"
           Classes.err="{Binding IsErrorBanner}"
-          AutomationProperties.LiveSetting="Polite"
           AutomationProperties.Name="{Binding BannerLead}">
     <StackPanel Spacing="{StaticResource Space1}">
       <DockPanel>

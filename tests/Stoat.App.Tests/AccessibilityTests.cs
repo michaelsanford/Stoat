@@ -340,6 +340,48 @@ public sealed class AccessibilityTests
         }
     }
 
+    [AvaloniaFact]
+    public void Live_regions_speak_announcements_and_ticking_text_stays_silent()
+    {
+        var (window, harness) = ShowPopulated();
+        using (harness)
+        {
+            try
+            {
+                var run = Find<LiveAnnouncer>(window, "RunAnnouncer");
+                var auth = Find<LiveAnnouncer>(window, "AuthAnnouncer");
+                foreach (var announcer in new[] { run, auth })
+                {
+                    Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(announcer));
+                    Assert.False(announcer.Focusable);
+                    Assert.Equal(default, announcer.Bounds.Size);
+                    Assert.True(announcer.IsEffectivelyVisible);
+                    Assert.Equal(AutomationControlType.Text, ControlAutomationPeer.CreatePeerForElement(announcer).GetAutomationControlType());
+                }
+
+                Assert.Equal("SELECT, 3 rows, 0 ms", Name(run));
+                Assert.Equal(harness.Main.Execution.Announcement, run.Text);
+
+                // The ticking telemetry, token countdown and banner lead keep their names but are not live.
+                foreach (var ticking in new Control[]
+                {
+                    Find<StackPanel>(window, "Telemetry"),
+                    Find<StackPanel>(window, "TokenSegment"),
+                    Find<Border>(Find<AuthBannerView>(window, "AuthBanner"), "BannerFrame"),
+                })
+                {
+                    Assert.Equal(AutomationLiveSetting.Off, AutomationProperties.GetLiveSetting(ticking));
+                }
+
+                Assert.Equal(harness.Main.Execution.TelemetryText, Name(Find<StackPanel>(window, "Telemetry")));
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    }
+
     [Fact]
     public void Grid_summary_without_a_result_says_so()
     {

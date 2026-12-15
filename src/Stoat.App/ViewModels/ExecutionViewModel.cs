@@ -248,6 +248,13 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
 
     public bool ShowSlow => Current?.IsSlow == true;
 
+    /// <summary>
+    /// The toolbar's live region: set when a run starts, turns slow, is cancelled, retries or finishes in the selected
+    /// tab; never by the clock and never by switching tabs. The same text twice in a row is not announced again.
+    /// </summary>
+    [ObservableProperty]
+    public partial string Announcement { get; private set; } = string.Empty;
+
     public bool IsTelemetryIdle => Current is null;
 
     public bool IsTelemetryOk => Current is { State: RunState.Succeeded, IsTruncated: false };
@@ -358,6 +365,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
             }
 
             cts.Cancel();
+            Announcement = RunAnnouncements.Cancelling;
             RaiseRunState();
         }
     }
@@ -515,7 +523,12 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         var now = _time.GetTimestamp();
         foreach (var run in _running.Keys.Select(static tab => tab.Run).OfType<QueryRunViewModel>().Where(static r => r.IsRunning))
         {
+            var wasSlow = run.IsSlow;
             run.Elapsed = _time.GetElapsedTime(run.StartedTimestamp, now);
+            if (!wasSlow && run.IsSlow && ReferenceEquals(run, Current))
+            {
+                Announcement = RunAnnouncements.Slow;
+            }
         }
 
         // Only the clock moved: state changes raise everything through RaiseRunState.
@@ -764,6 +777,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         EnsureTicker();
         ResultsTabRequested?.Invoke(this, mode == QueryMode.Explain ? ResultsTab.Plan : ResultsTab.Results);
         RaiseRunState();
+        Announcement = RunAnnouncements.Started(connection.Name, mode);
 
         // Settings are read once per run: a change while it runs applies to the next one.
         var settings = _settings.Current;
@@ -892,6 +906,11 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         }
 
         RaiseRunState();
+        if (ReferenceEquals(tab, _tabs.Selected))
+        {
+            Announcement = RunAnnouncements.Outcome(run, detectedWrite);
+        }
+
         if (detectedWrite)
         {
             // Nothing was kept (the read-only transaction rolled back); ask before running it for real.
@@ -1125,6 +1144,10 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(ShowRowSet));
             OnPropertyChanged(nameof(ShowCommand));
             OnPropertyChanged(nameof(ShowNothing));
+        }
+        else if (e.PropertyName == nameof(QueryRunViewModel.Retries) && sender is QueryRunViewModel { IsRunning: true, Retries: > 0 } run)
+        {
+            Announcement = RunAnnouncements.Retrying(run.Retries);
         }
     }
 

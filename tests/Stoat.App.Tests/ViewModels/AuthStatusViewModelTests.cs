@@ -292,6 +292,89 @@ public sealed class AuthStatusViewModelTests : IDisposable
         Assert.False(vm.HasConnection);
     }
 
+    [Fact]
+    public void Announcements_change_once_per_token_state_and_never_with_the_countdown()
+    {
+        var vm = Attach();
+        var heard = Record(vm);
+
+        // A healthy token, and a silent scheduled refresh of it: nothing to hear.
+        _session.Set(new TokenStatus(TokenState.Valid, Sample.Now.AddMinutes(15), null));
+        _session.Set(new TokenStatus(TokenState.Refreshing, Sample.Now.AddMinutes(15), null));
+        _session.Set(new TokenStatus(TokenState.Valid, Sample.Now.AddMinutes(30), null));
+        Assert.Empty(heard);
+
+        _session.Set(new TokenStatus(TokenState.Expiring, Sample.Now.AddMinutes(2), null));
+        for (var i = 0; i < 30; i++)
+        {
+            _h.Time.Advance(TimeSpan.FromSeconds(1));
+            vm.Tick();
+        }
+
+        _session.Set(new TokenStatus(TokenState.Expiring, Sample.Now.AddMinutes(2), null));
+        Assert.Equal(["Token expiring soon. Auto-refresh failed"], heard);
+        Assert.Equal("Token expires in 1:30", vm.BannerLead);
+
+        _session.Set(new TokenStatus(TokenState.Refreshing, Sample.Now.AddMinutes(2), null));
+        _session.Set(new TokenStatus(TokenState.Valid, Sample.Now.AddMinutes(15), null));
+        _session.Set(new TokenStatus(TokenState.Expired, Sample.Now, null));
+        _session.Set(new TokenStatus(TokenState.SsoExpired, null, null));
+        Assert.Equal(
+            [
+                "Token expiring soon. Auto-refresh failed",
+                "Refreshing credentials",
+                "Credentials refreshed",
+                "Token expired. Stoat reconnects with a new token on the next run",
+                "SSO session expired. Sign in with AWS SSO to continue",
+            ],
+            heard);
+    }
+
+    [Fact]
+    public async Task Sign_in_is_announced_when_it_starts_and_when_it_succeeds()
+    {
+        var vm = Attach();
+        _session.Set(new TokenStatus(TokenState.SsoExpired, null, null));
+        var heard = Record(vm);
+
+        var signIn = vm.SignIn();
+        await WaitFor(() => vm.Prompt.IsVisible);
+        Assert.Equal(["Signing in with AWS SSO. Complete sign-in in your browser"], heard);
+
+        _h.Sso.Completion.SetResult();
+        await signIn;
+        await WaitFor(() => !vm.IsSigningIn);
+        Assert.Equal("Signed in with AWS SSO, profile acme-prod", vm.Announcement);
+    }
+
+    [Fact]
+    public void Attaching_a_healthy_connection_says_nothing_and_a_signed_out_one_says_so()
+    {
+        var vm = _h.Get<AuthStatusViewModel>();
+        var heard = Record(vm);
+        _session.Set(new TokenStatus(TokenState.Valid, Sample.Now.AddMinutes(15), null));
+        vm.Attach(_session);
+        Assert.Empty(heard);
+
+        var other = new FakeTokenSession(Sample.Connection("orders-dev", EnvironmentKind.Dev));
+        other.Set(new TokenStatus(TokenState.SsoExpired, null, null));
+        vm.Attach(other);
+        Assert.Equal(["SSO session expired. Sign in with AWS SSO to continue"], heard);
+    }
+
+    private static List<string> Record(AuthStatusViewModel vm)
+    {
+        var heard = new List<string>();
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(AuthStatusViewModel.Announcement))
+            {
+                heard.Add(vm.Announcement);
+            }
+        };
+        return heard;
+    }
+
     [Theory]
     [InlineData(0, "0:00")]
     [InlineData(59.2, "1:00")]
