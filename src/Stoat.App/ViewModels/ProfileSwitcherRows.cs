@@ -17,6 +17,9 @@ public abstract partial class SwitcherRow : ObservableObject
 
     /// <summary>Stable identity across rebuilds, so the highlight survives filtering and reloads.</summary>
     public abstract string Key { get; }
+
+    /// <summary>What a screen reader hears when the arrows reach this row.</summary>
+    public virtual string SpokenName => string.Empty;
 }
 
 /// <summary>A profile discovered in the AWS files.</summary>
@@ -49,6 +52,8 @@ public sealed partial class ProfileRow(AwsProfile profile) : SwitcherRow
 
     [ObservableProperty]
     public partial bool IsExpanded { get; set; }
+
+    public override string SpokenName => AutomationName + (IsExpanded ? ", expanded" : ", collapsed");
 
     /// <summary>Hidden by the user; listed only while hidden profiles are shown, muted.</summary>
     public bool IsHidden { get; init; }
@@ -97,6 +102,8 @@ public sealed partial class ClusterRow(ClusterInfo cluster) : SwitcherRow
 
     [ObservableProperty]
     public partial bool IsSelected { get; set; }
+
+    public override string SpokenName => AutomationName + (IsSelected ? ", selected" : string.Empty);
 
     public override string Key => "c:" + Id;
 }
@@ -184,6 +191,8 @@ public sealed class ActionRow(SwitcherAction action, string label, string? keys)
     public bool IsToggleHidden => Action == SwitcherAction.ToggleHidden;
 
     public bool IsNewConnection => Action == SwitcherAction.NewConnection;
+
+    public override string SpokenName => Keys is { Length: > 0 } k ? $"{Label}, {k}" : Label;
 
     public override string Key => "a:" + Action;
 }

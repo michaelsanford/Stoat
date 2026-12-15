@@ -198,9 +198,18 @@ public sealed partial class CompletionViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var index = Selected is { } s ? Items.IndexOf(s) : -1;
-        Select(Items[Math.Clamp(index + delta, 0, Items.Count - 1)]);
+        var index = Math.Clamp((Selected is { } s ? Items.IndexOf(s) : -1) + delta, 0, Items.Count - 1);
+        var row = Items[index];
+        Select(row);
+        HighlightAnnouncement = Display.Position(row.AutomationName, index, Items.Count);
     }
+
+    /// <summary>
+    /// The selected suggestion and its place, e.g. "Table orders, sales, 3 of 12", for a polite live region (focus
+    /// stays in the editor). Set when the arrows move the selection; cleared when the list changes or closes.
+    /// </summary>
+    [ObservableProperty]
+    public partial string HighlightAnnouncement { get; private set; } = string.Empty;
 
     /// <summary>Enter or Tab: the edit for the selected suggestion, and closes.</summary>
     public CompletionEdit? Accept(CompletionRow? row = null)
@@ -226,6 +235,7 @@ public sealed partial class CompletionViewModel : ObservableObject, IDisposable
         IsEmpty = false;
         Items.Clear();
         HasItems = false;
+        HighlightAnnouncement = string.Empty;
         Selected = null;
     }
 
@@ -267,6 +277,7 @@ public sealed partial class CompletionViewModel : ObservableObject, IDisposable
     private void Show(CompletionResult result, SchemaCatalog? catalog)
     {
         _result = result;
+        HighlightAnnouncement = string.Empty;
         Items.Clear();
         foreach (var item in result.Items.Take(200))
         {

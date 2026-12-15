@@ -156,6 +156,13 @@ public sealed partial class CommandPaletteViewModel : ObservableObject
     [ObservableProperty]
     public partial PaletteRow? Highlighted { get; private set; }
 
+    /// <summary>
+    /// The highlighted row and its place, e.g. "Table sales.orders, ~62,410, 3 of 12", for a polite live region. Set
+    /// when the arrows move the highlight; cleared when the list is rebuilt or the palette closes.
+    /// </summary>
+    [ObservableProperty]
+    public partial string HighlightAnnouncement { get; private set; } = string.Empty;
+
     /// <summary>In <c>@</c> mode, searching objects.</summary>
     public bool IsObjectMode => Query.StartsWith('@');
 
@@ -210,6 +217,7 @@ public sealed partial class CommandPaletteViewModel : ObservableObject
         Query = string.Empty;
         Rows.Clear();
         Highlighted = null;
+        HighlightAnnouncement = string.Empty;
     }
 
     public void Move(int delta)
@@ -220,8 +228,16 @@ public sealed partial class CommandPaletteViewModel : ObservableObject
             return;
         }
 
-        var index = Highlighted is { } h ? selectable.IndexOf(h) : -1;
-        Highlight(selectable[Math.Clamp(index + delta, 0, selectable.Count - 1)]);
+        var index = Math.Clamp((Highlighted is { } h ? selectable.IndexOf(h) : -1) + delta, 0, selectable.Count - 1);
+        var row = selectable[index];
+        Highlight(row);
+        var name = row switch
+        {
+            PaletteCommandRow c => c.AutomationName,
+            PaletteObjectRow o => o.AutomationName,
+            _ => string.Empty,
+        };
+        HighlightAnnouncement = Display.Position(name, index, selectable.Count);
     }
 
     /// <summary>Enter, or a click: runs the command or opens the object, and closes.</summary>
@@ -340,6 +356,7 @@ public sealed partial class CommandPaletteViewModel : ObservableObject
 
     private void Rebuild()
     {
+        HighlightAnnouncement = string.Empty;
         Rows.Clear();
         if (IsObjectMode)
         {

@@ -20,11 +20,13 @@
   <Panel>
   <!--
     Live regions with no size: they speak state changes only. The telemetry and the token countdown tick on screen
-    and stay silent; see ExecutionViewModel.Announcement and AuthStatusViewModel.Announcement.
+    and stay silent; see ExecutionViewModel.Announcement and AuthStatusViewModel.Announcement. The palette speaks
+    the row the arrows reach, since focus stays in its input.
   -->
   <Panel x:Name="LiveRegions" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top">
     <ctl:LiveAnnouncer x:Name="RunAnnouncer" Text="{Binding Execution.Announcement}" />
     <ctl:LiveAnnouncer x:Name="AuthAnnouncer" Text="{Binding Auth.Announcement}" />
+    <ctl:LiveAnnouncer x:Name="PaletteAnnouncer" Text="{Binding Palette.HighlightAnnouncement}" />
   </Panel>
   <Grid x:Name="Shell" RowDefinitions="*,Auto,Auto,Auto" IsHitTestVisible="{Binding !IsDialogOpen}">
 

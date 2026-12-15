@@ -61,6 +61,7 @@
 
     <!-- The completion popover floats at the caret, inside the editor's bounds. -->
     <Canvas x:Name="Overlay" ClipToBounds="True">
+      <ctl:LiveAnnouncer x:Name="CompletionAnnouncer" Text="{Binding Completion.HighlightAnnouncement}" />
       <Border x:Name="CompletionPopup" Classes="pop" Width="380" IsVisible="{Binding Completion.IsOpen}"
               ClipToBounds="True">
         <StackPanel>

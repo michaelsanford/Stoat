@@ -108,6 +108,22 @@ public sealed class CompletionViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Moving_announces_the_suggestion_and_its_place_and_typing_clears_it()
+    {
+        await StartAsync();
+        await LoadAsync("SELECT * FROM sales.");
+        Assert.Equal(string.Empty, Completion.HighlightAnnouncement);
+
+        Completion.Move(1);
+        var row = Completion.Selected!;
+        Assert.Equal($"{row.AutomationName}, 2 of {Completion.Items.Count}", Completion.HighlightAnnouncement);
+        Assert.StartsWith("Table orders", Completion.HighlightAnnouncement, StringComparison.Ordinal);
+
+        Completion.Close();
+        Assert.Equal(string.Empty, Completion.HighlightAnnouncement);
+    }
+
+    [Fact]
     public async Task No_matches_names_what_was_searched()
     {
         await StartAsync();

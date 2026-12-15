@@ -171,7 +171,24 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
 
         var index = Highlighted is { } h ? selectable.IndexOf(h) : -1;
         index = index < 0 ? (delta > 0 ? 0 : selectable.Count - 1) : (index + delta + selectable.Count) % selectable.Count;
-        SetHighlight(selectable[index]);
+        var row = selectable[index];
+        SetHighlight(row);
+        HighlightAnnouncement = Display.Position(row.SpokenName, index, selectable.Count);
+    }
+
+    /// <summary>
+    /// The highlighted row and its place, e.g. "acme-dev, SSO profile, ca-central-1, expanded, 2 of 6", for a polite
+    /// live region (focus stays in the filter box). Set when Up/Down move the highlight; cleared on close.
+    /// </summary>
+    [ObservableProperty]
+    public partial string HighlightAnnouncement { get; private set; } = string.Empty;
+
+    partial void OnIsOpenChanged(bool value)
+    {
+        if (!value)
+        {
+            HighlightAnnouncement = string.Empty;
+        }
     }
 
     /// <summary>Enter: activates the highlighted row.</summary>

@@ -80,6 +80,41 @@ public sealed class CommandPaletteViewModelTests
     }
 
     [Fact]
+    public void Arrows_announce_the_highlighted_row_and_its_place_once()
+    {
+        var palette = Palette();
+        palette.Open();
+        var heard = new List<string>();
+        palette.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(CommandPaletteViewModel.HighlightAnnouncement) && palette.HighlightAnnouncement.Length > 0)
+            {
+                heard.Add(palette.HighlightAnnouncement);
+            }
+        };
+        var count = palette.Rows.Count(r => r.IsSelectable);
+        Assert.Equal(string.Empty, palette.HighlightAnnouncement);
+
+        palette.Move(1);
+        var row = (PaletteCommandRow)palette.Highlighted!;
+        Assert.Equal($"{row.AutomationName}, 2 of {count}", palette.HighlightAnnouncement);
+
+        // At the end the highlight stays put: the same row is not announced again.
+        palette.Move(100);
+        palette.Move(1);
+        Assert.Equal(2, heard.Count);
+        Assert.EndsWith($", {count} of {count}", heard[^1], StringComparison.Ordinal);
+
+        palette.Query = "@orders";
+        Assert.Equal(string.Empty, palette.HighlightAnnouncement);
+        palette.Move(0);
+        Assert.StartsWith("Table sales.orders, ~62,410, 1 of ", palette.HighlightAnnouncement, StringComparison.Ordinal);
+
+        palette.Close();
+        Assert.Equal(string.Empty, palette.HighlightAnnouncement);
+    }
+
+    [Fact]
     public void Enter_runs_the_command_and_closes()
     {
         var palette = Palette();

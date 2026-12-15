@@ -382,6 +382,38 @@ public sealed class AccessibilityTests
         }
     }
 
+    [AvaloniaFact]
+    public void Arrowing_through_the_palette_speaks_the_highlighted_row_and_its_place()
+    {
+        var (window, harness) = ShowPopulated();
+        using (harness)
+        {
+            try
+            {
+                var announcer = Find<LiveAnnouncer>(window, "PaletteAnnouncer");
+                window.KeyPressQwerty(PhysicalKey.K, CommandKey);
+                PumpUntil(() => Find<TextBox>(window, "PaletteInput").IsFocused);
+                window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+                PumpUntil(() => true);
+
+                var row = Assert.IsType<PaletteCommandRow>(harness.Main.Palette.Highlighted);
+                var count = harness.Main.Palette.Rows.Count(r => r.IsSelectable);
+                Assert.Equal($"{row.AutomationName}, 2 of {count}", Name(announcer));
+                Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(announcer));
+
+                // The completion list and the profile switcher have their own, in their views.
+                var editor = Find<SqlEditorView>(window, "SqlEditor");
+                Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(Find<LiveAnnouncer>(editor, "CompletionAnnouncer")));
+                var profiles = Find<ProfileListView>(window, "PopupProfiles");
+                Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(Find<LiveAnnouncer>(profiles, "HighlightAnnouncer")));
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    }
+
     [Fact]
     public void Grid_summary_without_a_result_says_so()
     {

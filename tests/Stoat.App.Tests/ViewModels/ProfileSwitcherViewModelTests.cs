@@ -176,6 +176,25 @@ public sealed class ProfileSwitcherViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Up_and_down_announce_the_highlighted_row_and_its_place()
+    {
+        var vm = Vm;
+        vm.Open();
+        var count = vm.Rows.Count(r => r.IsSelectable);
+        Assert.Equal(string.Empty, vm.HighlightAnnouncement);
+
+        vm.MoveHighlight(1);
+        var staging = Assert.IsType<ProfileRow>(vm.Highlighted);
+        Assert.Equal($"{staging.AutomationName}, collapsed, 2 of {count}", vm.HighlightAnnouncement);
+
+        vm.MoveHighlight(-2);
+        Assert.Equal($"Re-read ~/.aws files, {count} of {count}", vm.HighlightAnnouncement);
+
+        vm.Close();
+        Assert.Equal(string.Empty, vm.HighlightAnnouncement);
+    }
+
+    [Fact]
     public async Task Enter_on_a_profile_expands_it_and_enter_on_a_cluster_chooses_it()
     {
         var vm = Vm;

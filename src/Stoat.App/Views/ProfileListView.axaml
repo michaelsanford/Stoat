@@ -20,6 +20,12 @@
   </UserControl.Styles>
 
   <DockPanel>
+    <!--
+      Focus stays in the filter box, so the row the arrows reach is spoken from here: only by the copy of this view
+      (inline or popover) that has focus, so it is heard once.
+    -->
+    <ctl:LiveAnnouncer x:Name="HighlightAnnouncer" DockPanel.Dock="Top" Text="{Binding HighlightAnnouncement}"
+                       IsVisible="{Binding $parent[UserControl].IsKeyboardFocusWithin}" />
     <Border DockPanel.Dock="Top" Padding="8" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
       <TextBox x:Name="ProfileFilter" Classes="filter"
                Text="{Binding FilterText}"

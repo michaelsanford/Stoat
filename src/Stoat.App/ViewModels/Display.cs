@@ -22,6 +22,17 @@ public static class Display
         _ => string.Empty,
     };
 
+    /// <summary>A list item and its place, for screen readers: "Table sales.orders, 3 of 12".</summary>
+    /// <param name="name">The item's spoken name.</param>
+    /// <param name="index">Its 0-based index among the items the arrows stop on.</param>
+    /// <param name="count">How many items the arrows stop on.</param>
+    public static string Position(string name, int index, int count)
+    {
+        var canada = CultureInfo.GetCultureInfo("en-CA");
+        var place = $"{(index + 1).ToString("N0", canada)} of {count.ToString("N0", canada)}";
+        return string.IsNullOrEmpty(name) ? place : $"{name}, {place}";
+    }
+
     /// <summary>Countdown text: "m:ss" under an hour, "h:mm:ss" above. Negative spans show "0:00".</summary>
     public static string Countdown(TimeSpan remaining)
     {
