@@ -102,6 +102,14 @@ public sealed partial class QueryRunViewModel : ObservableObject
 
     public bool HasRetried => Retries > 0;
 
+    /// <summary>
+    /// Cancel was pressed and the run has not finished yet (Aurora DSQL ignores cancel requests, so the driver gives up
+    /// on the connection about two seconds later).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TelemetryText), nameof(SlowText))]
+    public partial bool IsCancelling { get; set; }
+
     /// <summary>"Retried once", "Retried 2 times"; empty before any retry.</summary>
     public string RetryText => Retries switch
     {
@@ -130,6 +138,7 @@ public sealed partial class QueryRunViewModel : ObservableObject
     /// </summary>
     public string TelemetryText => State switch
     {
+        RunState.Running when IsCancelling => "Cancelling…",
         RunState.Running => "Running " + Seconds(Elapsed) + (HasRetried ? $" · retry {Retries}" : string.Empty),
         RunState.Cancelled => "Cancelled · " + ResultSetViewModel.Milliseconds(Elapsed) + RetrySuffix,
         RunState.Failed => (IsConflict ? "Conflict · " : "Error · ") + ResultSetViewModel.Milliseconds(Elapsed) + RetrySuffix,
@@ -139,9 +148,11 @@ public sealed partial class QueryRunViewModel : ObservableObject
     private string RetrySuffix => HasRetried ? " · " + RetryText.ToLowerInvariant() : string.Empty;
 
     /// <summary>The slow-query note shown inline after two seconds.</summary>
-    public string SlowText => Mode == QueryMode.Explain
-        ? "Still running. EXPLAIN ANALYZE runs the statement in full."
-        : "Still running. Press Esc to cancel.";
+    public string SlowText => IsCancelling
+        ? "Cancelling. This can take a few seconds."
+        : Mode == QueryMode.Explain
+            ? "Still running. EXPLAIN ANALYZE runs the statement in full."
+            : "Still running. Press Esc to cancel.";
 
     public IReadOnlyList<StatementResult> Completed { get; private set; } = [];
 

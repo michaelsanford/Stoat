@@ -383,10 +383,52 @@ public sealed class ExecutionViewModelTests : IDisposable
         await Finish();
 
         Assert.Equal(RunState.Cancelled, tab.Run!.State);
+        Assert.False(Execution.IsCancelling);
         Assert.StartsWith("Cancelled · ", Execution.TelemetryText, StringComparison.Ordinal);
         Assert.Equal(1, Main.ResultsTabIndex);
         Assert.False(Execution.CancelCommand.CanExecute(null));
         Assert.Equal(QueryOutcome.Cancelled, Assert.Single(Execution.History).Entry.Outcome);
+    });
+
+    [Fact]
+    public Task Cancel_says_cancelling_and_is_disabled_until_the_run_returns() => OneThread.Run(async () =>
+    {
+        // The fake honours cancellation only once the gate opens, as DSQL returns about 2 s after a cancel.
+        var gate = new TaskCompletionSource();
+        _h.Executors.Respond = _ =>
+        {
+            gate.Task.GetAwaiter().GetResult();
+            throw new OperationCanceledException();
+        };
+        var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT pg_sleep(60)");
+        Execution.RunCommand.Execute(null);
+        _h.Time.Advance(TimeSpan.FromSeconds(3));
+        Execution.Tick();
+        var changed = new List<string?>();
+        Execution.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        Execution.CancelCommand.Execute(null);
+
+        Assert.True(Execution.IsRunning);
+        Assert.True(Execution.IsCancelling);
+        Assert.Equal("Cancelling…", Execution.TelemetryText);
+        Assert.Equal("Cancelling. This can take a few seconds.", tab.Run!.SlowText);
+        Assert.False(Execution.CanCancel);
+        Assert.False(Execution.CancelCommand.CanExecute(null));
+        Assert.Contains(nameof(ExecutionViewModel.TelemetryText), changed);
+        Assert.Contains(nameof(ExecutionViewModel.CanCancel), changed);
+
+        // The clock keeps ticking, but the telemetry keeps saying so.
+        _h.Time.Advance(TimeSpan.FromSeconds(1));
+        Execution.Tick();
+        Assert.Equal("Cancelling…", Execution.TelemetryText);
+
+        gate.SetResult();
+        await Finish();
+        Assert.Equal(RunState.Cancelled, tab.Run.State);
+        Assert.False(Execution.IsCancelling);
+        Assert.False(Execution.CancelCommand.CanExecute(null));
+        Assert.True(Execution.RunCommand.CanExecute(null));
     });
 
     [Fact]

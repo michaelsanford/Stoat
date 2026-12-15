@@ -237,7 +237,11 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
 
     public bool CanRun => _tabs.Selected is { } tab && !IsRunning && Guard is null && tab.Document.TextLength > 0;
 
-    public bool CanCancel => IsRunning;
+    /// <summary>Running and not already cancelling: a second Cancel would change nothing.</summary>
+    public bool CanCancel => IsRunning && Current?.IsCancelling != true;
+
+    /// <summary>Cancel was pressed and the run is winding down.</summary>
+    public bool IsCancelling => IsRunning && Current?.IsCancelling == true;
 
     /// <summary>"Not run yet", or the current run's telemetry.</summary>
     public string TelemetryText => Current?.TelemetryText ?? "Not run yet";
@@ -340,7 +344,13 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
     {
         if (_tabs.Selected is { } tab && _running.TryGetValue(tab, out var cts))
         {
+            if (tab.Run is { IsRunning: true } run)
+            {
+                run.IsCancelling = true;
+            }
+
             cts.Cancel();
+            RaiseRunState();
         }
     }
 
@@ -1112,6 +1122,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsRunning));
         OnPropertyChanged(nameof(CanRun));
         OnPropertyChanged(nameof(CanCancel));
+        OnPropertyChanged(nameof(IsCancelling));
         OnPropertyChanged(nameof(TelemetryText));
         OnPropertyChanged(nameof(ShowSlow));
         OnPropertyChanged(nameof(IsTelemetryIdle));
