@@ -8,10 +8,20 @@ namespace Stoat.App.Services;
 /// <see cref="Update"/>, so one setting never overwrites another with a stale copy. Saves run in order on the thread
 /// pool; the UI thread never waits on disk.
 /// </summary>
+/// <remarks>
+/// If the saved settings could not be read (<see cref="MarkLoadFailed"/>), changes still apply for the session, but a
+/// save first reads the file again and applies this session's changes on top of what it holds; while it stays
+/// unreadable nothing is written, so a locked file is never replaced by defaults.
+/// </remarks>
 public sealed class SettingsService
 {
     private readonly ISettingsStore _store;
     private readonly Lock _saveLock = new();
+    private readonly List<Func<UserSettings, UserSettings>> _changesSinceFailedLoad = [];
+    private bool _loadFailed;
+
+    // After a failed load, the settings read back later: every save is this session's changes applied to it.
+    private UserSettings? _savedBase;
     private bool _hasUpdates;
     private bool _saving;
     private UserSettings? _pendingSave;
@@ -49,6 +59,21 @@ public sealed class SettingsService
         Changed?.Invoke(this, settings);
     }
 
+    /// <summary>
+    /// Records that the saved settings could not be read: <see cref="Current"/> keeps its defaults for the session, and
+    /// saves re-read the file before writing (see the remarks).
+    /// </summary>
+    public void MarkLoadFailed()
+    {
+        lock (_saveLock)
+        {
+            if (!_hasUpdates)
+            {
+                _loadFailed = true;
+            }
+        }
+    }
+
     /// <summary>Applies <paramref name="change"/> to the current settings and saves the result in the background.</summary>
     public void Update(Func<UserSettings, UserSettings> change)
     {
@@ -65,6 +90,11 @@ public sealed class SettingsService
             _hasUpdates = true;
             Current = next;
             _pendingSave = next;
+            if (_loadFailed)
+            {
+                _changesSinceFailedLoad.Add(change);
+            }
+
             if (!_saving)
             {
                 _saving = true;
@@ -100,7 +130,46 @@ public sealed class SettingsService
                 }
             }
 
-            await SaveAsync(next).ConfigureAwait(false);
+            if (await MergeWithSavedAsync(next).ConfigureAwait(false) is { } merged)
+            {
+                await SaveAsync(merged).ConfigureAwait(false);
+            }
+        }
+    }
+
+    // After a failed load: what to write, or null to write nothing. Reads the file again (once it reads, that copy is
+    // kept) and applies every change of this session on top of it, so settings the user did not touch keep their saved
+    // values. Current stays as the session sees it; the merged values apply from the next start.
+    private async Task<UserSettings?> MergeWithSavedAsync(UserSettings next)
+    {
+        UserSettings? saved;
+        lock (_saveLock)
+        {
+            if (!_loadFailed)
+            {
+                return next;
+            }
+
+            saved = _savedBase;
+        }
+
+        if (saved is null)
+        {
+            try
+            {
+                saved = await _store.LoadAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Trace.TraceWarning("Settings are still unreadable; this change applies for this session only: {0}", ex.GetType().Name);
+                return null;
+            }
+        }
+
+        lock (_saveLock)
+        {
+            _savedBase = saved;
+            return _changesSinceFailedLoad.Aggregate(saved, (settings, change) => change(settings));
         }
     }
 

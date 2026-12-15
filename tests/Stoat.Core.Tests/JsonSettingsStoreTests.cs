@@ -85,6 +85,20 @@ public sealed class JsonSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task A_corrupt_file_is_kept_aside_so_the_next_save_cannot_destroy_it()
+    {
+        Directory.CreateDirectory(_dir.Path);
+        await File.WriteAllTextAsync(_store.FilePath, "{ not json", Ct);
+
+        Assert.Equal(UserSettings.Default, await _store.LoadAsync(Ct));
+        await _store.SaveAsync(UserSettings.Default with { ThemeId = "monokai" }, Ct);
+
+        var copy = Assert.Single(Directory.GetFiles(_dir.Path, JsonSettingsStore.FileName + ".corrupt-*"));
+        Assert.Equal("{ not json", await File.ReadAllTextAsync(copy, Ct));
+        Assert.Equal("monokai", (await _store.LoadAsync(Ct)).ThemeId);
+    }
+
+    [Fact]
     public async Task Unknown_properties_and_comments_are_tolerated()
     {
         Directory.CreateDirectory(_dir.Path);

@@ -7,6 +7,10 @@ namespace Stoat.Core.Settings;
 /// Reads tolerate a missing or corrupt file; writes go to a temporary file that then replaces the target.
 /// File work runs on the thread pool, so a caller on the UI thread never blocks on disk.
 /// </summary>
+/// <remarks>
+/// A corrupt file reads as the defaults, but is first renamed to <c>settings.json.corrupt-{yyyyMMddTHHmmssfffZ}</c> so the
+/// next save cannot silently destroy it. Other IO errors (locked file, access denied) propagate.
+/// </remarks>
 public sealed class JsonSettingsStore : ISettingsStore, IDisposable
 {
     /// <summary>File name inside the settings folder.</summary>
@@ -15,14 +19,17 @@ public sealed class JsonSettingsStore : ISettingsStore, IDisposable
     private const int MaxFileBytes = 1024 * 1024;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly TimeProvider _time;
 
     /// <summary>Creates a settings store backed by <paramref name="directory"/>.</summary>
     /// <param name="directory">Folder that holds the settings file; created on first save.</param>
-    public JsonSettingsStore(string directory)
+    /// <param name="timeProvider">Clock for corrupt-file timestamps; <see cref="TimeProvider.System"/> when null.</param>
+    public JsonSettingsStore(string directory, TimeProvider? timeProvider = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         Directory = directory;
         FilePath = Path.Join(directory, FileName);
+        _time = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>The settings folder.</summary>
@@ -82,11 +89,29 @@ public sealed class JsonSettingsStore : ISettingsStore, IDisposable
             var settings = JsonSerializer.Deserialize(raw, SettingsJsonContext.Default.UserSettings);
             return settings ?? UserSettings.Default;
         }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            // Missing or corrupt: fall back to defaults; transient I/O locks propagate.
+            // Removed between the check and the read.
             return UserSettings.Default;
         }
+        catch (JsonException)
+        {
+            // Corrupt: keep a copy, then fall back to defaults; transient I/O locks propagate.
+            PreserveCorruptFile();
+            return UserSettings.Default;
+        }
+    }
+
+    private void PreserveCorruptFile()
+    {
+        var stamp = _time.GetUtcNow().ToString("yyyyMMdd'T'HHmmssfff'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        var target = $"{FilePath}.corrupt-{stamp}";
+        if (File.Exists(target))
+        {
+            target = $"{target}-{Guid.NewGuid():N}";
+        }
+
+        File.Move(FilePath, target);
     }
 
     private async Task WriteAsync(UserSettings settings, CancellationToken cancellationToken)

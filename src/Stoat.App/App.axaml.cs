@@ -114,6 +114,11 @@ public partial class App : Application
         {
             // Keep the default theme.
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Locked or unreadable: keep the default theme, and never save defaults over the file.
+            themes.InitializeFailed();
+        }
     }
 
     private static void Shutdown(MainWindowViewModel vm, ThemeService themes)

@@ -53,6 +53,9 @@ public sealed partial class ThemeService : ObservableObject
         _applyTheme(theme);
     }
 
+    /// <summary>The saved settings could not be read: keep the default theme, and never save defaults over them.</summary>
+    public void InitializeFailed() => _settings.MarkLoadFailed();
+
     /// <summary>Loads saved settings off the UI thread, then applies them on the caller's context.</summary>
     public async Task LoadAsync(CancellationToken cancellationToken = default) =>
         Initialize(await _settings.ReadAsync(cancellationToken));
