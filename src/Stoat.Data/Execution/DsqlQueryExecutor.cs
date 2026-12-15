@@ -34,7 +34,10 @@ namespace Stoat.Data.Execution;
 /// transaction control is then cancelled server-side so millions of rows are not drained; the resulting 57014 is
 /// expected and ignored, and if the cancel broke the connection a fresh one is opened for the rest of the batch.
 /// Anything else (a write with RETURNING, a statement inside the user's transaction) is drained to completion instead,
-/// because cancelling it would undo a write or abort the user's transaction.</para>
+/// because cancelling it would undo a write or abort the user's transaction. The same applies when the batch's values
+/// reach <see cref="ResultLimits.MaxBatchBytes"/> (the result is also marked <see cref="StatementResult.SizeLimited"/>);
+/// a value longer than <see cref="ResultLimits.MaxValueChars"/> is cut, and notices beyond
+/// <see cref="ResultLimits.MaxNotices"/> per statement are only counted.</para>
 /// <para><b>Explain</b> runs <c>BEGIN</c> (or the read-only wrapper), <c>EXPLAIN ANALYZE</c> on the statement, then
 /// always <c>ROLLBACK</c>, so a measured write is never kept.</para>
 /// </remarks>
@@ -74,6 +77,9 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
         _logger = logger;
         _earlyDrainTimeout = earlyDrainTimeout ?? DefaultEarlyDrainTimeout;
     }
+
+    /// <summary>Bytes of values one batch keeps; tests lower it.</summary>
+    internal long MaxBatchBytes { get; init; } = ResultLimits.MaxBatchBytes;
 
     /// <inheritdoc />
     public ConnectionProfile Connection => _source.Connection;
@@ -151,6 +157,10 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
     private sealed class BatchRun(DsqlQueryExecutor owner, QueryRequest request, CancellationToken cancellationToken) : IAsyncDisposable
     {
         private readonly List<QueryNotice> _notices = [];
+        private int _omittedNotices;
+
+        // Approximate bytes of values kept so far in this batch.
+        private long _keptBytes;
         private readonly Lock _noticeLock = new();
         private IDsqlExecutionSession? _session;
         private bool _wrap;
@@ -310,6 +320,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
             lock (_noticeLock)
             {
                 _notices.Clear();
+                _omittedNotices = 0;
             }
 
             var stopwatch = Stopwatch.StartNew();
@@ -319,14 +330,16 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                 var columns = reader.ReadColumns(out var parsers);
                 var rows = new List<object?[]>();
                 var truncated = false;
+                var sizeLimited = false;
                 if (columns.Count > 0)
                 {
                     var warned = new bool[columns.Count];
                     while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                     {
-                        if (rows.Count == request.MaxRows)
+                        if (rows.Count == request.MaxRows || _keptBytes >= owner.MaxBatchBytes)
                         {
                             truncated = true;
+                            sizeLimited = rows.Count < request.MaxRows;
                             break;
                         }
 
@@ -364,9 +377,11 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                 var tag = StatementShape.CommandTag(type, count, oid, rows.Count, sql);
 
                 List<QueryNotice> notices;
+                int omittedNotices;
                 lock (_noticeLock)
                 {
                     notices = [.. _notices];
+                    omittedNotices = _omittedNotices;
                 }
 
                 var result = new StatementResult(
@@ -377,7 +392,9 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                     StatementShape.RowsAffected(type, count),
                     truncated,
                     elapsed,
-                    notices);
+                    notices,
+                    omittedNotices,
+                    sizeLimited);
                 return new StatementOutcome(result, interrupted);
             }
         }
@@ -524,6 +541,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
         private object?[] ReadRow(IDsqlResultReader reader, IReadOnlyList<ResultColumn> columns, ValueReader.ColumnParser[] parsers, bool[] warned)
         {
             var row = new object?[columns.Count];
+            long bytes = 24 + (8L * row.Length);
             for (var i = 0; i < row.Length; i++)
             {
                 if (reader.IsDBNull(i))
@@ -533,7 +551,18 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
 
                 try
                 {
-                    row[i] = ValueReader.Parse(parsers[i], reader.GetString(i));
+                    var text = reader.GetString(i);
+                    if (text.Length > ResultLimits.MaxValueChars)
+                    {
+                        // Kept as text, never parsed: a cut JSON or array value is not that value any more.
+                        text = string.Concat(text.AsSpan(0, ResultLimits.MaxValueChars), ResultLimits.CutMarker(text.Length));
+                        bytes += 2L * text.Length;
+                        row[i] = text;
+                        continue;
+                    }
+
+                    bytes += 2L * text.Length;
+                    row[i] = ValueReader.Parse(parsers[i], text);
                 }
                 catch (Exception ex) when (ex is InvalidCastException or NotSupportedException or InvalidOperationException or FormatException or System.Text.DecoderFallbackException)
                 {
@@ -548,6 +577,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                 }
             }
 
+            _keptBytes += bytes;
             return row;
         }
 
@@ -556,7 +586,14 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
             var notice = new QueryNotice(severity, sqlState, Stoat.Core.Logging.Redactor.Redact(message));
             lock (_noticeLock)
             {
-                _notices.Add(notice);
+                if (_notices.Count < ResultLimits.MaxNotices)
+                {
+                    _notices.Add(notice);
+                }
+                else
+                {
+                    _omittedNotices++;
+                }
             }
         }
     }

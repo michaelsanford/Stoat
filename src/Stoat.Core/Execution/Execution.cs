@@ -86,9 +86,11 @@ public sealed record QueryNotice(string Severity, string SqlState, string Messag
 /// <param name="Rows">The rows, each with one value per column: null for SQL NULL, otherwise as <see cref="ResultValueKind"/> describes.</param>
 /// <param name="CommandTag">The server's command tag, e.g. <c>SELECT 25</c>, <c>UPDATE 3</c>, <c>CREATE TABLE</c>.</param>
 /// <param name="RowsAffected">Rows inserted, updated or deleted; null when the statement is not DML.</param>
-/// <param name="Truncated">More rows existed than <see cref="QueryRequest.MaxRows"/>; the rest were not read.</param>
+/// <param name="Truncated">More rows existed than were kept (<see cref="QueryRequest.MaxRows"/>, or the batch's memory budget); the rest were not read.</param>
 /// <param name="Elapsed">Time from sending the statement to reading its last kept row.</param>
-/// <param name="Notices">Notices raised while it ran.</param>
+/// <param name="Notices">Notices raised while it ran, at most <see cref="ResultLimits.MaxNotices"/>.</param>
+/// <param name="OmittedNotices">Notices raised after the first <see cref="ResultLimits.MaxNotices"/>, counted but not kept.</param>
+/// <param name="SizeLimited">Reading stopped because the batch reached <see cref="ResultLimits.MaxBatchBytes"/>.</param>
 public sealed record StatementResult(
     int StatementIndex,
     IReadOnlyList<ResultColumn> Columns,
@@ -97,10 +99,29 @@ public sealed record StatementResult(
     long? RowsAffected,
     bool Truncated,
     TimeSpan Elapsed,
-    IReadOnlyList<QueryNotice> Notices)
+    IReadOnlyList<QueryNotice> Notices,
+    int OmittedNotices = 0,
+    bool SizeLimited = false)
 {
     /// <summary>The statement returned a row set (possibly empty).</summary>
     public bool HasRows => Columns.Count > 0;
+}
+
+/// <summary>Bounds on what one run keeps in memory, so a wide or chatty query cannot exhaust it.</summary>
+public static class ResultLimits
+{
+    /// <summary>Text kept per value; a longer value is cut here and marked (see <see cref="CutMarker"/>).</summary>
+    public const int MaxValueChars = 64 * 1024;
+
+    /// <summary>Approximate bytes of values one batch keeps across all its statements; reading stops beyond it.</summary>
+    public const long MaxBatchBytes = 256L * 1024 * 1024;
+
+    /// <summary>Notices kept per statement; the rest are only counted.</summary>
+    public const int MaxNotices = 1_000;
+
+    /// <summary>Appended to a value cut at <see cref="MaxValueChars"/>, with the full length.</summary>
+    public static string CutMarker(int fullLength) =>
+        $"… (cut at {MaxValueChars.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} of {fullLength.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} characters)";
 }
 
 /// <summary>What kind of failure, for the hint and the action the Messages tab offers.</summary>

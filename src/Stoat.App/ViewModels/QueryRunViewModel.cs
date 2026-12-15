@@ -290,11 +290,19 @@ public sealed partial class QueryRunViewModel : ObservableObject
         foreach (var r in result.Completed)
         {
             var prefix = Statements.Count > 1 ? $"Statement {r.StatementIndex + 1}: " : string.Empty;
-            var what = r.HasRows ? $"{Rows(r.Rows.Count)}{(r.Truncated ? " (more not read)" : string.Empty)}"
+            var more = !r.Truncated ? string.Empty
+                : r.SizeLimited ? " (more not read: the run reached its memory limit)"
+                : " (more not read)";
+            var what = r.HasRows ? $"{Rows(r.Rows.Count)}{more}"
                 : r.RowsAffected is { } n ? $"{r.CommandTag}, {Rows(n)} changed"
                 : r.CommandTag;
             outcomes.Add(new OutcomeLine($"{prefix}{what} in {ResultSetViewModel.Milliseconds(r.Elapsed)}.", false));
             outcomes.AddRange(r.Notices.Select(n => new OutcomeLine($"{n.Severity} {n.SqlState}: {n.Message}", true)));
+            if (r.OmittedNotices > 0)
+            {
+                var count = r.OmittedNotices.ToString("N0", Canada);
+                outcomes.Add(new OutcomeLine($"{count} more {(r.OmittedNotices == 1 ? "notice" : "notices")} not shown.", true));
+            }
         }
 
         Outcomes = outcomes;

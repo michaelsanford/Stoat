@@ -56,6 +56,16 @@ public sealed class ResultSetViewModelTests
     }
 
     [Fact]
+    public void A_result_cut_by_the_memory_limit_says_so()
+    {
+        var result = new StatementResult(0, Columns, [[1L, "a", null]], "SELECT 1", null, true, TimeSpan.FromMilliseconds(142), [], SizeLimited: true);
+
+        var vm = new ResultSetViewModel(result, null, null, "orders");
+
+        Assert.Equal("1 row (first 1 only: the run reached its memory limit) · 142 ms", vm.CountText);
+    }
+
+    [Fact]
     public void Pages_split_the_rows_and_the_footer_says_where_you_are()
     {
         var vm = Create(137);

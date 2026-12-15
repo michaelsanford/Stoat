@@ -287,6 +287,59 @@ public sealed class DsqlQueryExecutorTests
     }
 
     [Fact]
+    public async Task LongValuesAreCutAndTheBatchStopsAtItsMemoryBudget()
+    {
+        var source = new FakeExecutionSource(Profiles.Create(readOnly: false));
+        var big = new string('x', ResultLimits.MaxValueChars + 10);
+        source.NextSession.OnReader = sql => sql == "SELECT 2"
+            ? FakeResultReader.Rows([new ResultColumn("n", "int4", ResultValueKind.Number)], [ValueReader.ColumnParser.Int64], [["2"]])
+            : new FakeResultReader(
+                [new ResultColumn("doc", "jsonb", ResultValueKind.Json)],
+                [ValueReader.ColumnParser.Text],
+                rowCount: 10,
+                cellProvider: (_, _) => big,
+                nextResultThrows: Pg(PostgresErrorCodes.QueryCanceled, "canceling statement due to user request"));
+        await using var executor = new DsqlQueryExecutor(source, NullLogger.Instance) { MaxBatchBytes = 300_000 };
+
+        var result = await executor.ExecuteAsync(new QueryRequest(["SELECT doc FROM t", "SELECT 2"]), Ct);
+
+        Assert.Null(result.Error);
+        var first = result.Completed[0];
+        Assert.True(first.Truncated);
+        Assert.True(first.SizeLimited);
+        Assert.Equal(3, first.Rows.Count);
+        var value = Assert.IsType<string>(first.Rows[0][0]);
+        Assert.EndsWith(ResultLimits.CutMarker(big.Length), value, StringComparison.Ordinal);
+        Assert.Equal(ResultLimits.MaxValueChars + ResultLimits.CutMarker(big.Length).Length, value.Length);
+
+        // The budget is the batch's: a later statement keeps nothing more.
+        Assert.True(result.Completed[1].SizeLimited);
+        Assert.Empty(result.Completed[1].Rows);
+    }
+
+    [Fact]
+    public async Task NoticesBeyondTheCapAreCountedNotKept()
+    {
+        var source = new FakeExecutionSource(Profiles.Create());
+        source.NextSession.OnReader = _ =>
+        {
+            for (var i = 0; i < ResultLimits.MaxNotices + 5; i++)
+            {
+                source.NextSession.RaiseNotice("NOTICE", "00000", $"n{i}");
+            }
+
+            return FakeResultReader.Command(StatementType.Select, 0);
+        };
+        await using var executor = new DsqlQueryExecutor(source, NullLogger.Instance);
+
+        var result = await executor.ExecuteAsync(new QueryRequest(["DO $$ BEGIN END $$"]), Ct);
+
+        var stmt = Assert.Single(result.Completed);
+        Assert.Equal(ResultLimits.MaxNotices, stmt.Notices.Count);
+        Assert.Equal(5, stmt.OmittedNotices);
+    }
+
+    [Fact]
     public async Task TruncatedWriteOrTransactionalBatchDrainsWithoutCancelling()
     {
         var source = new FakeExecutionSource(Profiles.Create(readOnly: false));

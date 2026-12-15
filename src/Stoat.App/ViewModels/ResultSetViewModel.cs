@@ -50,7 +50,9 @@ public sealed partial class ResultSetViewModel : ObservableObject
         get
         {
             var rows = RowCount.ToString("N0", Canada) + (RowCount == 1 ? " row" : " rows");
-            var truncated = Result.Truncated ? " (first " + RowCount.ToString("N0", Canada) + " only)" : string.Empty;
+            var truncated = !Result.Truncated ? string.Empty
+                : Result.SizeLimited ? " (first " + RowCount.ToString("N0", Canada) + " only: the run reached its memory limit)"
+                : " (first " + RowCount.ToString("N0", Canada) + " only)";
             return $"{rows}{truncated} · {Milliseconds(Result.Elapsed)}";
         }
     }
