@@ -156,6 +156,12 @@ public enum QueryErrorKind
 
     /// <summary>The connection failed or dropped (class 08, socket and TLS failures). No SQLSTATE position.</summary>
     Connection,
+
+    /// <summary>
+    /// No auth token: the AWS SSO session expired or the credentials could not produce one. Raised by the client before
+    /// anything is sent, so there is no SQLSTATE; <see cref="QueryError.AuthFailure"/> says why.
+    /// </summary>
+    Auth,
 }
 
 /// <summary>A statement failed.</summary>
@@ -173,7 +179,11 @@ public sealed record QueryError(
     string? Detail,
     string? Hint,
     int? Position,
-    QueryErrorKind Kind);
+    QueryErrorKind Kind)
+{
+    /// <summary>For <see cref="QueryErrorKind.Auth"/>: why no token could be had; null otherwise.</summary>
+    public AuthFailureKind? AuthFailure { get; init; }
+}
 
 /// <summary>The outcome of a request: the statements that completed, then the error that stopped it, if any.</summary>
 public sealed record QueryBatchResult(IReadOnlyList<StatementResult> Completed, QueryError? Error)

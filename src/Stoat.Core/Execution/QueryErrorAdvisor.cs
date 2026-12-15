@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Stoat.Core.Auth;
 using Stoat.Core.Schema;
 using Stoat.Core.Sql;
 
@@ -25,6 +26,12 @@ public enum FixKind
 
     /// <summary>Opens documentation; <see cref="ErrorFix.Target"/> is the URL.</summary>
     Docs,
+
+    /// <summary>Starts AWS SSO sign-in for the connection's profile.</summary>
+    SignIn,
+
+    /// <summary>Generates a fresh auth token for the connection.</summary>
+    RefreshToken,
 }
 
 /// <summary>
@@ -158,6 +165,11 @@ public static partial class QueryErrorAdvisor
             return ("The server cancelled the statement because it ran too long.", [new ErrorFix(FixKind.Retry, "Retry")], false);
         }
 
+        if (e.Kind == QueryErrorKind.Auth)
+        {
+            return Auth(e);
+        }
+
         if (e.Kind == QueryErrorKind.Connection)
         {
             return ("The connection failed. Check the network and the cluster's status, then retry.", [new ErrorFix(FixKind.Retry, "Retry")], false);
@@ -166,6 +178,26 @@ public static partial class QueryErrorAdvisor
         var fallback = string.IsNullOrWhiteSpace(e.Hint) ? "See the server's message above." : e.Hint;
         return (fallback, c.GoToOrNone(), false);
     }
+
+    private static (string, List<ErrorFix>, bool) Auth(QueryError e) => e.AuthFailure switch
+    {
+        AuthFailureKind.SsoExpired => (
+            "The AWS SSO session for this connection's profile has expired. Sign in, then run again. Open tabs and results are kept.",
+            [new ErrorFix(FixKind.SignIn, "Sign in with AWS SSO")],
+            false),
+        AuthFailureKind.AccessDenied => (
+            "AWS refused the auth token request. The profile's identity needs dsql:DbConnect (or dsql:DbConnectAdmin for admin). Refresh the token once the policy allows it.",
+            [new ErrorFix(FixKind.RefreshToken, "Refresh token"), new ErrorFix(FixKind.EditConnection, "Edit connection")],
+            false),
+        AuthFailureKind.ProfileNotFound or AuthFailureKind.CredentialSource => (
+            "The AWS profile could not produce credentials. Check it in ~/.aws/config, then refresh the token.",
+            [new ErrorFix(FixKind.RefreshToken, "Refresh token"), new ErrorFix(FixKind.EditConnection, "Edit connection")],
+            false),
+        _ => (
+            "Stoat could not get an auth token for this connection, so nothing was sent. Refresh the token, then run again.",
+            [new ErrorFix(FixKind.RefreshToken, "Refresh token")],
+            false),
+    };
 
     private static bool LooksLikeRowLimit(string message) =>
         message.Contains("exceeds the maximum", StringComparison.OrdinalIgnoreCase)

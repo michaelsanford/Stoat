@@ -453,6 +453,91 @@ public sealed class ExecutionViewModelTests : IDisposable
 
         Assert.Equal(RunState.Failed, tab.Run!.State);
         Assert.Equal("The SSO session for profile 'acme-prod' has expired.", tab.Run.ErrorMessage);
+        Assert.Equal(QueryErrorKind.Auth, tab.Run.Error!.Kind);
+        Assert.StartsWith("The AWS SSO session", tab.Run.Hint, StringComparison.Ordinal);
+        var signIn = Assert.Single(tab.Run.Fixes);
+        Assert.Equal(FixKind.SignIn, signIn.Fix.Kind);
+        Assert.Equal("Sign in with AWS SSO", signIn.Label);
+
+        await Execution.ApplyFixCommand.ExecuteAsync(signIn);
+        await _ui.UntilAsync(() => _h.Sso.Profiles.Count == 1);
+        Assert.Equal("acme-prod", _h.Sso.Profiles[0]);
+        Main.Auth.CancelSignInCommand.Execute(null);
+    });
+
+    [Fact]
+    public Task Another_auth_failure_offers_refresh_token() => OneThread.Run(async () =>
+    {
+        _h.Executors.Failure = new AuthException(AuthFailureKind.Unknown, "ExpiredToken", "The security token included in the request is expired.");
+        var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1");
+
+        Execution.RunCommand.Execute(null);
+        await Finish();
+
+        Assert.Equal(QueryErrorKind.Auth, tab.Run!.Error!.Kind);
+        var refresh = Assert.Single(tab.Run.Fixes);
+        Assert.Equal(FixKind.RefreshToken, refresh.Fix.Kind);
+        Assert.Equal("Refresh token", refresh.Label);
+
+        await Execution.ApplyFixCommand.ExecuteAsync(refresh);
+        await _ui.UntilAsync(() => _h.Sessions.Last!.RefreshCount == 1);
+    });
+
+    [Fact]
+    public Task A_signed_out_connection_does_not_send_runs_and_offers_sign_in() => OneThread.Run(async () =>
+    {
+        var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1");
+        var session = _h.Sessions.Last!;
+        session.Set(new TokenStatus(TokenState.SsoExpired, Sample.Now.AddMinutes(5), null));
+        _ui.Drain();
+
+        Execution.RunCommand.Execute(null);
+
+        Assert.Empty(_h.Executors.Requests);
+        Assert.False(Execution.IsRunning);
+        Assert.True(tab.HasError);
+        Assert.Equal(RunState.Failed, tab.Run!.State);
+        Assert.Equal(QueryErrorKind.Auth, tab.Run.Error!.Kind);
+        Assert.Equal(FixKind.SignIn, Assert.Single(tab.Run.Fixes).Fix.Kind);
+        Assert.Equal(1, Main.ResultsTabIndex);
+        Assert.Empty(Execution.History);
+
+        // Signed in again: the next run goes out.
+        session.Set(new TokenStatus(TokenState.Valid, Sample.Now.AddMinutes(15), null));
+        Execution.RunCommand.Execute(null);
+        await Finish();
+        Assert.Single(_h.Executors.Requests);
+        Assert.Equal(RunState.Succeeded, tab.Run!.State);
+    });
+
+    [Fact]
+    public Task A_signed_out_prod_write_is_blocked_before_the_guard() => OneThread.Run(async () =>
+    {
+        await OpenTab("orders-prod", EnvironmentKind.Prod, "UPDATE sales.orders SET status = 'x'", readOnly: false);
+        _h.Sessions.Last!.Set(new TokenStatus(TokenState.SsoExpired, null, null));
+
+        Execution.RunCommand.Execute(null);
+
+        Assert.Null(Execution.Guard);
+        Assert.Empty(_h.Executors.Requests);
+        Assert.Equal(QueryErrorKind.Auth, Execution.Current!.Error!.Kind);
+    });
+
+    [Theory]
+    [InlineData(TokenState.None)]
+    [InlineData(TokenState.Expired)]
+    [InlineData(TokenState.Expiring)]
+    [InlineData(TokenState.Refreshing)]
+    public Task Other_token_states_still_run(TokenState state) => OneThread.Run(async () =>
+    {
+        var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1");
+        _h.Sessions.Last!.Set(new TokenStatus(state, null, null));
+
+        Execution.RunCommand.Execute(null);
+        await Finish();
+
+        Assert.Single(_h.Executors.Requests);
+        Assert.Equal(RunState.Succeeded, tab.Run!.State);
     });
 
     [Fact]

@@ -118,6 +118,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Explorer.FilterText = table.Contains('.', StringComparison.Ordinal) ? table[(table.LastIndexOf('.') + 1)..] : table;
             FocusExplorerRequested?.Invoke(this, EventArgs.Empty);
         };
+
+        // An auth error's fix: the user clicked it, so sign-in may open the browser.
+        Execution.SignInRequested += (_, _) => _ = Auth.SignIn();
+        Execution.RefreshTokenRequested += (_, _) => _ = Auth.RefreshNow();
         Palette.Configure(BuildCommands(), PaletteObjects, OpenPaletteObject);
         Palette.Opened += (_, _) => LoadForPalette();
         _catalogs.Changed += (_, _) =>

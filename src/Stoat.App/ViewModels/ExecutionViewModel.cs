@@ -224,6 +224,12 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
     /// <summary>Asks the shell to reveal a table (<c>schema.table</c>) in the explorer.</summary>
     public event EventHandler<string>? ShowTableRequested;
 
+    /// <summary>Asks the shell to start AWS SSO sign-in for the active connection (an auth error's fix).</summary>
+    public event EventHandler? SignInRequested;
+
+    /// <summary>Asks the shell to generate a fresh token for the active connection (an auth error's fix).</summary>
+    public event EventHandler? RefreshTokenRequested;
+
     /// <summary>The selected tab's run, which the toolbar and results pane show.</summary>
     public QueryRunViewModel? Current => _tabs.Selected?.Run;
 
@@ -408,6 +414,12 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
                 break;
             case FixKind.Docs when Uri.TryCreate(fix.Target, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps:
                 await _browser.OpenAsync(uri);
+                break;
+            case FixKind.SignIn:
+                SignInRequested?.Invoke(this, EventArgs.Empty);
+                break;
+            case FixKind.RefreshToken:
+                RefreshTokenRequested?.Invoke(this, EventArgs.Empty);
                 break;
             default:
                 break;
@@ -596,6 +608,12 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // Signed out: the banner says new queries are paused, so nothing is sent (nor confirmed) until sign-in.
+        if (BlockSignedOut(tab, mode, statements, source, connection))
+        {
+            return;
+        }
+
         var protectedWrites = !connection.ReadOnly && (connection.Environment == EnvironmentKind.Prod || connection.ConfirmWrites);
 
         // Transaction control cannot run inside the read-only transaction that detects hidden writes, so a batch that
@@ -646,6 +664,38 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         Guard = guard;
     }
 
+    private static QueryError AuthError(string message, AuthFailureKind kind) =>
+        new(0, null, message, null, null, null, QueryErrorKind.Auth) { AuthFailure = kind };
+
+    /// <summary>
+    /// While the active connection's AWS SSO session is known to have expired, shows the run as an auth error with
+    /// "Sign in with AWS SSO" instead of sending it. Any other token state (including unknown) runs: the executor gets
+    /// or regenerates the token itself and reports a failure as an auth error.
+    /// </summary>
+    private bool BlockSignedOut(QueryTabViewModel tab, QueryMode mode, IReadOnlyList<SqlStatement> statements, string source, ConnectionProfile connection)
+    {
+        if (_host is not { } host || host.Connection.Id != connection.Id || host.Session.Status.State != TokenState.SsoExpired)
+        {
+            return false;
+        }
+
+        var run = new QueryRunViewModel(mode, source, statements, _time.GetTimestamp());
+        run.Fail(
+            AuthError($"The AWS SSO session for profile {connection.AwsProfile} has expired, so nothing was run.", AuthFailureKind.SsoExpired),
+            TimeSpan.Zero,
+            (e, text) => QueryErrorAdvisor.Advise(e, text, null));
+        tab.Run = run;
+        tab.HasError = true;
+        tab.ErrorLine = null;
+        if (ReferenceEquals(tab, _tabs.Selected))
+        {
+            ResultsTabRequested?.Invoke(this, ResultsTab.Messages);
+        }
+
+        RaiseRunState();
+        return true;
+    }
+
     private ConnectionProfile ResolveConnection(ConnectionProfile connection) =>
         _connections.Items.FirstOrDefault(i => i.Connection.Id == connection.Id)?.Connection ?? connection;
 
@@ -659,6 +709,11 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         if (tab.Connection is not { } connection || _host is not { } host || host.Connection.Id != connection.Id)
         {
             SetNotice($"{tab.Connection?.Name ?? "This tab's connection"} is not connected. Choose it in the explorer, then run again.", offerChoose: true);
+            return;
+        }
+
+        if (BlockSignedOut(tab, mode, statements, source, connection))
+        {
             return;
         }
 
@@ -770,7 +825,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
                 run.Cancel(elapsed);
                 break;
             case AuthException auth:
-                run.Fail(auth.Message, elapsed, Advise);
+                run.Fail(AuthError(auth.Message, auth.Kind), elapsed, Advise);
                 break;
             case ObjectDisposedException:
                 run.Fail("The connection closed while the statement was running.", elapsed, Advise);

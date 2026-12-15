@@ -318,9 +318,14 @@ public sealed partial class QueryRunViewModel : ObservableObject
     }
 
     /// <summary>The run failed before the server answered (no token, for one).</summary>
-    public void Fail(string message, TimeSpan elapsed, Func<QueryError, string, ErrorAdvice> advise)
+    public void Fail(string message, TimeSpan elapsed, Func<QueryError, string, ErrorAdvice> advise) =>
+        Fail(new QueryError(0, null, message, null, null, null, QueryErrorKind.Connection), elapsed, advise);
+
+    /// <summary>The run failed before the server answered, with a client-side <paramref name="error"/> (no SQLSTATE).</summary>
+    public void Fail(QueryError error, TimeSpan elapsed, Func<QueryError, string, ErrorAdvice> advise)
     {
-        SetError(new QueryError(0, null, message, null, null, null, QueryErrorKind.Connection), advise);
+        ArgumentNullException.ThrowIfNull(error);
+        SetError(error, advise);
         Elapsed = elapsed;
         State = RunState.Failed;
         RaiseOutcome();

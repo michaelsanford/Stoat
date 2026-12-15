@@ -1,3 +1,4 @@
+using Stoat.Core.Auth;
 using Stoat.Core.Execution;
 using Stoat.Core.Schema;
 using Stoat.Core.Sql;
@@ -321,6 +322,31 @@ public sealed class QueryErrorAdvisorTests
         var advice = QueryErrorAdvisor.Advise(Error(QueryErrorKind.Connection, null, "The connection was reset."), "SELECT 1", null);
         Assert.Equal("The connection failed. Check the network and the cluster's status, then retry.", advice.Hint);
         Assert.Equal([new ErrorFix(FixKind.Retry, "Retry")], advice.Fixes);
+    }
+
+    [Fact]
+    public void An_expired_sso_session_offers_sign_in()
+    {
+        var error = Error(QueryErrorKind.Auth, null, "The SSO session has expired.") with { AuthFailure = AuthFailureKind.SsoExpired };
+        var advice = QueryErrorAdvisor.Advise(error, "SELECT 1", null);
+        Assert.StartsWith("The AWS SSO session", advice.Hint, StringComparison.Ordinal);
+        Assert.Equal([new ErrorFix(FixKind.SignIn, "Sign in with AWS SSO")], advice.Fixes);
+        Assert.False(advice.IsWarning);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(AuthFailureKind.Unknown)]
+    [InlineData(AuthFailureKind.Network)]
+    [InlineData(AuthFailureKind.AccessDenied)]
+    [InlineData(AuthFailureKind.ProfileNotFound)]
+    [InlineData(AuthFailureKind.CredentialSource)]
+    public void Other_auth_failures_offer_refresh_token_first(AuthFailureKind? kind)
+    {
+        var error = Error(QueryErrorKind.Auth, null, "No token.") with { AuthFailure = kind };
+        var advice = QueryErrorAdvisor.Advise(error, "SELECT 1", null);
+        Assert.Equal(new ErrorFix(FixKind.RefreshToken, "Refresh token"), advice.Fixes[0]);
+        Assert.DoesNotContain("connection failed", advice.Hint, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
