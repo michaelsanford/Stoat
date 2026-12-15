@@ -237,6 +237,54 @@ public sealed class AccessibilityTests
     }
 
     [AvaloniaFact]
+    public void Dialog_buttons_have_access_keys_that_never_collide()
+    {
+        var (window, harness) = ShowPopulated();
+        using (harness)
+        {
+            try
+            {
+                harness.Main.NewConnectionCommand.Execute(null);
+                PumpUntil(() => harness.Main.IsDialogOpen);
+                PumpUntil(() => true);
+                var keys = AccessKeys(window).ToList();
+                Assert.Contains("Test connection", keys.Select(k => k.Text));
+                Assert.Contains("Save", keys.Select(k => k.Text));
+                harness.Main.Dialog!.Cancel();
+                PumpUntil(() => !harness.Main.IsDialogOpen);
+
+                harness.Main.OpenSettingsCommand.Execute(null);
+                PumpUntil(() => harness.Main.IsSettingsOpen);
+                PumpUntil(() => true);
+                keys = [.. AccessKeys(window)];
+                Assert.Contains("Done", keys.Select(k => k.Text));
+
+                var duplicates = keys.GroupBy(k => k.Key).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+                Assert.True(duplicates.Count == 0, "Access keys used twice: " + string.Join(", ", duplicates));
+                harness.Main.SettingsDialog!.Close();
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    }
+
+    /// <summary>Every underscore mnemonic in the window, as (key, label without the underscore).</summary>
+    internal static IEnumerable<(char Key, string Text)> AccessKeys(Window window)
+    {
+        foreach (var access in window.GetVisualDescendants().OfType<AccessText>())
+        {
+            var text = access.Text ?? string.Empty;
+            var at = text.IndexOf('_', StringComparison.Ordinal);
+            if (at >= 0 && at < text.Length - 1)
+            {
+                yield return (char.ToUpperInvariant(text[at + 1]), text.Remove(at, 1));
+            }
+        }
+    }
+
+    [AvaloniaFact]
     public void Explorer_rows_speak_their_kind_name_and_estimate()
     {
         var (window, harness) = ExplorerViewTests.ShowTree();

@@ -23,7 +23,7 @@
       <Border DockPanel.Dock="Bottom" Classes="dialog-f">
         <DockPanel>
           <Button x:Name="DoneButton" DockPanel.Dock="Right" Classes="st primary" Command="{Binding CloseCommand}"
-                  AutomationProperties.Name="Done" Content="Done" />
+                  AutomationProperties.Name="Done" Content="Do_ne" />
           <TextBlock Classes="hint" VerticalAlignment="Center" Text="Changes apply at once and are saved." />
         </DockPanel>
       </Border>

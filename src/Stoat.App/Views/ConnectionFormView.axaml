@@ -26,7 +26,7 @@
                   AutomationProperties.Name="Test connection">
             <Panel>
               <!-- Busy swaps in a spinner but keeps the button's width. -->
-              <TextBlock Text="Test connection" VerticalAlignment="Center" Opacity="{Binding IsTesting, Converter={x:Static ctl:Converters.HiddenWhenTrue}}" />
+              <AccessText Text="_Test connection" VerticalAlignment="Center" Opacity="{Binding IsTesting, Converter={x:Static ctl:Converters.HiddenWhenTrue}}" />
               <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" IsVisible="{Binding IsTesting}">
                 <ctl:Spinner VerticalAlignment="Center" />
                 <TextBlock VerticalAlignment="Center" Text="Testing…" />
@@ -39,7 +39,7 @@
             <Button x:Name="SaveButton" Classes="st primary" Command="{Binding SaveCommand}"
                     AutomationProperties.Name="Save">
               <StackPanel Orientation="Horizontal" Spacing="6">
-                <TextBlock VerticalAlignment="Center" Text="Save" />
+                <AccessText VerticalAlignment="Center" Text="Sa_ve" />
                 <ctl:KeyCap Text="{x:Static vm:ConnectionFormViewModel.SaveKeys}" />
               </StackPanel>
             </Button>
