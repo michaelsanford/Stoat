@@ -64,6 +64,7 @@ public sealed class DsqlDataSourceFactory
         }
 
         ValidateHostAndRegion(connection.Host, connection.Region);
+        NpgsqlSwitches.EnsureSqlRewritingDisabled();
 
         var settings = new NpgsqlConnectionStringBuilder
         {

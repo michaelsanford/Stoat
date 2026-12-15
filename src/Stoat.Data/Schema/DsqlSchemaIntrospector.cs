@@ -273,15 +273,15 @@ public sealed class DsqlSchemaIntrospector : ISchemaIntrospector
     {
         public async Task<IReadOnlyList<T>> ExecuteAsync<T>(string sql, string? schema, Func<IDataRecord, T> read, CancellationToken cancellationToken)
         {
-            await using var command = new NpgsqlCommand(sql, db) { CommandTimeout = (int)CommandTimeout.TotalSeconds };
-            if (sql.Contains("@hidden", StringComparison.Ordinal))
+            await using var command = new NpgsqlCommand(CatalogQueries.Bind(sql, out var usesHidden, out var usesSchema), db) { CommandTimeout = (int)CommandTimeout.TotalSeconds };
+            if (usesHidden)
             {
-                command.Parameters.Add(new NpgsqlParameter<string[]>("hidden", CatalogMapper.HiddenSchemaArray));
+                command.Parameters.Add(new NpgsqlParameter<string[]> { TypedValue = CatalogMapper.HiddenSchemaArray });
             }
 
-            if (sql.Contains("@schema", StringComparison.Ordinal))
+            if (usesSchema)
             {
-                command.Parameters.Add(new NpgsqlParameter<string>("schema", schema ?? throw new InvalidOperationException("The query needs a schema.")));
+                command.Parameters.Add(new NpgsqlParameter<string> { TypedValue = schema ?? throw new InvalidOperationException("The query needs a schema.") });
             }
 
             var results = new List<T>();

@@ -34,6 +34,11 @@
     <InternalsVisibleTo Include="Stoat.App.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Npgsql sends each statement as written; the server refuses a second statement (see Stoat.Data NpgsqlSwitches). -->
+    <RuntimeHostConfigurationOption Include="Npgsql.EnableSqlRewriting" Value="false" />
+  </ItemGroup>
+
   <!--
     Theme resources are generated from design/tokens.json by tools/Stoat.TokenGen and committed under
     Themes/Generated, because design/ is a local reference that is not in the repository. The generator runs

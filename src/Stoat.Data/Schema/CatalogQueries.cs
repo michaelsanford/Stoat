@@ -8,7 +8,8 @@ internal sealed record CatalogQuery(string Name, string Sql, string? FallbackSql
 
 /// <summary>
 /// The SQL the introspector runs. Every statement is a read-only SELECT over <c>pg_catalog</c>; values are always bound
-/// as parameters (<c>@schema</c>, <c>@hidden</c>), never concatenated. Aurora DSQL documents <c>pg_namespace</c>,
+/// as parameters (markers <c>@schema</c>, <c>@hidden</c>, turned into <c>$1</c>/<c>$2</c> by <see cref="Bind"/>), never
+/// concatenated. Aurora DSQL documents <c>pg_namespace</c>,
 /// <c>pg_class</c>, <c>pg_attribute</c>, <c>pg_index</c>, <c>pg_constraint</c>, <c>pg_am</c> and <c>pg_type</c> as
 /// supported; the fallbacks drop the functions whose support it does not document (<c>has_schema_privilege</c>,
 /// <c>format_type</c>, <c>pg_get_indexdef</c>).
@@ -124,4 +125,27 @@ internal static class CatalogQueries
         WHERE n.nspname = @schema
         ORDER BY t.relname, i.relname, k.ord
         """;
+
+    /// <summary>
+    /// Replaces the named markers with positional parameters (Npgsql SQL rewriting is off, see
+    /// <see cref="NpgsqlSwitches"/>): <c>@hidden</c> first, then <c>@schema</c>, in the order the caller binds them.
+    /// </summary>
+    public static string Bind(string sql, out bool usesHidden, out bool usesSchema)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        usesHidden = sql.Contains("@hidden", StringComparison.Ordinal);
+        usesSchema = sql.Contains("@schema", StringComparison.Ordinal);
+        var next = 1;
+        if (usesHidden)
+        {
+            sql = sql.Replace("@hidden", "$" + next++.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
+        if (usesSchema)
+        {
+            sql = sql.Replace("@schema", "$" + next.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
+        return sql;
+    }
 }

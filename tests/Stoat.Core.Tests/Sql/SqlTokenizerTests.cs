@@ -186,6 +186,38 @@ public sealed class SqlTokenizerTests
             Significant("-- one\nSELECT --two"));
     }
 
+    [Fact]
+    public void A_lone_carriage_return_ends_a_line_comment_as_in_postgres()
+    {
+        Assert.Equal(
+            [(SqlTokenKind.Keyword, "SELECT"), (SqlTokenKind.Number, "1"), (SqlTokenKind.LineComment, "--x"), (SqlTokenKind.Semicolon, ";"), (SqlTokenKind.Keyword, "DELETE")],
+            Significant("SELECT 1 --x\r; DELETE"));
+    }
+
+    [Theory]
+    [InlineData("x€$ж$")]
+    [InlineData("ж$")]
+    [InlineData("a b")]
+    [InlineData("€")]
+    public void Every_non_ascii_character_is_an_identifier_character_as_in_postgres(string word) =>
+        Assert.Equal((SqlTokenKind.Identifier, word), Single(word));
+
+    [Fact]
+    public void A_dollar_inside_an_identifier_never_opens_a_dollar_quote()
+    {
+        const string sql = "SELECT 1 AS x€$ж$; DELETE FROM t; SELECT 1 AS y€$ж$";
+        var significant = Significant(sql);
+
+        Assert.Equal(2, significant.Count(t => t.Kind == SqlTokenKind.Semicolon));
+        Assert.DoesNotContain(significant, t => t.Kind == SqlTokenKind.StringLiteral);
+    }
+
+    [Theory]
+    [InlineData(" ")]
+    [InlineData(" ")]
+    public void Unicode_spaces_are_not_whitespace_to_postgres(string space) =>
+        Assert.Equal(SqlTokenKind.Identifier, Single(space).Kind);
+
     [Theory]
     [InlineData("<>")]
     [InlineData(">=")]

@@ -126,9 +126,9 @@ public static class SqlTokenizer
         {
             var c = s[i];
             var start = i;
-            if (char.IsWhiteSpace(c))
+            if (IsSpace(c))
             {
-                while (i < s.Length && char.IsWhiteSpace(s[i]))
+                while (i < s.Length && IsSpace(s[i]))
                 {
                     i++;
                 }
@@ -139,8 +139,9 @@ public static class SqlTokenizer
 
             if (c == '-' && Peek(s, i + 1) == '-')
             {
-                tokens.Add(new SqlToken(SqlTokenKind.LineComment, start, Until(s, i, '\n') - start));
-                i = Until(s, i, '\n');
+                // PostgreSQL ends a line comment at \n or \r, so a lone \r ends it too.
+                i = LineEnd(s, i);
+                tokens.Add(new SqlToken(SqlTokenKind.LineComment, start, i - start));
                 continue;
             }
 
@@ -294,9 +295,9 @@ public static class SqlTokenizer
 
     private static char Peek(ReadOnlySpan<char> s, int i) => i < s.Length ? s[i] : '\0';
 
-    private static int Until(ReadOnlySpan<char> s, int i, char stop)
+    private static int LineEnd(ReadOnlySpan<char> s, int i)
     {
-        var at = s[i..].IndexOf(stop);
+        var at = s[i..].IndexOfAny('\n', '\r');
         return at < 0 ? s.Length : i + at;
     }
 
@@ -507,9 +508,18 @@ public static class SqlTokenizer
         return i;
     }
 
-    public static bool IsIdentifierStart(char c) => char.IsLetter(c) || c == '_';
+    // PostgreSQL's scanner works on bytes: ident_start [A-Za-z\200-\377_], ident_cont adds [0-9$], and dollar-quote tags
+    // use the same classes without $. Every non-ASCII character belongs to an identifier, whatever Unicode says about it,
+    // so the client splits and classifies text exactly as the server does.
 
-    public static bool IsIdentifierPart(char c) => char.IsLetterOrDigit(c) || c is '_' or '$';
+    /// <summary>A character that can start an identifier or a dollar-quote tag.</summary>
+    public static bool IsIdentifierStart(char c) => char.IsAsciiLetter(c) || c == '_' || c >= '\u0080';
+
+    /// <summary>A character that can continue an identifier (dollar-quote tags exclude <c>$</c>).</summary>
+    public static bool IsIdentifierPart(char c) => IsIdentifierStart(c) || char.IsAsciiDigit(c) || c == '$';
+
+    /// <summary>PostgreSQL's whitespace: space, tab, line feed, carriage return, form feed and vertical tab.</summary>
+    public static bool IsSpace(char c) => c is ' ' or '\t' or '\n' or '\r' or '\f' or '\v';
 
     private static bool IsOperatorChar(char c) => c is '+' or '-' or '*' or '/' or '<' or '>' or '=' or '~' or '!' or '@' or '#' or '%' or '^' or '&' or '|' or '`' or '?' or ':' or '[' or ']';
 }

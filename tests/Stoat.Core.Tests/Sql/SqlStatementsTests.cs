@@ -14,6 +14,16 @@ public sealed class SqlStatementsTests
         Assert.Equal(["SELECT 1", "SELECT 2", "SELECT 3"], Texts("SELECT 1; SELECT 2;\nSELECT 3;"));
     }
 
+    [Theory]
+    [InlineData("SELECT 1 AS x€$ж$; DELETE FROM t; SELECT 1 AS y€$ж$")]
+    [InlineData("SELECT 1 --x\r; DELETE FROM t")]
+    public void Splits_like_postgres_so_a_write_is_never_hidden(string sql)
+    {
+        var statements = SqlStatements.Split(sql);
+
+        Assert.Contains(statements, s => s.Text(sql) == "DELETE FROM t" && s.IsWrite);
+    }
+
     [Fact]
     public void Keeps_a_trailing_statement_without_semicolon()
     {
