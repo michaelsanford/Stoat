@@ -204,20 +204,7 @@ public sealed class AwsCredentialResolver : IAwsCredentialResolver
         }
     }
 
-    private static bool IsSafeHttpsUri(string? raw, out Uri uri)
-    {
-        if (Uri.TryCreate(raw, UriKind.Absolute, out var parsed)
-            && parsed.Scheme == Uri.UriSchemeHttps
-            && !string.IsNullOrEmpty(parsed.Host)
-            && string.IsNullOrEmpty(parsed.UserInfo))
-        {
-            uri = parsed;
-            return true;
-        }
-
-        uri = null!;
-        return false;
-    }
+    private static bool IsSafeHttpsUri(string? raw, out Uri uri) => SsoVerificationUri.IsSafe(raw, out uri);
 
     private static CredentialLookup LookupInSharedFiles(string profileName)
     {

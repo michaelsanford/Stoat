@@ -19,7 +19,21 @@ internal static class SecureFileSystem
             return;
         }
 
-        Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        var info = Directory.CreateDirectory(path, OwnerOnly);
+
+        // CreateDirectory leaves an existing folder's mode alone: tighten one an older version or another tool made.
+        if ((info.UnixFileMode & ~OwnerOnly) != 0)
+        {
+            try
+            {
+                info.UnixFileMode = OwnerOnly;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Not ours to change (another owner); the files inside are still created 0600.
+            }
+        }
     }
 
     public static FileStreamOptions CreateFileStreamOptions(

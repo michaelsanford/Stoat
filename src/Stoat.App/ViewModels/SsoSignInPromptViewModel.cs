@@ -89,15 +89,8 @@ public sealed partial class SsoSignInPromptViewModel : ObservableObject, ISsoSig
 
     private static bool IsSafeVerificationUri(string? raw, out Uri? uri)
     {
-        if (Uri.TryCreate(raw, UriKind.Absolute, out var parsed)
-            && parsed.Scheme == Uri.UriSchemeHttps
-            && string.IsNullOrEmpty(parsed.UserInfo))
-        {
-            uri = parsed;
-            return true;
-        }
-
-        uri = null;
-        return false;
+        var safe = SsoVerificationUri.IsSafe(raw, out var parsed);
+        uri = safe ? parsed : null;
+        return safe;
     }
 }

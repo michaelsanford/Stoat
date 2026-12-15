@@ -23,7 +23,15 @@ public sealed class AvaloniaFolderLauncher : IFolderLauncher
         try
         {
             fullPath = Path.GetFullPath(path);
-            Directory.CreateDirectory(fullPath);
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(fullPath);
+            }
+            else
+            {
+                // Same mode as every other Stoat folder: logs and crash reports live here.
+                Directory.CreateDirectory(fullPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
