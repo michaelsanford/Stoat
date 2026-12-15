@@ -192,9 +192,15 @@ public sealed class JsonLinesFileLoggerProvider : ILoggerProvider, IAsyncDisposa
     private void WriteEntry(LogEntry entry, ArrayBufferWriter<byte> buffer)
     {
         buffer.Clear();
-        using (var json = new Utf8JsonWriter(buffer, WriterOptions))
+        try
         {
+            using var json = new Utf8JsonWriter(buffer, WriterOptions);
             Serialize(json, entry);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // An entry that cannot be serialised is dropped; the writer loop must keep running for the rest.
+            return;
         }
 
         buffer.Write("\n"u8);

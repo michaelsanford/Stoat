@@ -19,7 +19,10 @@ public static partial class Redactor
     /// <summary>Replacement text for a masked value.</summary>
     public const string Mask = "[REDACTED]";
 
-    /// <summary>Returns <paramref name="text"/> with credential-looking content replaced by <see cref="Mask"/>.</summary>
+    /// <summary>
+    /// Returns <paramref name="text"/> with credential-looking content replaced by <see cref="Mask"/>. Never throws: if a
+    /// pattern times out on hostile input, the whole text is masked.
+    /// </summary>
     public static string Redact(string? text)
     {
         if (string.IsNullOrEmpty(text))
@@ -27,8 +30,22 @@ public static partial class Redactor
             return text ?? string.Empty;
         }
 
+        try
+        {
+            return RedactCore(text);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return Mask;
+        }
+    }
+
+    private static string RedactCore(string text)
+    {
         var result = PemPrivateKeyPattern().Replace(text, Mask);
         result = UriUserInfoPattern().Replace(result, "${prefix}" + Mask);
+        result = SqlEscapePasswordPattern().Replace(result, "${key}'" + Mask + "'");
+        result = SqlDollarPasswordPattern().Replace(result, "${key}'" + Mask + "'");
         result = SqlPasswordPattern().Replace(result, "${key}'" + Mask + "'");
         result = ConnectionStringPasswordPattern().Replace(result, "${key}" + Mask);
         result = SigV4Pattern().Replace(result, "${key}" + Mask);
@@ -57,6 +74,19 @@ public static partial class Redactor
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: MatchTimeoutMs)]
     private static partial Regex SqlPasswordPattern();
+
+    // PASSWORD E'...' (backslash escapes) and PASSWORD $tag$...$tag$.
+    [GeneratedRegex(
+        @"(?<key>\bPASSWORD\s+)E'(?:[^'\\]|\\[\s\S]|'')*'",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: MatchTimeoutMs)]
+    private static partial Regex SqlEscapePasswordPattern();
+
+    [GeneratedRegex(
+        @"(?<key>\bPASSWORD\s+)\$(?<tag>(?:[A-Za-z_][A-Za-z0-9_]*)?)\$[\s\S]*?\$\k<tag>\$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: MatchTimeoutMs)]
+    private static partial Regex SqlDollarPasswordPattern();
 
     // Connection string Password=/Pwd= followed by ';', allowing '&' or ',' inside unquoted passwords.
     [GeneratedRegex(

@@ -128,6 +128,14 @@ public sealed class RedactorTests
         Assert.Equal(string.Empty, Redactor.Redact(null));
     }
 
+    [Theory]
+    [InlineData("ALTER ROLE r PASSWORD E'it\\'s secret' VALID UNTIL 'x'", "ALTER ROLE r PASSWORD '[REDACTED]' VALID UNTIL 'x'")]
+    [InlineData("ALTER ROLE r PASSWORD e'a\\\\b'", "ALTER ROLE r PASSWORD '[REDACTED]'")]
+    [InlineData("CREATE ROLE r PASSWORD $$se'cret$$", "CREATE ROLE r PASSWORD '[REDACTED]'")]
+    [InlineData("CREATE ROLE r PASSWORD $p$a $$ b$p$ LOGIN", "CREATE ROLE r PASSWORD '[REDACTED]' LOGIN")]
+    public void Escape_and_dollar_quoted_sql_passwords_are_masked(string input, string expected) =>
+        Assert.Equal(expected, Redactor.Redact(input));
+
     [Fact]
     public void Additional_secret_vectors_are_masked()
     {
