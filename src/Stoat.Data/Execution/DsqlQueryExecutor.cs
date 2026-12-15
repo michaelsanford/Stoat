@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using Stoat.Core.Connections;
 using Stoat.Core.Execution;
+using Stoat.Core.Sql;
 using Stoat.Data.Connections;
 
 namespace Stoat.Data.Execution;
@@ -28,9 +29,9 @@ namespace Stoat.Data.Execution;
 /// refused. PostgreSQL will not make that transaction writable once it has run a query, so no statement can lower
 /// read-only for itself or the rest of the batch; the session-level read-only set by <see cref="DsqlDataSource"/> is a
 /// second layer. Statements that visibly try to switch to read-write are refused without running anything
-/// (<see cref="StatementShape.CouldLeaveReadOnly"/>).</para>
+/// (<see cref="SqlStatementShape.CouldLeaveReadOnly"/>).</para>
 /// <para><b>Truncation.</b> After <see cref="QueryRequest.MaxRows"/> rows, if another row exists the result is marked
-/// truncated. A statement that only reads (<see cref="StatementShape.IsCancellableQuery"/>) in a batch without
+/// truncated. A statement that only reads (<see cref="SqlStatementShape.IsCancellableQuery"/>) in a batch without
 /// transaction control is then cancelled server-side so millions of rows are not drained; the resulting 57014 is
 /// expected and ignored, and if the cancel broke the connection a fresh one is opened for the rest of the batch.
 /// Anything else (a write with RETURNING, a statement inside the user's transaction) is drained to completion instead,
@@ -140,7 +141,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
             throw new ArgumentException("A statement is empty.", nameof(request));
         }
 
-        if (request.Statements.Any(StatementShape.HasSemicolon))
+        if (request.Statements.Any(SqlStatementShape.HasSemicolon))
         {
             throw new ArgumentException("Each statement must be a single statement without top-level semicolons.", nameof(request));
         }
@@ -211,7 +212,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                 }
             }
 
-            var allowCancel = !statements.Any(StatementShape.IsTransactionControl);
+            var allowCancel = !statements.Any(SqlStatementShape.IsTransactionControl);
             var completed = new List<StatementResult>(statements.Count);
 
             if (_wrap && await TryBeginWrapperAsync(0).ConfigureAwait(false) is { } beginError)
@@ -304,12 +305,12 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
 
         private QueryError? Refusal(int index, string statement)
         {
-            if (owner.Connection.ReadOnly && StatementShape.CouldLeaveReadOnly(statement))
+            if (owner.Connection.ReadOnly && SqlStatementShape.CouldLeaveReadOnly(statement))
             {
                 return new QueryError(index, null, ReadOnlyEscapeMessage, null, null, null, QueryErrorKind.ReadOnly);
             }
 
-            return _wrap && StatementShape.IsTransactionControl(statement)
+            return _wrap && SqlStatementShape.IsTransactionControl(statement)
                 ? new QueryError(index, null, ReadOnlyTransactionControlMessage, null, null, null, QueryErrorKind.ReadOnly)
                 : null;
         }
@@ -349,7 +350,7 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
 
                 var elapsed = stopwatch.Elapsed;
                 var interrupted = false;
-                if (truncated && allowCancel && StatementShape.IsCancellableQuery(sql))
+                if (truncated && allowCancel && SqlStatementShape.IsCancellableQuery(sql))
                 {
                     interrupted = await StopEarlyAsync(reader).ConfigureAwait(false);
                     Log.ResultTruncated(Logger, request.MaxRows, ConnectionId, interrupted ? "cancelled" : "completed");
