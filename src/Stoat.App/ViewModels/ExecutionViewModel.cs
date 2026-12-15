@@ -777,6 +777,8 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         EnsureTicker();
         ResultsTabRequested?.Invoke(this, mode == QueryMode.Explain ? ResultsTab.Plan : ResultsTab.Results);
         RaiseRunState();
+        // Said again even when the last announcement was the same start (a run in another tab finished silently).
+        Announcement = string.Empty;
         Announcement = RunAnnouncements.Started(connection.Name, mode);
 
         // Settings are read once per run: a change while it runs applies to the next one.

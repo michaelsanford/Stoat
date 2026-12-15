@@ -352,6 +352,53 @@ public sealed class AccessibilityTests
     }
 
     [AvaloniaFact]
+    public void A_changed_automation_name_raises_the_name_changed_event()
+    {
+        // Windows raises a live-region event only from a Name change; Avalonia's generic peers do not raise one.
+        var announcer = new LiveAnnouncer();
+        var window = new Window { Content = announcer };
+        window.Show();
+        try
+        {
+            var peer = ControlAutomationPeer.CreatePeerForElement(announcer);
+            var heard = new List<object?>();
+            peer.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == AutomationElementIdentifiers.NameProperty)
+                {
+                    heard.Add(e.NewValue);
+                }
+            };
+
+            announcer.Text = "Running on orders-dev";
+            announcer.Text = string.Empty;
+            announcer.Text = "Running on orders-dev";
+
+            Assert.Equal(["Running on orders-dev", string.Empty, "Running on orders-dev"], heard);
+            Assert.Equal("Running on orders-dev", peer.GetName());
+
+            // Any control: a tree row's or tab's name that changes in place.
+            var button = new Button { Content = "x" };
+            window.Content = button;
+            var buttonPeer = ControlAutomationPeer.CreatePeerForElement(button);
+            var names = new List<object?>();
+            buttonPeer.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == AutomationElementIdentifiers.NameProperty)
+                {
+                    names.Add(e.NewValue);
+                }
+            };
+            AutomationProperties.SetName(button, "orders on orders-prod, PROD, selected, unsaved changes");
+            Assert.Equal(["orders on orders-prod, PROD, selected, unsaved changes"], names);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void Live_regions_speak_announcements_and_ticking_text_stays_silent()
     {
         var (window, harness) = ShowPopulated();

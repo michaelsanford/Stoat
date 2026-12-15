@@ -1211,7 +1211,8 @@ public sealed class ExecutionViewModelTests : IDisposable
         var heard = new List<string>();
         execution.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(ExecutionViewModel.Announcement))
+            // Empty only clears the region so the next text is said again; nothing is spoken.
+            if (e.PropertyName == nameof(ExecutionViewModel.Announcement) && execution.Announcement.Length > 0)
             {
                 heard.Add(execution.Announcement);
             }

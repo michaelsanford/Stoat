@@ -360,7 +360,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         Refresh();
         if (Banner == BannerKind.Error)
         {
-            Announcement = $"SSO session expired for profile {profileName}";
+            Announce($"SSO session expired for profile {profileName}");
         }
 
         if (start)
@@ -521,6 +521,14 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         });
     }
 
+    // A problem state is said again when it recurs (another connection in the same state, the same profile asking
+    // again), even though the text is unchanged.
+    private void Announce(string text)
+    {
+        Announcement = string.Empty;
+        Announcement = text;
+    }
+
     partial void OnActionErrorChanged(string? value)
     {
         if (value is not null)
@@ -542,13 +550,13 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
                 Announcement = "Credentials refreshed";
                 break;
             case TokenState.Expiring:
-                Announcement = "Token expiring soon. Auto-refresh failed";
+                Announce("Token expiring soon. Auto-refresh failed");
                 break;
             case TokenState.Expired:
-                Announcement = "Token expired. Stoat reconnects with a new token on the next run";
+                Announce("Token expired. Stoat reconnects with a new token on the next run");
                 break;
             case TokenState.SsoExpired:
-                Announcement = "SSO session expired. Sign in with AWS SSO to continue";
+                Announce("SSO session expired. Sign in with AWS SSO to continue");
                 break;
             default:
                 break;

@@ -42,6 +42,7 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+        Stoat.App.Controls.AutomationNameChanges.Install();
         var fluent = Styles.OfType<FluentTheme>().Single();
         StoatThemes.Register(Resources, fluent);
         RequestedThemeVariant = StoatThemes.Default.Variant;

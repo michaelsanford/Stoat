@@ -367,7 +367,8 @@ public sealed class AuthStatusViewModelTests : IDisposable
         var heard = new List<string>();
         vm.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(AuthStatusViewModel.Announcement))
+            // Empty only clears the region so the next text is said again; nothing is spoken.
+            if (e.PropertyName == nameof(AuthStatusViewModel.Announcement) && vm.Announcement.Length > 0)
             {
                 heard.Add(vm.Announcement);
             }

@@ -8,7 +8,8 @@ namespace Stoat.App.Controls;
 /// <summary>
 /// A polite live region with no size and nothing drawn: screen readers hear <see cref="Text"/> each time it changes,
 /// and only then. Bind it to a view-model announcement that changes on meaningful state changes, never to text that
-/// ticks (an elapsed time, a countdown), and never set it to the same text twice in a row.
+/// ticks (an elapsed time, a countdown). To say the same text again, set it to empty first (see the view models'
+/// <c>Announce</c> helpers).
 /// </summary>
 public sealed class LiveAnnouncer : Control
 {
@@ -34,6 +35,15 @@ public sealed class LiveAnnouncer : Control
     protected override Size MeasureOverride(Size availableSize) => default;
 
     protected override AutomationPeer OnCreateAutomationPeer() => new LiveAnnouncerAutomationPeer(this);
+
+    // Create the peer up front, so the Name change (raised by AutomationNameChanges) has a peer to come from even if no
+    // screen reader has walked to this element yet.
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        AutomationNameChanges.Install();
+        _ = ControlAutomationPeer.CreatePeerForElement(this);
+    }
 
     private sealed class LiveAnnouncerAutomationPeer(LiveAnnouncer owner) : ControlAutomationPeer(owner)
     {
