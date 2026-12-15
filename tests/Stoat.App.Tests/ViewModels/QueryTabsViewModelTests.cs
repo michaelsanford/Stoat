@@ -118,7 +118,7 @@ public sealed class QueryTabsViewModelTests : IDisposable
     }
 
     [Fact]
-    public void Running_and_failed_take_the_dirty_dot_slot()
+    public void Running_takes_the_dirty_dot_slot_but_a_failed_run_keeps_it()
     {
         var tab = Tabs.NewTab(null);
         tab.Sql = "select 1";
@@ -126,7 +126,7 @@ public sealed class QueryTabsViewModelTests : IDisposable
         Assert.False(tab.ShowDirtyDot);
         tab.IsRunning = false;
         tab.HasError = true;
-        Assert.False(tab.ShowDirtyDot);
+        Assert.True(tab.ShowDirtyDot);
         Assert.Contains("last run failed", tab.AutomationName, StringComparison.Ordinal);
     }
 

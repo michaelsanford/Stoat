@@ -132,8 +132,8 @@ public sealed partial class QueryTabViewModel : ObservableObject
     /// <summary>"Ln 3, Col 14".</summary>
     public string CursorText => $"Ln {CaretLine}, Col {CaretColumn}";
 
-    /// <summary>The dirty dot shows when nothing more important (spinner, error) occupies the slot.</summary>
-    public bool ShowDirtyDot => IsDirty && !IsRunning && !HasError;
+    /// <summary>The dirty dot shows unless the spinner is up. The error icon sits in the title, so both can show.</summary>
+    public bool ShowDirtyDot => IsDirty && !IsRunning;
 
     /// <summary>"orders · orders-dev".</summary>
     public string ToolTip => Connection is { } c ? $"{Title} · {c.Name}" : Title;
