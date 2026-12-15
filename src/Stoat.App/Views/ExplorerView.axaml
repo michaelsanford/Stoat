@@ -14,9 +14,9 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Padding" Value="0,2" />
     </Style>
-    <!-- The focusable item is the container, so it carries the row's spoken name. -->
+    <!-- The focusable item is the container, so it carries the row's spoken name, with its tree state and level. -->
     <Style Selector="ListBox.tree ListBoxItem" x:DataType="vm:ExplorerRow">
-      <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}" />
+      <Setter Property="AutomationProperties.Name" Value="{Binding SpokenName}" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="MinHeight" Value="{StaticResource RowTree}" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />

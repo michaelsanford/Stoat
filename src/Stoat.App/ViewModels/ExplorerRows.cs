@@ -38,13 +38,27 @@ public abstract partial class ExplorerRow : ObservableObject
 
     /// <summary>Open (children shown).</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SpokenName))]
     public partial bool IsExpanded { get; set; }
 
     /// <summary>Whether Up/Down stop on this row.</summary>
     public virtual bool IsSelectable => true;
 
-    /// <summary>The accessible name read for the row.</summary>
+    /// <summary>What the row is, without its place in the tree.</summary>
     public abstract string AutomationName { get; }
+
+    /// <summary>What a key does on this row, read after its state; null when there is nothing to add.</summary>
+    public virtual string? KeyHint => null;
+
+    /// <summary>
+    /// The row's focusable container's name: what it is, then its tree state and level, then its key hint, e.g.
+    /// "Schema sales, 3 tables, expanded, level 2".
+    /// </summary>
+    public string SpokenName =>
+        AutomationName
+        + (IsExpandable ? (IsExpanded ? ", expanded" : ", collapsed") : string.Empty)
+        + ", level " + (Depth + 1).ToString(CultureInfo.InvariantCulture)
+        + (KeyHint is { Length: > 0 } hint ? ". " + hint : string.Empty);
 }
 
 /// <summary>A row whose name can be highlighted by the filter.</summary>
@@ -119,8 +133,9 @@ public sealed class TableRow(string key, string parentKey, TableSummary table, s
 
     public override string AutomationName =>
         $"{(IsView ? "View" : "Table")} {Table.Schema}.{Table.Name}"
-        + (Table.RowEstimate is { } n ? $", about {n.ToString("N0", CultureInfo.GetCultureInfo("en-CA"))} rows" : string.Empty)
-        + ". Enter opens it in a new tab";
+        + (Table.RowEstimate is { } n ? $", about {n.ToString("N0", CultureInfo.GetCultureInfo("en-CA"))} rows" : string.Empty);
+
+    public override string KeyHint => "Enter opens it in a new tab";
 }
 
 /// <summary>A column: type, PK / FK / UQ badges and "?" when nullable.</summary>

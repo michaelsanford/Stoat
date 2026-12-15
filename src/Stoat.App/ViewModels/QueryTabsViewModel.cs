@@ -40,6 +40,7 @@ public sealed partial class QueryTabViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(IsDirty));
                 OnPropertyChanged(nameof(ShowDirtyDot));
+                OnPropertyChanged(nameof(AutomationName));
             }
         };
     }
@@ -75,6 +76,7 @@ public sealed partial class QueryTabViewModel : ObservableObject
     public partial string? FilePath { get; private set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AutomationName))]
     public partial bool IsSelected { get; internal set; }
 
     /// <summary>A statement is running (set by execution).</summary>
@@ -143,8 +145,21 @@ public sealed partial class QueryTabViewModel : ObservableObject
 
     public string CloseName => $"Close {Title}";
 
+    /// <summary>
+    /// The tab as a screen reader hears it, state included: "orders on orders-prod, PROD, selected, unsaved changes".
+    /// </summary>
     public string AutomationName =>
-        ToolTip + (IsDirty ? ", unsaved changes" : string.Empty) + (IsRunning ? ", running" : string.Empty)
+        Title
+        + (Connection is { } c ? " on " + c.Name : string.Empty)
+        + (Environment switch
+        {
+            EnvironmentKind.Prod => ", PROD",
+            EnvironmentKind.Staging => ", staging",
+            EnvironmentKind.Dev => ", dev",
+            _ => string.Empty,
+        })
+        + (IsSelected ? ", selected" : string.Empty)
+        + (IsDirty ? ", unsaved changes" : string.Empty) + (IsRunning ? ", running" : string.Empty)
         + (HasError ? ", last run failed" : string.Empty);
 
     public EnvironmentKind? Environment => Connection?.Environment;

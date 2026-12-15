@@ -118,6 +118,24 @@ public sealed class QueryTabsViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Tab_names_carry_connection_environment_selection_and_unsaved_state()
+    {
+        var prod = Tabs.NewTab(Sample.Connection("orders-prod", EnvironmentKind.Prod));
+        prod.Title = "orders";
+        var other = Tabs.NewTab(Sample.Connection("orders-dev", EnvironmentKind.Dev));
+        Assert.Same(other, Tabs.Selected);
+        Assert.Equal("orders on orders-prod, PROD", prod.AutomationName);
+
+        var changes = 0;
+        prod.PropertyChanged += (_, e) => changes += e.PropertyName == nameof(QueryTabViewModel.AutomationName) ? 1 : 0;
+        Tabs.Selected = prod;
+        prod.Document.Insert(0, "select 1");
+        Assert.Equal("orders on orders-prod, PROD, selected, unsaved changes", prod.AutomationName);
+        Assert.Equal(2, changes);
+        Assert.EndsWith(", dev", other.AutomationName, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Running_takes_the_dirty_dot_slot_but_a_failed_run_keeps_it()
     {
         var tab = Tabs.NewTab(null);

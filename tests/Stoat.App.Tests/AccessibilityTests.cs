@@ -285,7 +285,7 @@ public sealed class AccessibilityTests
     }
 
     [AvaloniaFact]
-    public void Explorer_rows_speak_their_kind_name_and_estimate()
+    public void Explorer_rows_speak_their_kind_name_estimate_state_and_level()
     {
         var (window, harness) = ExplorerViewTests.ShowTree();
         using (harness)
@@ -295,7 +295,18 @@ public sealed class AccessibilityTests
                 ExplorerViewTests.OpenOrders(harness);
                 PumpUntil(() => TreeItems(window).Any(i => i.DataContext is TableRow { Name: "orders" }));
                 var orders = TreeItems(window).Single(i => i.DataContext is TableRow { Name: "orders" });
-                Assert.Equal("Table sales.orders, about 62,410 rows. Enter opens it in a new tab", Name(orders));
+                Assert.Equal("Table sales.orders, about 62,410 rows, expanded, level 3. Enter opens it in a new tab", Name(orders));
+                var sales = TreeItems(window).Single(i => i.DataContext is SchemaRow { Name: "sales" });
+                Assert.StartsWith("Schema sales, ", Name(sales), StringComparison.Ordinal);
+                Assert.EndsWith(", expanded, level 2", Name(sales), StringComparison.Ordinal);
+                var column = TreeItems(window).First(i => i.DataContext is ColumnRow);
+                Assert.EndsWith(", level 4", Name(column), StringComparison.Ordinal);
+                Assert.DoesNotContain("expanded", Name(column), StringComparison.Ordinal);
+
+                harness.Main.Explorer.Collapse((TableRow)orders.DataContext!);
+                PumpUntil(() => !TreeItems(window).Any(i => i.DataContext is ColumnRow));
+                orders = TreeItems(window).Single(i => i.DataContext is TableRow { Name: "orders" });
+                Assert.Equal("Table sales.orders, about 62,410 rows, collapsed, level 3. Enter opens it in a new tab", Name(orders));
             }
             finally
             {
@@ -406,6 +417,61 @@ public sealed class AccessibilityTests
                 Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(Find<LiveAnnouncer>(editor, "CompletionAnnouncer")));
                 var profiles = Find<ProfileListView>(window, "PopupProfiles");
                 Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(Find<LiveAnnouncer>(profiles, "HighlightAnnouncer")));
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void S_sorts_the_grid_by_the_selected_cells_column_and_the_peer_says_so()
+    {
+        var (window, harness) = ShowPopulated();
+        using (harness)
+        {
+            try
+            {
+                var grid = Find<ResultsGrid>(Find<ResultsPaneView>(window, "ResultsPane"), "Grid");
+                var value = Assert.IsAssignableFrom<IValueProvider>(ControlAutomationPeer.CreatePeerForElement(grid));
+                Assert.Contains("S sorts", ControlAutomationPeer.CreatePeerForElement(grid).GetHelpText(), StringComparison.Ordinal);
+                grid.Focus(NavigationMethod.Tab);
+                window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+                window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+                var set = grid.ResultSet!;
+                var column = set.Columns[set.SelectedColumn].Name;
+
+                window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.None);
+                Assert.Equal(set.SelectedColumn, set.SortColumn);
+                Assert.StartsWith($"Results, 3 rows, 7 columns, sorted by {column}, ascending; row ", value.Value, StringComparison.Ordinal);
+
+                window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.None);
+                Assert.StartsWith($"Results, 3 rows, 7 columns, sorted by {column}, descending; row ", value.Value, StringComparison.Ordinal);
+
+                window.KeyPressQwerty(PhysicalKey.S, RawInputModifiers.None);
+                Assert.Equal(-1, set.SortColumn);
+                Assert.StartsWith("Results, 3 rows, 7 columns; row ", value.Value, StringComparison.Ordinal);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void Editor_tabs_speak_their_connection_environment_and_selection()
+    {
+        var (window, harness) = ShowPopulated();
+        using (harness)
+        {
+            try
+            {
+                var tab = harness.Main.Queries.Selected!;
+                var button = window.GetVisualDescendants().OfType<Button>()
+                    .Single(b => b.Classes.Contains("tab-title") && ReferenceEquals(b.DataContext, tab));
+                Assert.Equal($"{tab.Title} on orders-dev, dev, selected, unsaved changes", Name(button));
             }
             finally
             {

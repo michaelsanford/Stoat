@@ -10,8 +10,9 @@ namespace Stoat.App.Controls;
 
 /// <summary>
 /// Screen-reader view of the custom-drawn <see cref="ResultsGrid"/>: a read-only data grid whose value is a summary of
-/// the result and the selected cell, e.g. "Results, 2 rows, 3 columns; row 1, column id: 42". The value is raised as
-/// changed whenever the result or the selection moves, so arrowing through cells is announced.
+/// the result, its sort and the selected cell, e.g. "Results, 2 rows, 3 columns, sorted by id, descending; row 1,
+/// column id: 42". The value is raised as changed whenever the result, the sort or the selection moves, so arrowing
+/// through cells and sorting with S are announced.
 /// </summary>
 internal sealed class ResultsGridAutomationPeer(ResultsGrid owner) : ControlAutomationPeer(owner), IValueProvider
 {
@@ -33,6 +34,11 @@ internal sealed class ResultsGridAutomationPeer(ResultsGrid owner) : ControlAuto
         }
 
         var text = $"Results, {Count(set.RowCount, "row")}, {Count(set.Columns.Count, "column")}";
+        if (set.SortColumn >= 0 && set.SortColumn < set.Columns.Count)
+        {
+            text += $", sorted by {set.Columns[set.SortColumn].Name}, {(set.SortDescending ? "descending" : "ascending")}";
+        }
+
         if (set.PageCount > 1)
         {
             text += $", page {set.PageIndex + 1} of {set.PageCount}";
@@ -71,7 +77,7 @@ internal sealed class ResultsGridAutomationPeer(ResultsGrid owner) : ControlAuto
 
     protected override string? GetHelpTextCore() =>
         base.GetHelpTextCore() is { Length: > 0 } help ? help
-        : $"Arrow keys move between cells, Page Up and Page Down change page, Enter inspects JSON, {KeyCaps.Command("C")} copies the cell";
+        : $"Arrow keys move between cells, Page Up and Page Down change page, S sorts by the cell's column, Enter inspects JSON, {KeyCaps.Command("C")} copies the cell";
 
     protected override bool IsContentElementCore() => true;
 

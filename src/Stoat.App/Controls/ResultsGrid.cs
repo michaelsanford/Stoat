@@ -351,6 +351,11 @@ public sealed class ResultsGrid : Control
             case Key.C when command:
                 _ = set.CopyCellAsync();
                 break;
+
+            // The keyboard's header click: sorts by the selected cell's column (ascending, descending, server order).
+            case Key.S when e.KeyModifiers == KeyModifiers.None && set.Columns.Count > 0:
+                set.CycleSort(set.HasSelection ? set.SelectedColumn : 0);
+                break;
             default:
                 return;
         }
