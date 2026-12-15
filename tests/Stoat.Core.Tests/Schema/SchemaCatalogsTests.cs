@@ -48,6 +48,18 @@ public sealed class SchemaCatalogsTests : IDisposable
     }
 
     [Fact]
+    public void Peeking_with_a_stale_copy_never_replaces_the_live_catalog()
+    {
+        var edited = Dev with { RoleKind = DbRoleKind.Custom, CustomRole = "reader" };
+        var live = _catalogs.Get(edited);
+
+        Assert.Null(_catalogs.Peek(Dev));
+        Assert.Null(_catalogs.Peek(null));
+        Assert.Same(live, _catalogs.Find(Dev.Id));
+        Assert.Same(live, _catalogs.Peek(edited with { Name = "renamed" }));
+    }
+
+    [Fact]
     public void Removing_a_connection_drops_its_catalog()
     {
         _catalogs.Get(Dev);

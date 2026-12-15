@@ -14,10 +14,17 @@ public sealed class SchemaCatalogs : IAsyncDisposable, IDisposable
     private readonly Dictionary<Guid, SchemaCatalog> _catalogs = [];
     private bool _disposed;
 
-    /// <summary>Raised on the thread pool when any catalog's contents change, with that catalog as sender.</summary>
+    /// <summary>
+    /// Raised when any catalog's contents change, with that catalog as sender: on the thread pool for loads, on the
+    /// caller's thread when <see cref="Get"/> or <see cref="Remove"/> retires one. Handlers must not assume a thread.
+    /// </summary>
     public event EventHandler? Changed;
 
-    /// <summary>The catalog for <paramref name="connection"/>, created on first use.</summary>
+    /// <summary>
+    /// The catalog for <paramref name="connection"/>, created on first use and <b>replaced</b> when the saved catalog
+    /// points elsewhere. Pass only the current version of a connection (the active one, or one just saved): an older
+    /// copy held by a tab or a finished run would retire the live catalog. Readers holding a copy use <see cref="Peek"/>.
+    /// </summary>
     public SchemaCatalog Get(ConnectionProfile connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
@@ -39,6 +46,25 @@ public sealed class SchemaCatalogs : IAsyncDisposable, IDisposable
 
         Retire(retired);
         return catalog;
+    }
+
+    /// <summary>
+    /// The existing catalog for <paramref name="connection"/> when it reads the same target, otherwise null. Never
+    /// creates or replaces one, so a stale copy of a connection cannot disturb the live catalog.
+    /// </summary>
+    public SchemaCatalog? Peek(ConnectionProfile? connection)
+    {
+        if (connection is null)
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            return _catalogs.TryGetValue(connection.Id, out var existing) && SameTarget(existing.Connection, connection)
+                ? existing
+                : null;
+        }
     }
 
     /// <summary>The catalog for a connection id if one exists.</summary>
@@ -105,7 +131,12 @@ public sealed class SchemaCatalogs : IAsyncDisposable, IDisposable
         }
 
         catalog.Changed -= OnCatalogChanged;
-        _ = catalog.DisposeAsync().AsTask(); // Completes synchronously: it cancels loads and disposes in the background.
+        // Cancels loads at once; disposing the introspector continues in the background and its faults are observed.
+        _ = catalog.DisposeAsync().AsTask().ContinueWith(
+            static t => _ = t.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
         if (notify)
         {
             Changed?.Invoke(catalog, EventArgs.Empty);

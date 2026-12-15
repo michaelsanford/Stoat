@@ -121,12 +121,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Palette.Opened += (_, _) => LoadForPalette();
         _catalogs.Changed += (_, _) =>
         {
-            if (Palette.IsOpen && Interlocked.Exchange(ref _paletteRefreshPosted, 1) == 0)
+            // Raised on any thread: read the palette's state only on the UI thread.
+            if (Interlocked.Exchange(ref _paletteRefreshPosted, 1) == 0)
             {
                 _dispatcher.Post(() =>
                 {
                     Volatile.Write(ref _paletteRefreshPosted, 0);
-                    Palette.Refresh();
+                    if (Palette.IsOpen)
+                    {
+                        Palette.Refresh();
+                    }
                 });
             }
         };

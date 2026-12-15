@@ -163,7 +163,7 @@ public sealed partial class CompletionViewModel : ObservableObject, IDisposable
         _caret = caret;
         _explicit = explicitRequest || (_explicit && IsOpen);
         var generation = ++_generation;
-        var catalog = connection is null ? null : _catalogs.Get(connection);
+        var catalog = _catalogs.Peek(connection);
         var result = SqlCompletion.Complete(text, caret, catalog);
         if (result.Context == CompletionContext.None
             || (!_explicit && result.Prefix.Length == 0 && result.Context == CompletionContext.General))
@@ -238,8 +238,8 @@ public sealed partial class CompletionViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var catalog = _catalogs.Get(_connection);
-        if (!catalog.CanLoad)
+        var catalog = _catalogs.Peek(_connection);
+        if (catalog is not { CanLoad: true })
         {
             return;
         }
@@ -328,7 +328,7 @@ public sealed partial class CompletionViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            var catalog = _connection is null ? null : _catalogs.Get(_connection);
+            var catalog = _catalogs.Peek(_connection);
             var result = SqlCompletion.Complete(_text, _caret, catalog);
             Show(result, failed ? null : catalog);
             if (failed)

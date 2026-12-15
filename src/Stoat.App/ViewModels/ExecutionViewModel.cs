@@ -722,7 +722,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
             cts.Dispose();
         }
 
-        var catalogue = _catalogs.Get(connection);
+        var catalogue = _catalogs.Peek(connection);
         ErrorAdvice Advise(QueryError e, string text) => QueryErrorAdvisor.Advise(e, text, catalogue);
         var detectedWrite = failure is null && run.Request.ReadOnlyTransaction && result?.Error is { SqlState: ReadOnlyViolation };
         switch (failure)
