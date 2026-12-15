@@ -18,6 +18,9 @@
       <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
+    <Style Selector="Border.grid-footer StackPanel.tone-warning TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource StatusWarningBrush}" />
+    </Style>
     <Style Selector="Border.grid-footer Button.st">
       <Setter Property="Height" Value="{StaticResource BarH}" />
       <Setter Property="MinHeight" Value="{StaticResource BarH}" />
@@ -124,7 +127,11 @@
                   <Button x:Name="ExportMarkdown" Classes="st ghost" Command="{Binding ExportMarkdownCommand}" AutomationProperties.Name="Export as Markdown" Content="MD" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="10">
-                  <TextBlock x:Name="RowCountText" Text="{Binding CountText}" />
+                  <StackPanel x:Name="RowCount" Orientation="Horizontal" Spacing="4" Classes.tone-warning="{Binding IsRunTruncated}">
+                    <ctl:Icon Width="12" Height="12" VerticalAlignment="Center" IsVisible="{Binding IsRunTruncated}"
+                              Foreground="{DynamicResource StatusWarningBrush}" Data="{StaticResource IconWarn}" />
+                    <TextBlock x:Name="RowCountText" Text="{Binding CountText}" />
+                  </StackPanel>
                   <TextBlock x:Name="SelectionText" Text="{Binding SelectionText}" />
                   <TextBlock x:Name="ExportStatus" Text="{Binding ExportStatus}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>

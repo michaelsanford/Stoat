@@ -142,7 +142,7 @@ public sealed partial class QueryRunViewModel : ObservableObject
         RunState.Running => "Running " + Seconds(Elapsed) + (HasRetried ? $" · retry {Retries}" : string.Empty),
         RunState.Cancelled => "Cancelled · " + ResultSetViewModel.Milliseconds(Elapsed) + RetrySuffix,
         RunState.Failed => (IsConflict ? "Conflict · " : "Error · ") + ResultSetViewModel.Milliseconds(Elapsed) + RetrySuffix,
-        _ => SuccessSummary() + " · " + ResultSetViewModel.Milliseconds(Elapsed) + RetrySuffix,
+        _ => SuccessSummary() + (IsTruncated ? " · truncated" : string.Empty) + " · " + ResultSetViewModel.Milliseconds(Elapsed) + RetrySuffix,
     };
 
     private string RetrySuffix => HasRetried ? " · " + RetryText.ToLowerInvariant() : string.Empty;
@@ -155,6 +155,9 @@ public sealed partial class QueryRunViewModel : ObservableObject
             : "Still running. Press Esc to cancel.";
 
     public IReadOnlyList<StatementResult> Completed { get; private set; } = [];
+
+    /// <summary>A result of this run was cut short (the row limit or the memory limit): more rows exist.</summary>
+    public bool IsTruncated => Mode == QueryMode.Run && Completed.Any(static r => r.Truncated);
 
     /// <summary>Row sets, in statement order.</summary>
     public IReadOnlyList<ResultSetViewModel> ResultSets { get; private set; } = [];
@@ -286,6 +289,13 @@ public sealed partial class QueryRunViewModel : ObservableObject
         {
             ResultSets = [.. result.Completed.Where(r => r.HasRows).Select(resultSet)];
             LastCommand = result.Completed.LastOrDefault(r => !r.HasRows);
+            if (IsTruncated)
+            {
+                foreach (var set in ResultSets)
+                {
+                    set.IsRunTruncated = true;
+                }
+            }
         }
 
         var outcomes = new List<OutcomeLine>();

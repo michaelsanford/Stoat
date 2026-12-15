@@ -250,9 +250,11 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
 
     public bool IsTelemetryIdle => Current is null;
 
-    public bool IsTelemetryOk => Current?.State == RunState.Succeeded;
+    public bool IsTelemetryOk => Current is { State: RunState.Succeeded, IsTruncated: false };
 
-    public bool IsTelemetryWarning => Current is { } c && (c.IsCancelled || (c.HasFailed && c.IsConflict));
+    /// <summary>Cancelled, a conflict, or a success that did not read every row.</summary>
+    public bool IsTelemetryWarning => Current is { } c
+        && (c.IsCancelled || (c.HasFailed && c.IsConflict) || (c.State == RunState.Succeeded && c.IsTruncated));
 
     public bool IsTelemetryError => Current is { HasFailed: true, IsConflict: false };
 

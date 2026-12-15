@@ -47,7 +47,7 @@ public sealed partial class ResultSetViewModel : ObservableObject
     /// <summary>"Statement 2 · 4 rows", for picking among a batch's row sets.</summary>
     public string Title => $"Statement {Result.StatementIndex + 1} · {RowCount.ToString("N0", Canada)} {(RowCount == 1 ? "row" : "rows")}";
 
-    /// <summary>"137 rows · 142 ms", noting a truncated read.</summary>
+    /// <summary>"137 rows · 142 ms", noting a truncated read (here or in another result of the same run).</summary>
     public string CountText
     {
         get
@@ -56,9 +56,18 @@ public sealed partial class ResultSetViewModel : ObservableObject
             var truncated = !Result.Truncated ? string.Empty
                 : Result.SizeLimited ? " (first " + RowCount.ToString("N0", Canada) + " only: the run reached its memory limit)"
                 : " (first " + RowCount.ToString("N0", Canada) + " only)";
-            return $"{rows}{truncated} · {Milliseconds(Result.Elapsed)}";
+            var other = IsRunTruncated && !Result.Truncated ? " · another result of this run is truncated" : string.Empty;
+            return $"{rows}{truncated} · {Milliseconds(Result.Elapsed)}{other}";
         }
     }
+
+    /// <summary>Not every row of this result was read (the row limit or the run's memory limit).</summary>
+    public bool IsTruncated => Result.Truncated;
+
+    /// <summary>This result or another of the same run is truncated: the footer takes the warning tone.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CountText))]
+    public partial bool IsRunTruncated { get; set; }
 
     /// <summary>Column sorted by, or -1.</summary>
     [ObservableProperty]
@@ -320,7 +329,8 @@ public sealed partial class ResultSetViewModel : ObservableObject
             }
             else
             {
-                ExportStatus = $"Exported {rows.Length.ToString("N0", Canada)} {(rows.Length == 1 ? "row" : "rows")} as {name} to {path}";
+                var truncated = Result.Truncated ? " (truncated)" : string.Empty;
+                ExportStatus = $"Exported {rows.Length.ToString("N0", Canada)} {(rows.Length == 1 ? "row" : "rows")}{truncated} as {name} to {path}";
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

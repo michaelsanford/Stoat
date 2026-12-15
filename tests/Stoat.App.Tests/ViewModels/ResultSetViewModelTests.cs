@@ -213,6 +213,33 @@ public sealed class ResultSetViewModelTests
     }
 
     [Fact]
+    public async Task Exporting_a_truncated_result_says_so()
+    {
+        var exports = new FakeExportSaver();
+        var result = new StatementResult(0, Columns, [[1L, "a", null], [2L, "b", null]], "SELECT 2", null, true, TimeSpan.FromMilliseconds(5), []);
+        var vm = new ResultSetViewModel(result, exports, null, "orders");
+
+        await vm.ExportJsonCommand.ExecuteAsync(null);
+
+        Assert.True(vm.IsTruncated);
+        Assert.Equal("Exported 2 rows (truncated) as JSON to C:/acme/results.csv", vm.ExportStatus);
+    }
+
+    [Fact]
+    public void Another_truncated_result_in_the_run_is_noted_in_the_footer()
+    {
+        var vm = Create(2);
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        vm.IsRunTruncated = true;
+
+        Assert.False(vm.IsTruncated);
+        Assert.Equal("2 rows · 142 ms · another result of this run is truncated", vm.CountText);
+        Assert.Contains(nameof(ResultSetViewModel.CountText), changed);
+    }
+
+    [Fact]
     public async Task A_cancelled_export_writes_nothing()
     {
         var exports = new FakeExportSaver { NextPath = null };

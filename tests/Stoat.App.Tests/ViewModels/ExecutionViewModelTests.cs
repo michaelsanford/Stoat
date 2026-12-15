@@ -62,6 +62,38 @@ public sealed class ExecutionViewModelTests : IDisposable
     });
 
     [Fact]
+    public Task A_truncated_result_turns_the_telemetry_and_footer_to_warning() => OneThread.Run(async () =>
+    {
+        _h.Executors.Respond = _ => new QueryBatchResult(
+            [
+                new StatementResult(0, OrderColumns, [["paid", 3L]], "SELECT 1", null, true, TimeSpan.FromMilliseconds(4), [], SizeLimited: true),
+                new StatementResult(1, OrderColumns, [["pending", 1L]], "SELECT 1", null, false, TimeSpan.FromMilliseconds(2), []),
+            ],
+            null);
+        var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1; SELECT 2;");
+        tab.SelectionStart = 0;
+        tab.SelectionLength = tab.Sql.Length;
+
+        Execution.RunCommand.Execute(null);
+        await Finish();
+
+        Assert.True(tab.Run!.IsTruncated);
+        Assert.True(Execution.IsTelemetryWarning);
+        Assert.False(Execution.IsTelemetryOk);
+        Assert.Contains(" · truncated · ", Execution.TelemetryText, StringComparison.Ordinal);
+        Assert.All(tab.Run.ResultSets, s => Assert.True(s.IsRunTruncated));
+        Assert.EndsWith("another result of this run is truncated", Execution.ResultSet!.CountText, StringComparison.Ordinal);
+
+        // A run that read every row stays OK.
+        _h.Executors.Respond = _ => FakeQueryExecutorFactory.Rows(OrderColumns, ["paid", 3L]);
+        Execution.RunCommand.Execute(null);
+        await Finish();
+        Assert.True(Execution.IsTelemetryOk);
+        Assert.False(Execution.IsTelemetryWarning);
+        Assert.False(Execution.ResultSet!.IsRunTruncated);
+    });
+
+    [Fact]
     public Task A_selection_runs_every_statement_in_it_as_one_batch() => OneThread.Run(async () =>
     {
         var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1; SELECT 2; SELECT 3;");
