@@ -865,6 +865,12 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
                 break;
             default:
                 run.Complete(result!, elapsed, Advise, r => new ResultSetViewModel(r, _exports, _clipboard, tab.Title) { PageSize = pageSize });
+                if (!tab.SessionSettingNoted && run.RanSessionSet)
+                {
+                    tab.SessionSettingNoted = true;
+                    run.AddNote(QueryRunViewModel.SessionSettingNote);
+                }
+
                 break;
         }
 

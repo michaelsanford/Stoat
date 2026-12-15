@@ -491,6 +491,62 @@ public sealed class ExecutionViewModelTests : IDisposable
     });
 
     [Fact]
+    public Task A_session_set_notes_once_per_tab_that_settings_may_not_persist() => OneThread.Run(async () =>
+    {
+        var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SET search_path = sales");
+
+        Execution.RunCommand.Execute(null);
+        await Finish();
+        Assert.Contains(tab.Run!.Outcomes, o => o.Text == QueryRunViewModel.SessionSettingNote);
+
+        // Once per tab.
+        Execution.RunCommand.Execute(null);
+        await Finish();
+        Assert.DoesNotContain(tab.Run!.Outcomes, o => o.Text == QueryRunViewModel.SessionSettingNote);
+
+        // Another tab gets it once too.
+        var other = Main.Queries.NewTab(tab.Connection);
+        other.Sql = "set statement_timeout = 0";
+        Execution.RunCommand.Execute(null);
+        await Finish();
+        Assert.Contains(other.Run!.Outcomes, o => o.Text == QueryRunViewModel.SessionSettingNote);
+    });
+
+    [Theory]
+    [InlineData("SET LOCAL search_path = sales")]
+    [InlineData("SET TRANSACTION READ ONLY")]
+    [InlineData("SET CONSTRAINTS ALL DEFERRED")]
+    [InlineData("BEGIN; SET search_path = sales; SELECT 1; COMMIT;")]
+    [InlineData("RESET search_path")]
+    [InlineData("SELECT set_config('search_path', 'sales', true)")]
+    public Task Transaction_scoped_settings_get_no_note(string sql) => OneThread.Run(async () =>
+    {
+        var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, sql);
+        tab.SelectionStart = 0;
+        tab.SelectionLength = sql.Length;
+
+        Execution.RunCommand.Execute(null);
+        await Finish();
+
+        Assert.Equal(RunState.Succeeded, tab.Run!.State);
+        Assert.DoesNotContain(tab.Run.Outcomes, o => o.Text == QueryRunViewModel.SessionSettingNote);
+    });
+
+    [Fact]
+    public Task A_set_after_a_committed_transaction_gets_the_note() => OneThread.Run(async () =>
+    {
+        const string sql = "BEGIN; SELECT 1; COMMIT; SET search_path = sales;";
+        var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, sql);
+        tab.SelectionStart = 0;
+        tab.SelectionLength = sql.Length;
+
+        Execution.RunCommand.Execute(null);
+        await Finish();
+
+        Assert.Contains(tab.Run!.Outcomes, o => o.Text == QueryRunViewModel.SessionSettingNote);
+    });
+
+    [Fact]
     public Task Explain_shows_the_plan() => OneThread.Run(async () =>
     {
         _h.Executors.Respond = r => r.Mode == QueryMode.Explain

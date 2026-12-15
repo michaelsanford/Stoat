@@ -410,6 +410,48 @@ public sealed partial class QueryRunViewModel : ObservableObject
         RaiseOutcome();
     }
 
+    /// <summary>The note for <see cref="RanSessionSet"/>, shown once per tab.</summary>
+    public const string SessionSettingNote =
+        "Session settings from SET may not persist between runs: each run can use a different pooled connection. Run the SET together with the statements that need it.";
+
+    /// <summary>
+    /// A session-level <c>SET</c> completed outside an explicit transaction: not <c>SET LOCAL</c>, <c>SET TRANSACTION</c>
+    /// or <c>SET CONSTRAINTS</c>, which end with their transaction anyway.
+    /// </summary>
+    public bool RanSessionSet
+    {
+        get
+        {
+            var inTransaction = false;
+            for (var i = 0; i < Completed.Count && i < Statements.Count; i++)
+            {
+                var statement = Statements[i];
+                switch (statement.Kind, statement.Verb)
+                {
+                    case (StatementKind.Transaction, "BEGIN" or "START TRANSACTION"):
+                        inTransaction = true;
+                        break;
+                    case (StatementKind.Transaction, "COMMIT" or "END" or "ROLLBACK" or "ABORT" or "PREPARE TRANSACTION"):
+                        inTransaction = false;
+                        break;
+                    case (StatementKind.Session, "SET") when !inTransaction && IsSessionScoped(statement.Text(Source)):
+                        return true;
+                    default:
+                        break;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>Adds an informational line to the Messages tab.</summary>
+    public void AddNote(string text)
+    {
+        Outcomes = [.. Outcomes, new OutcomeLine(text, false)];
+        OnPropertyChanged(nameof(Outcomes));
+    }
+
     /// <summary>Total rows returned or changed, for history.</summary>
     public long? RowTotal => Completed.Count == 0 ? null : Completed.Sum(r => r.HasRows ? r.Rows.Count : r.RowsAffected ?? 0);
 
@@ -457,6 +499,16 @@ public sealed partial class QueryRunViewModel : ObservableObject
             (ErrorLine, ErrorColumn) = LineAndColumn(Source, offset);
             Excerpt = BuildExcerpt(Source, ErrorLine.Value, ErrorColumn.Value, Advice.CaretLength);
         }
+    }
+
+    /// <summary>The word after SET is not LOCAL, TRANSACTION or CONSTRAINTS.</summary>
+    private static bool IsSessionScoped(string text)
+    {
+        var words = SqlTokenizer.Tokenize(text).Where(static t => !t.IsTrivia).Skip(1).Take(1).Select(t => t.Text(text)).ToList();
+        return words is not [var word]
+            || !(word.Equals("LOCAL", StringComparison.OrdinalIgnoreCase)
+                || word.Equals("TRANSACTION", StringComparison.OrdinalIgnoreCase)
+                || word.Equals("CONSTRAINTS", StringComparison.OrdinalIgnoreCase));
     }
 
     private static (int Line, int Column) LineAndColumn(string text, int offset)

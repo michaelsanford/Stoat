@@ -91,6 +91,9 @@ public sealed partial class QueryTabViewModel : ObservableObject
     [ObservableProperty]
     public partial int? ErrorLine { get; set; }
 
+    /// <summary>The note that session settings may not persist between runs was shown in this tab (once per tab).</summary>
+    internal bool SessionSettingNoted { get; set; }
+
     /// <summary>Inline close confirmation is showing (Save, Discard, Cancel).</summary>
     [ObservableProperty]
     public partial bool IsConfirmingClose { get; internal set; }
