@@ -292,6 +292,12 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
 
     public bool HasGuard => Guard is not null;
 
+    /// <summary>"Copy error", then "Copied" or "Copy failed" until the run or tab changes.</summary>
+    [ObservableProperty]
+    public partial string CopyErrorLabel { get; private set; } = CopyErrorText;
+
+    private const string CopyErrorText = "Copy error";
+
     /// <summary>Why the last Run did nothing (read-only connection, nothing to run); cleared by the next run.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasNotice))]
@@ -436,6 +442,18 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
             default:
                 break;
         }
+    }
+
+    /// <summary>Copies the current run's error (message, SQLSTATE, position, failing line) to the clipboard.</summary>
+    [RelayCommand]
+    public async Task CopyErrorAsync()
+    {
+        if (Current is not { HasError: true } run)
+        {
+            return;
+        }
+
+        CopyErrorLabel = await _clipboard.SetTextAsync(run.ErrorReport) ? "Copied" : "Copy failed";
     }
 
     /// <summary>Opens a history entry in a new tab on the active connection.</summary>
@@ -1120,6 +1138,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
             }
         }
 
+        CopyErrorLabel = CopyErrorText;
         OnPropertyChanged(nameof(Current));
         OnPropertyChanged(nameof(IsRunning));
         OnPropertyChanged(nameof(CanRun));

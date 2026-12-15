@@ -206,20 +206,26 @@
               <SelectableTextBlock x:Name="ErrorDetail" Classes="ui-dense muted" TextWrapping="Wrap"
                                    IsVisible="{Binding HasErrorDetail}" Text="{Binding ErrorDetail}" />
               <TextBlock x:Name="ErrorHint" Classes="ui-dense" TextWrapping="Wrap" Text="{Binding Hint}" />
-              <ItemsControl x:Name="ErrorFixes" ItemsSource="{Binding Fixes}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <WrapPanel ItemSpacing="6" LineSpacing="6" />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:FixButton">
-                    <Button Classes="st" Classes.primary="{Binding IsPrimary}" Content="{Binding Label}"
-                            Command="{Binding $parent[v:ResultsPaneView].((vm:MainWindowViewModel)DataContext).Execution.ApplyFixCommand}"
-                            CommandParameter="{Binding}" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              <DockPanel>
+                <Button x:Name="CopyError" DockPanel.Dock="Right" Classes="st ghost" VerticalAlignment="Top" Margin="6,0,0,0"
+                        AutomationProperties.Name="Copy error"
+                        Content="{Binding $parent[v:ResultsPaneView].((vm:MainWindowViewModel)DataContext).Execution.CopyErrorLabel}"
+                        Command="{Binding $parent[v:ResultsPaneView].((vm:MainWindowViewModel)DataContext).Execution.CopyErrorCommand}" />
+                <ItemsControl x:Name="ErrorFixes" ItemsSource="{Binding Fixes}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <WrapPanel ItemSpacing="6" LineSpacing="6" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:FixButton">
+                      <Button Classes="st" Classes.primary="{Binding IsPrimary}" Content="{Binding Label}"
+                              Command="{Binding $parent[v:ResultsPaneView].((vm:MainWindowViewModel)DataContext).Execution.ApplyFixCommand}"
+                              CommandParameter="{Binding}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </DockPanel>
             </StackPanel>
           </StackPanel>
 

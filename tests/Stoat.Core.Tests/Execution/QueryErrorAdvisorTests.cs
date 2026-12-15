@@ -349,6 +349,53 @@ public sealed class QueryErrorAdvisorTests
         Assert.DoesNotContain("connection failed", advice.Hint, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData("22012", "A division by zero.")]
+    [InlineData("22001", "A value is longer than its column allows.")]
+    [InlineData("22P02", "A value could not be read as its type.")]
+    [InlineData("22023", "A value is not valid for its type or for the operation")]
+    [InlineData("23505", "A row with the same unique key already exists.")]
+    [InlineData("23503", "The change would leave a reference to a row that does not exist.")]
+    [InlineData("23502", "A column that does not allow NULL would be NULL.")]
+    [InlineData("23514", "A row would fail a CHECK constraint.")]
+    [InlineData("23P01", "The change breaks an integrity constraint.")]
+    public void Data_and_integrity_errors_explain_the_class_and_point_at_the_line(string state, string hint)
+    {
+        var advice = QueryErrorAdvisor.Advise(Error(QueryErrorKind.Other, state, "failed", 8), "SELECT 1/0", null);
+        Assert.StartsWith(hint, advice.Hint, StringComparison.Ordinal);
+        Assert.Equal([new ErrorFix(FixKind.GoToLine, "Go to Ln 1")], advice.Fixes);
+        Assert.False(advice.IsWarning);
+    }
+
+    [Theory]
+    [InlineData("28000")]
+    [InlineData("28P01")]
+    public void Authorization_errors_offer_a_token_refresh(string state)
+    {
+        var advice = QueryErrorAdvisor.Advise(Error(QueryErrorKind.Other, state, "password authentication failed for user \"admin\""), "SELECT 1", null);
+        Assert.StartsWith("The server refused the login.", advice.Hint, StringComparison.Ordinal);
+        Assert.Equal([new ErrorFix(FixKind.RefreshToken, "Refresh token"), new ErrorFix(FixKind.EditConnection, "Edit connection")], advice.Fixes);
+    }
+
+    [Theory]
+    [InlineData("08006", QueryErrorKind.Connection, "The connection to the cluster broke.")]
+    [InlineData("08P01", QueryErrorKind.Connection, "The connection to the cluster broke.")]
+    [InlineData("53200", QueryErrorKind.Other, "The server ran short of a resource")]
+    [InlineData("53300", QueryErrorKind.Other, "The server ran short of a resource")]
+    public void Connection_and_resource_errors_offer_retry(string state, QueryErrorKind kind, string hint)
+    {
+        var advice = QueryErrorAdvisor.Advise(Error(kind, state, "failed"), "SELECT 1", null);
+        Assert.StartsWith(hint, advice.Hint, StringComparison.Ordinal);
+        Assert.Equal([new ErrorFix(FixKind.Retry, "Retry")], advice.Fixes);
+    }
+
+    [Fact]
+    public void A_server_hint_is_more_specific_than_the_class_hint()
+    {
+        var advice = QueryErrorAdvisor.Advise(Error(QueryErrorKind.Other, "23505", "duplicate key", hint: "Use ON CONFLICT."), "INSERT INTO t VALUES (1)", null);
+        Assert.Equal("Use ON CONFLICT.", advice.Hint);
+    }
+
     [Fact]
     public void Fallback_uses_the_server_hint()
     {

@@ -170,6 +170,11 @@ public static partial class QueryErrorAdvisor
             return Auth(e);
         }
 
+        if (state.Length == 5 && ByClass(c, state) is { } byClass)
+        {
+            return byClass;
+        }
+
         if (e.Kind == QueryErrorKind.Connection)
         {
             return ("The connection failed. Check the network and the cluster's status, then retry.", [new ErrorFix(FixKind.Retry, "Retry")], false);
@@ -198,6 +203,49 @@ public static partial class QueryErrorAdvisor
             [new ErrorFix(FixKind.RefreshToken, "Refresh token")],
             false),
     };
+
+    /// <summary>
+    /// Advice by SQLSTATE class for data (22), integrity (23), authorization (28), connection (08) and resource (53)
+    /// errors; the server's own HINT, when it sent one, is more specific and wins. Null for other classes.
+    /// </summary>
+    private static (string, List<ErrorFix>, bool)? ByClass(Context c, string state)
+    {
+        var serverHint = string.IsNullOrWhiteSpace(c.Error.Hint) ? null : c.Error.Hint;
+        (string, List<ErrorFix>, bool) Hint(string hint, List<ErrorFix> fixes) => (serverHint ?? hint, fixes, false);
+        return state[..2] switch
+        {
+            "22" => Hint(
+                state switch
+                {
+                    "22012" => "A division by zero. Guard the divisor, for example with NULLIF(divisor, 0).",
+                    "22001" => "A value is longer than its column allows. Shorten it, or widen the column.",
+                    "22003" => "A number is out of range for its type. Use a wider type, or check the values.",
+                    "22P02" or "22007" or "22008" => "A value could not be read as its type. Check the literal's format and any casts.",
+                    _ => "A value is not valid for its type or for the operation (a data exception). Check the literals, the casts and the values in the rows involved.",
+                },
+                c.GoToOrNone()),
+            "23" => Hint(
+                state switch
+                {
+                    "23505" => "A row with the same unique key already exists. The server's detail names the key.",
+                    "23503" => "The change would leave a reference to a row that does not exist. Insert or keep the referenced row first.",
+                    "23502" => "A column that does not allow NULL would be NULL. Give it a value.",
+                    "23514" => "A row would fail a CHECK constraint. The server's detail names the row.",
+                    _ => "The change breaks an integrity constraint. The server's detail names it.",
+                },
+                c.GoToOrNone()),
+            "28" => Hint(
+                "The server refused the login. The auth token may have expired, or the database role may not exist or not be allowed to connect. Refresh the token, or check the connection's role.",
+                [new ErrorFix(FixKind.RefreshToken, "Refresh token"), new ErrorFix(FixKind.EditConnection, "Edit connection")]),
+            "08" => Hint(
+                "The connection to the cluster broke. Check the network and the cluster's status, then retry. A write that was running may or may not have committed: check before running it again.",
+                [new ErrorFix(FixKind.Retry, "Retry")]),
+            "53" => Hint(
+                "The server ran short of a resource, such as memory or connections. Retry in a moment, or ask for less: add a LIMIT, narrow the WHERE clause or split the work.",
+                [new ErrorFix(FixKind.Retry, "Retry")]),
+            _ => null,
+        };
+    }
 
     private static bool LooksLikeRowLimit(string message) =>
         message.Contains("exceeds the maximum", StringComparison.OrdinalIgnoreCase)

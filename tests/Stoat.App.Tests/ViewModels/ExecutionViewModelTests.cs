@@ -363,6 +363,33 @@ public sealed class ExecutionViewModelTests : IDisposable
     });
 
     [Fact]
+    public Task Copy_error_copies_the_message_sqlstate_position_and_line() => OneThread.Run(async () =>
+    {
+        _h.Executors.Respond = _ => FakeQueryExecutorFactory.Fails(
+            new QueryError(0, "42601", "syntax error at or near \"FORM\"", null, null, 18, QueryErrorKind.Syntax));
+        await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT id, total\nFORM sales.orders");
+        Execution.RunCommand.Execute(null);
+        await Finish();
+        Assert.Equal("Copy error", Execution.CopyErrorLabel);
+
+        await Execution.CopyErrorCommand.ExecuteAsync(null);
+
+        Assert.Equal("Copied", Execution.CopyErrorLabel);
+        Assert.Equal(
+            string.Join(Environment.NewLine, "syntax error at or near \"FORM\"", "SQLSTATE 42601 · line 2, column 1", "Statement: FORM sales.orders"),
+            _h.Clipboard.Text);
+
+        _h.Clipboard.Fails = true;
+        await Execution.CopyErrorCommand.ExecuteAsync(null);
+        Assert.Equal("Copy failed", Execution.CopyErrorLabel);
+
+        // A new run resets the label.
+        Execution.RunCommand.Execute(null);
+        await Finish();
+        Assert.Equal("Copy error", Execution.CopyErrorLabel);
+    });
+
+    [Fact]
     public Task A_fix_is_not_applied_once_the_text_has_changed() => OneThread.Run(async () =>
     {
         _h.Executors.Respond = _ => FakeQueryExecutorFactory.Fails(

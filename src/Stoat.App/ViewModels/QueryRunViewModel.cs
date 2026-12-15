@@ -242,6 +242,41 @@ public sealed partial class QueryRunViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// The error as plain text for the clipboard: the message, SQLSTATE, position, statement number, the server's
+    /// detail and the failing line of SQL (or the statement's first line without a position). Empty without an error.
+    /// </summary>
+    public string ErrorReport
+    {
+        get
+        {
+            if (Error is not { } error)
+            {
+                return string.Empty;
+            }
+
+            var lines = new List<string> { error.Message };
+            if (ErrorMeta.Length > 0)
+            {
+                lines.Add(ErrorMeta);
+            }
+
+            if (HasErrorDetail)
+            {
+                lines.Add("Detail: " + error.Detail);
+            }
+
+            var statementLine = Excerpt.FirstOrDefault(static l => l.IsError)?.Text
+                ?? ErrorStatement?.Text(Source).Split('\n')[0].TrimEnd('\r');
+            if (!string.IsNullOrWhiteSpace(statementLine))
+            {
+                lines.Add("Statement: " + statementLine.Trim());
+            }
+
+            return string.Join(Environment.NewLine, lines);
+        }
+    }
+
     public string? ErrorDetail => Error?.Detail;
 
     public bool HasErrorDetail => !string.IsNullOrWhiteSpace(Error?.Detail);
