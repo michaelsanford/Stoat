@@ -255,10 +255,24 @@ public sealed partial class QueryTabsViewModel : ObservableObject
 
     /// <summary>The tab waiting for Save, Discard or Cancel.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsConfirmingClose))]
+    [NotifyPropertyChangedFor(nameof(IsConfirmingClose), nameof(CloseBarPrompt))]
     public partial QueryTabViewModel? Closing { get; private set; }
 
     public bool IsConfirmingClose => Closing is not null;
+
+    /// <summary>The window is closing: each tab with unsaved changes is asked about in turn (see <see cref="BeginQuit"/>).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CloseBarPrompt))]
+    public partial bool IsQuitting { get; private set; }
+
+    /// <summary>The close bar's question, saying how many tabs are left when the window is closing.</summary>
+    public string CloseBarPrompt => Closing is not { } tab ? string.Empty
+        : IsQuitting && Tabs.Count(NeedsConfirmation) is var left and > 1
+            ? $"{tab.ClosePrompt} {left} tabs have unsaved changes before Stoat closes."
+            : tab.ClosePrompt;
+
+    /// <summary>Every tab with unsaved changes was saved or discarded after <see cref="BeginQuit"/>: the window may close.</summary>
+    public event EventHandler? QuitConfirmed;
 
     /// <summary>Why the last save failed.</summary>
     [ObservableProperty]
@@ -317,7 +331,7 @@ public sealed partial class QueryTabsViewModel : ObservableObject
             return;
         }
 
-        if (tab.IsDirty && tab.Sql.Trim().Length > 0)
+        if (NeedsConfirmation(tab))
         {
             if (Closing is { } other && !ReferenceEquals(other, tab))
             {
@@ -346,6 +360,7 @@ public sealed partial class QueryTabsViewModel : ObservableObject
         {
             EndConfirm();
             Remove(tab);
+            ContinueQuit();
         }
     }
 
@@ -357,12 +372,53 @@ public sealed partial class QueryTabsViewModel : ObservableObject
         {
             EndConfirm();
             Remove(tab);
+            ContinueQuit();
         }
     }
 
-    /// <summary>Keep the tab open.</summary>
+    /// <summary>Keep the tab open (and, when the window is closing, keep the window open).</summary>
     [RelayCommand]
-    public void CancelClose() => EndConfirm();
+    public void CancelClose()
+    {
+        IsQuitting = false;
+        EndConfirm();
+    }
+
+    /// <summary>
+    /// The window is about to close. True when nothing is unsaved and it may close now; otherwise asks about the first
+    /// tab with unsaved changes, then each next one, and raises <see cref="QuitConfirmed"/> once all are resolved.
+    /// </summary>
+    public bool BeginQuit()
+    {
+        if (!Tabs.Any(NeedsConfirmation))
+        {
+            return true;
+        }
+
+        IsQuitting = true;
+        ContinueQuit();
+        return false;
+    }
+
+    private static bool NeedsConfirmation(QueryTabViewModel tab) => tab.IsDirty && tab.Sql.Trim().Length > 0;
+
+    private void ContinueQuit()
+    {
+        if (!IsQuitting)
+        {
+            return;
+        }
+
+        if (Tabs.FirstOrDefault(NeedsConfirmation) is { } next)
+        {
+            Close(next);
+            OnPropertyChanged(nameof(CloseBarPrompt));
+            return;
+        }
+
+        IsQuitting = false;
+        QuitConfirmed?.Invoke(this, EventArgs.Empty);
+    }
 
     /// <summary>Ctrl+S: saves the selected tab, to its file or a new one.</summary>
     [RelayCommand]

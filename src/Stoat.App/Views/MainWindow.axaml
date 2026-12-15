@@ -252,7 +252,7 @@
         <DockPanel x:Name="EditorCanvas" Grid.Row="2" Background="{DynamicResource SurfaceCanvasBrush}">
           <Border x:Name="CloseBar" DockPanel.Dock="Top" Classes="banner docked-bottom"
                   AutomationProperties.LiveSetting="Assertive"
-                  AutomationProperties.Name="{Binding Queries.Closing.ClosePrompt}"
+                  AutomationProperties.Name="{Binding Queries.CloseBarPrompt}"
                   IsVisible="{Binding Queries.IsConfirmingClose}">
             <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
@@ -260,10 +260,10 @@
                 <Button x:Name="CloseDiscard" Classes="st" Command="{Binding Queries.DiscardAndCloseCommand}" Content="Discard" />
                 <Button x:Name="CloseCancel" Classes="st ghost" Command="{Binding Queries.CancelCloseCommand}" Content="Cancel" />
               </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <ctl:Icon Data="{StaticResource IconWarn}" Foreground="{DynamicResource StatusWarningBrush}" />
-                <TextBlock x:Name="ClosePrompt" Text="{Binding Queries.Closing.ClosePrompt}" />
-              </StackPanel>
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                <ctl:Icon Data="{StaticResource IconWarn}" Foreground="{DynamicResource StatusWarningBrush}" VerticalAlignment="Top" />
+                <TextBlock x:Name="ClosePrompt" Grid.Column="1" Text="{Binding Queries.CloseBarPrompt}" TextWrapping="Wrap" />
+              </Grid>
             </DockPanel>
           </Border>
           <Border x:Name="SaveErrorBar" DockPanel.Dock="Top" Classes="banner docked-bottom"

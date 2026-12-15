@@ -13,6 +13,7 @@ namespace Stoat.App.Views;
 public partial class MainWindow : Window
 {
     private readonly List<KeyBinding> _bindings = [];
+    private bool _quitConfirmed;
     private MainWindowViewModel? _vm;
 
     public MainWindow()
@@ -36,6 +37,28 @@ public partial class MainWindow : Window
         DataContext = viewModel;
     }
 
+    /// <summary>
+    /// Closing with unsaved tabs asks about each one on the close bar first (Save, Discard, Cancel); the window closes
+    /// once all are resolved, and Cancel keeps it open.
+    /// </summary>
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        if (!_quitConfirmed && _vm is not null && !_vm.Queries.BeginQuit())
+        {
+            e.Cancel = true;
+            Dispatcher.UIThread.Post(() => CloseSave.Focus(NavigationMethod.Tab));
+        }
+
+        base.OnClosing(e);
+    }
+
+    private void OnQuitConfirmed(object? sender, EventArgs e)
+    {
+        _quitConfirmed = true;
+        Close();
+    }
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
@@ -55,6 +78,7 @@ public partial class MainWindow : Window
             _vm.FocusExplorerFilterRequested -= OnFocusFilterRequested;
             _vm.FocusExplorerRequested -= OnFocusExplorerRequested;
             _vm.CyclePaneRequested -= OnCyclePaneRequested;
+            _vm.Queries.QuitConfirmed -= OnQuitConfirmed;
         }
 
         _vm = DataContext as MainWindowViewModel;
@@ -71,6 +95,7 @@ public partial class MainWindow : Window
         _vm.FocusExplorerFilterRequested += OnFocusFilterRequested;
         _vm.FocusExplorerRequested += OnFocusExplorerRequested;
         _vm.CyclePaneRequested += OnCyclePaneRequested;
+        _vm.Queries.QuitConfirmed += OnQuitConfirmed;
 
         // Ctrl on Windows and Linux, Cmd on macOS.
         var modifiers = Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;

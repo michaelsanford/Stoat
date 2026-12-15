@@ -20,6 +20,63 @@ public sealed class QueryTabsViewModelTests : IDisposable
     public void Dispose() => _h.Dispose();
 
     [Fact]
+    public void Closing_the_window_asks_about_each_unsaved_tab_then_confirms()
+    {
+        var clean = Tabs.NewTab(null);
+        var first = Tabs.NewTab(null);
+        first.Document.Insert(0, "select 1");
+        var second = Tabs.NewTab(null);
+        second.Document.Insert(0, "select 2");
+        var quits = 0;
+        Tabs.QuitConfirmed += (_, _) => quits++;
+
+        Assert.False(Tabs.BeginQuit());
+        Assert.Same(first, Tabs.Closing);
+        Assert.Contains("2 tabs have unsaved changes", Tabs.CloseBarPrompt, StringComparison.Ordinal);
+
+        Tabs.DiscardAndClose();
+        Assert.Same(second, Tabs.Closing);
+        Assert.Equal(second.ClosePrompt, Tabs.CloseBarPrompt);
+        Assert.Equal(0, quits);
+
+        Tabs.DiscardAndClose();
+        Assert.Equal(1, quits);
+        Assert.False(Tabs.IsQuitting);
+        Assert.Equal([clean], Tabs.Tabs);
+    }
+
+    [Fact]
+    public void Cancel_keeps_the_window_and_the_tabs_open()
+    {
+        var tab = Tabs.NewTab(null);
+        tab.Document.Insert(0, "select 1");
+        var quits = 0;
+        Tabs.QuitConfirmed += (_, _) => quits++;
+
+        Assert.False(Tabs.BeginQuit());
+        Tabs.CancelClose();
+
+        Assert.False(Tabs.IsQuitting);
+        Assert.False(Tabs.IsConfirmingClose);
+        Assert.Equal(0, quits);
+        Assert.Single(Tabs.Tabs);
+
+        // Closing a tab later does not close the window.
+        Tabs.Close(tab);
+        Tabs.DiscardAndClose();
+        Assert.Equal(0, quits);
+    }
+
+    [Fact]
+    public void Nothing_unsaved_closes_at_once()
+    {
+        Tabs.NewTab(null);
+
+        Assert.True(Tabs.BeginQuit());
+        Assert.False(Tabs.IsQuitting);
+    }
+
+    [Fact]
     public void New_tabs_are_numbered_and_selected()
     {
         var first = Tabs.NewTab(null);
