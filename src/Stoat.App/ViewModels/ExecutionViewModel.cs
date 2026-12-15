@@ -442,7 +442,9 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
             run.Elapsed = _time.GetElapsedTime(run.StartedTimestamp, now);
         }
 
-        RaiseRunState();
+        // Only the clock moved: state changes raise everything through RaiseRunState.
+        OnPropertyChanged(nameof(TelemetryText));
+        OnPropertyChanged(nameof(ShowSlow));
     }
 
     public void Dispose()

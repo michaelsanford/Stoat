@@ -63,9 +63,26 @@ public static class QueryHistory
     /// The entry as stores keep it: statement text passed through <see cref="Redactor.Redact"/>, then cut to
     /// <see cref="MaxSqlLength"/> characters (never inside a surrogate pair) with <see cref="TruncationNote"/> appended.
     /// </summary>
+    /// <remarks>Preparing an entry this method returned is free: the result is remembered, so callers and stores may both call it.</remarks>
     public static QueryHistoryEntry Prepare(QueryHistoryEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        if (Prepared.TryGetValue(entry, out _))
+        {
+            return entry;
+        }
+
+        var prepared = PrepareCore(entry);
+        Prepared.AddOrUpdate(prepared, Marker);
+        return prepared;
+    }
+
+    // Entries Prepare returned, by reference (records compare by value, so equal text from elsewhere is prepared again).
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<QueryHistoryEntry, object> Prepared = new();
+    private static readonly object Marker = new();
+
+    private static QueryHistoryEntry PrepareCore(QueryHistoryEntry entry)
+    {
         // Bound the slice scanned by regexes while leaving headroom so a secret spanning MaxSqlLength is still masked.
         const int RedactHeadroom = 4096;
         var source = entry.Sql.Length > MaxSqlLength + RedactHeadroom
