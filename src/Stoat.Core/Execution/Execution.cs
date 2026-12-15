@@ -23,7 +23,12 @@ public enum QueryMode
 /// <param name="Statements">Statement texts, as the user wrote them. At least one; exactly one in Explain mode.</param>
 /// <param name="Mode">Run or Explain.</param>
 /// <param name="MaxRows">Rows kept per result; reading stops after this many and the result is marked truncated.</param>
-public sealed record QueryRequest(IReadOnlyList<string> Statements, QueryMode Mode = QueryMode.Run, int MaxRows = QueryRequest.DefaultMaxRows)
+/// <param name="ReadOnlyTransaction">
+/// Runs the batch inside <c>START TRANSACTION READ ONLY</c> even on a writable connection, so the server refuses any
+/// write (25006) that the client's classification did not see, for example <c>SELECT nextval(...)</c> or a function
+/// that writes. Read-only connections always run this way.
+/// </param>
+public sealed record QueryRequest(IReadOnlyList<string> Statements, QueryMode Mode = QueryMode.Run, int MaxRows = QueryRequest.DefaultMaxRows, bool ReadOnlyTransaction = false)
 {
     /// <summary>Rows kept per result set unless the caller asks for fewer.</summary>
     public const int DefaultMaxRows = 10_000;

@@ -27,9 +27,10 @@ public enum ResultsTab
 /// <summary>The inline guard before a write on a protected connection: the connection name typed exactly.</summary>
 public sealed partial class WriteGuardViewModel : ObservableObject
 {
-    public WriteGuardViewModel(QueryTabViewModel tab, QueryMode mode, IReadOnlyList<SqlStatement> statements, string source, ConnectionProfile connection)
+    public WriteGuardViewModel(QueryTabViewModel tab, QueryMode mode, IReadOnlyList<SqlStatement> statements, string source, ConnectionProfile connection, bool serverDetected = false)
     {
         Tab = tab;
+        ServerDetected = serverDetected;
         Mode = mode;
         Statements = statements;
         Source = source;
@@ -46,6 +47,12 @@ public sealed partial class WriteGuardViewModel : ObservableObject
     public string Source { get; }
 
     public ConnectionProfile Connection { get; }
+
+    /// <summary>
+    /// True when the statements looked like reads but the server refused one as a write inside a read-only transaction
+    /// (nothing was kept); false when the client saw the write before running anything.
+    /// </summary>
+    public bool ServerDetected { get; }
 
     /// <summary>The write's verb, e.g. UPDATE or CREATE INDEX ASYNC.</summary>
     public string Verb { get; }
@@ -69,6 +76,11 @@ public sealed partial class WriteGuardViewModel : ObservableObject
             if (Mode == QueryMode.Explain)
             {
                 return $"EXPLAIN ANALYZE runs this {Verb} on {Connection.Name}, then rolls it back. Type the connection name to run.";
+            }
+
+            if (ServerDetected)
+            {
+                return $"The server reported that this run writes to {Connection.Name}, so nothing was kept. Type the connection name to run it.";
             }
 
             return Statements.Any(s => s.IsWrite)
@@ -145,6 +157,9 @@ public sealed class HistoryItemViewModel(QueryHistoryEntry entry)
 public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
 {
     public static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(100);
+
+    // read_only_sql_transaction: the server refused a write inside a read-only transaction.
+    private const string ReadOnlyViolation = "25006";
 
     private readonly QueryTabsViewModel _tabs;
     private readonly ConnectionsViewModel _connections;
@@ -545,12 +560,24 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (!connection.ReadOnly
-            && (connection.Environment == EnvironmentKind.Prod || connection.ConfirmWrites)
-            && statements.Any(s => s.MayWrite))
+        var protectedWrites = !connection.ReadOnly && (connection.Environment == EnvironmentKind.Prod || connection.ConfirmWrites);
+
+        // Transaction control cannot run inside the read-only transaction that detects hidden writes, so a batch that
+        // manages its own transaction is confirmed up front, like a visible write.
+        if (protectedWrites && statements.Any(s => s.MayWrite || s.Kind == StatementKind.Transaction))
         {
-            var guard = new WriteGuardViewModel(tab, mode, statements, source, connection);
-            guard.Confirmed += (_, _) =>
+            ShowGuard(new WriteGuardViewModel(tab, mode, statements, source, connection));
+            return;
+        }
+
+        // A statement that looks like a read can still write (SELECT nextval(...), a function that inserts): on a
+        // protected connection it runs in a read-only transaction first, and a 25006 refusal asks for confirmation.
+        Execute(tab, mode, statements, source, readOnlyTransaction: protectedWrites);
+    }
+
+    private void ShowGuard(WriteGuardViewModel guard)
+    {
+        guard.Confirmed += (_, _) =>
             {
                 Guard = null;
                 if (!_tabs.Tabs.Contains(guard.Tab))
@@ -564,33 +591,29 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
                     guard.Tab.UpdateConnection(latest);
                 }
 
-                if (latest.ReadOnly && guard.Statements.Any(s => s.IsWrite))
+                if (latest.ReadOnly && (guard.ServerDetected || guard.Statements.Any(s => s.IsWrite)))
                 {
                     SetNotice($"{latest.Name} is now read-only, so the write was not run.", offerEdit: true);
                     return;
                 }
 
-                Execute(guard.Tab, guard.Mode, guard.Statements, guard.Source);
+                Execute(guard.Tab, guard.Mode, guard.Statements, guard.Source, readOnlyTransaction: false);
             };
-            guard.Dismissed += (_, _) =>
+        guard.Dismissed += (_, _) =>
+        {
+            Guard = null;
+            if (_tabs.Tabs.Contains(guard.Tab))
             {
-                Guard = null;
-                if (_tabs.Tabs.Contains(guard.Tab))
-                {
-                    guard.Tab.RequestFocus();
-                }
-            };
-            Guard = guard;
-            return;
-        }
-
-        Execute(tab, mode, statements, source);
+                guard.Tab.RequestFocus();
+            }
+        };
+        Guard = guard;
     }
 
     private ConnectionProfile ResolveConnection(ConnectionProfile connection) =>
         _connections.Items.FirstOrDefault(i => i.Connection.Id == connection.Id)?.Connection ?? connection;
 
-    private void Execute(QueryTabViewModel tab, QueryMode mode, IReadOnlyList<SqlStatement> statements, string source)
+    private void Execute(QueryTabViewModel tab, QueryMode mode, IReadOnlyList<SqlStatement> statements, string source, bool readOnlyTransaction)
     {
         if (_running.ContainsKey(tab))
         {
@@ -610,7 +633,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var run = new QueryRunViewModel(mode, source, statements, _time.GetTimestamp());
+        var run = new QueryRunViewModel(mode, source, statements, _time.GetTimestamp(), readOnlyTransaction);
         var cts = new CancellationTokenSource();
         _running[tab] = cts;
         tab.Run = run;
@@ -701,8 +724,12 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
 
         var catalogue = _catalogs.Get(connection);
         ErrorAdvice Advise(QueryError e, string text) => QueryErrorAdvisor.Advise(e, text, catalogue);
+        var detectedWrite = failure is null && run.Request.ReadOnlyTransaction && result?.Error is { SqlState: ReadOnlyViolation };
         switch (failure)
         {
+            case null when detectedWrite:
+                run.HoldForConfirmation(elapsed);
+                break;
             case OperationCanceledException:
                 run.Cancel(elapsed);
                 break;
@@ -738,6 +765,13 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         }
 
         RaiseRunState();
+        if (detectedWrite)
+        {
+            // Nothing was kept (the read-only transaction rolled back); ask before running it for real.
+            ShowGuard(new WriteGuardViewModel(tab, run.Mode, run.Statements, run.Source, connection, serverDetected: true));
+            return;
+        }
+
         Record(connection, run);
     }
 

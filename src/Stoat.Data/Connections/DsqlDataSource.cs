@@ -38,9 +38,10 @@ public enum ReadOnlyEnforcement
 /// <c>SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY</c> (falling back to
 /// <c>SET default_transaction_read_only = on</c>) and verifies with <c>SHOW transaction_read_only</c>. DSQL support for
 /// the session-level form is not confirmed. If it fails or does not verify, <see cref="SessionReadOnlySupported"/>
-/// becomes false for the life of this data source and <see cref="RequiresReadOnlyTransactionWrapper"/> stays true:
-/// the executor must wrap each statement in <c>START TRANSACTION READ ONLY</c> ... <c>COMMIT</c>. Writes are never
-/// silently allowed: until a connection verifies, the wrapper is required.</para>
+/// becomes false for the life of this data source and <see cref="RequiresReadOnlyTransactionWrapper"/> stays true.
+/// The session setting is a second layer only: the query executor runs every batch on a read-only connection inside
+/// <c>START TRANSACTION READ ONLY</c> ... <c>COMMIT</c> whatever this reports, because a statement the client did not
+/// recognise could lower a session-level setting.</para>
 /// <para>Pooled connections are returned without <c>DISCARD ALL</c> (<c>No Reset On Close</c>) so the verified session
 /// setting survives reuse. Callers must not change session characteristics.</para>
 /// <para>Only asynchronous opening is supported: a synchronous open would block on token generation.</para>

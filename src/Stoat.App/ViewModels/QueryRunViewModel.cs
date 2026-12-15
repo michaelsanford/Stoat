@@ -63,7 +63,7 @@ public sealed partial class QueryRunViewModel : ObservableObject
 
     private static readonly CultureInfo Canada = CultureInfo.GetCultureInfo("en-CA");
 
-    public QueryRunViewModel(QueryMode mode, string source, IReadOnlyList<SqlStatement> statements, long startedTimestamp)
+    public QueryRunViewModel(QueryMode mode, string source, IReadOnlyList<SqlStatement> statements, long startedTimestamp, bool readOnlyTransaction = false)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(statements);
@@ -71,7 +71,7 @@ public sealed partial class QueryRunViewModel : ObservableObject
         Source = source;
         Statements = statements;
         StartedTimestamp = startedTimestamp;
-        Request = new QueryRequest([.. statements.Select(s => s.Text(source))], mode);
+        Request = new QueryRequest([.. statements.Select(s => s.Text(source))], mode, ReadOnlyTransaction: readOnlyTransaction);
     }
 
     public QueryMode Mode { get; }
@@ -315,6 +315,18 @@ public sealed partial class QueryRunViewModel : ObservableObject
         SetError(new QueryError(0, null, message, null, null, null, QueryErrorKind.Connection), advise);
         Elapsed = elapsed;
         State = RunState.Failed;
+        RaiseOutcome();
+    }
+
+    /// <summary>
+    /// The server refused a write inside the read-only transaction that guards a protected connection: nothing was kept,
+    /// and the run waits for the typed confirmation.
+    /// </summary>
+    public void HoldForConfirmation(TimeSpan elapsed)
+    {
+        Outcomes = [new OutcomeLine($"Stopped after {ResultSetViewModel.Milliseconds(elapsed)}: the server reported a write, so nothing was kept. Confirm to run it.", false)];
+        Elapsed = elapsed;
+        State = RunState.Cancelled;
         RaiseOutcome();
     }
 

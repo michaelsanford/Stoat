@@ -59,7 +59,7 @@ public sealed class DsqlQueryExecutorTests
     [InlineData(QueryMode.Explain)]
     public async Task ReadOnlyRefusesEscapesBeforeRunningAnything(QueryMode mode)
     {
-        var source = new FakeExecutionSource(Profiles.Create(readOnly: true)) { RequiresWrapper = false };
+        var source = new FakeExecutionSource(Profiles.Create(readOnly: true));
         await using var executor = new DsqlQueryExecutor(source, NullLogger.Instance);
 
         var result = await executor.ExecuteAsync(new QueryRequest(["SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE"], mode), Ct);
@@ -75,7 +75,7 @@ public sealed class DsqlQueryExecutorTests
     [Fact]
     public async Task WrapperModeRefusesTransactionControlAcrossWholeBatchBeforeStarting()
     {
-        var source = new FakeExecutionSource(Profiles.Create(readOnly: true)) { RequiresWrapper = true };
+        var source = new FakeExecutionSource(Profiles.Create(readOnly: true));
         await using var executor = new DsqlQueryExecutor(source, NullLogger.Instance);
 
         var result = await executor.ExecuteAsync(new QueryRequest(["SELECT 1", "BEGIN"]), Ct);
@@ -92,7 +92,7 @@ public sealed class DsqlQueryExecutorTests
     [Fact]
     public async Task WrapperModeWrapsBatchInReadOnlyTransactionAndCommits()
     {
-        var source = new FakeExecutionSource(Profiles.Create(readOnly: true)) { RequiresWrapper = true };
+        var source = new FakeExecutionSource(Profiles.Create(readOnly: true));
         source.NextSession.OnReader = sql => FakeResultReader.Rows([new ResultColumn("n", "int4", ResultValueKind.Number)], [ValueReader.ColumnParser.Int64], [["42"]]);
         await using var executor = new DsqlQueryExecutor(source, NullLogger.Instance);
 
@@ -108,7 +108,7 @@ public sealed class DsqlQueryExecutorTests
     [Fact]
     public async Task WrapperModeRollsBackOnStatementFailureAndReturnsPartialCompleted()
     {
-        var source = new FakeExecutionSource(Profiles.Create(readOnly: true)) { RequiresWrapper = true };
+        var source = new FakeExecutionSource(Profiles.Create(readOnly: true));
         source.NextSession.OnReader = sql => sql == "SELECT 1"
             ? FakeResultReader.Command(StatementType.Select, 1)
             : throw Pg("25006", "cannot execute CREATE TABLE in a read-only transaction");
@@ -126,7 +126,7 @@ public sealed class DsqlQueryExecutorTests
     [Fact]
     public async Task WrapperModeReturnsErrorWhenStartOrCommitFails()
     {
-        var startFailSource = new FakeExecutionSource(Profiles.Create(readOnly: true)) { RequiresWrapper = true };
+        var startFailSource = new FakeExecutionSource(Profiles.Create(readOnly: true));
         startFailSource.NextSession.OnControl = (sql, _) =>
         {
             if (sql == "START TRANSACTION READ ONLY")
@@ -139,7 +139,7 @@ public sealed class DsqlQueryExecutorTests
         Assert.Empty(startResult.Completed);
         Assert.Equal(QueryErrorKind.Connection, startResult.Error?.Kind);
 
-        var commitFailSource = new FakeExecutionSource(Profiles.Create(readOnly: true)) { RequiresWrapper = true };
+        var commitFailSource = new FakeExecutionSource(Profiles.Create(readOnly: true));
         commitFailSource.NextSession.OnControl = (sql, _) =>
         {
             if (sql == "COMMIT")
@@ -156,43 +156,52 @@ public sealed class DsqlQueryExecutorTests
     }
 
     [Fact]
-    public async Task SessionModeVerifiesReadOnlyAfterMayAlterSessionState()
+    public async Task ReadOnlyConnectionAlwaysRunsInsideAReadOnlyTransaction()
     {
-        var okSource = new FakeExecutionSource(Profiles.Create(readOnly: true)) { RequiresWrapper = false };
-        okSource.NextSession.IsReadOnlyResult = true;
-        okSource.NextSession.OnReader = _ => FakeResultReader.Command(StatementType.Other, 0);
-        await using var okExec = new DsqlQueryExecutor(okSource, NullLogger.Instance);
-
-        var okResult = await okExec.ExecuteAsync(new QueryRequest(["DO $$ BEGIN PERFORM 1; END $$"]), Ct);
-        Assert.Null(okResult.Error);
-        Assert.Equal(1, okSource.Sessions[0].IsReadOnlyCalls);
-        Assert.Equal(0, okSource.ClearPoolCalls);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SessionModeQuarantinesPoolWhenReadOnlyLostOrCheckThrows(bool throwOnCheck)
-    {
-        var source = new FakeExecutionSource(Profiles.Create(readOnly: true)) { RequiresWrapper = false };
-        source.NextSession.IsReadOnlyResult = false;
-        source.NextSession.IsReadOnlyError = throwOnCheck ? new NpgsqlException("check failed") : null;
-        source.NextSession.OnReader = _ => FakeResultReader.Command(StatementType.Other, 0);
+        var source = new FakeExecutionSource(Profiles.Create(readOnly: true));
+        source.NextSession.OnReader = _ => FakeResultReader.Command(StatementType.Select, 1);
         await using var executor = new DsqlQueryExecutor(source, NullLogger.Instance);
 
-        var result = await executor.ExecuteAsync(new QueryRequest(["CALL maybe_mutate()"]), Ct);
+        // A quoted, concatenated set_config passes the client's checks; the server's read-only transaction refuses it.
+        var result = await executor.ExecuteAsync(new QueryRequest(["SELECT \"set_config\"('default_transaction_' || 'read_only', 'off', false)", "CALL maybe_mutate()"]), Ct);
 
-        Assert.Empty(result.Completed);
+        Assert.Null(result.Error);
+        Assert.Equal(["START TRANSACTION READ ONLY", "COMMIT"], source.Sessions[0].ControlSql);
+    }
+
+    [Fact]
+    public async Task ReadOnlyTransactionRequestWrapsAWritableConnectionAndReportsTheServersRefusal()
+    {
+        var source = new FakeExecutionSource(Profiles.Create(readOnly: false));
+        source.NextSession.OnReader = sql => sql == "SELECT 1"
+            ? FakeResultReader.Command(StatementType.Select, 1)
+            : throw Pg("25006", "cannot execute nextval() in a read-only transaction");
+        await using var executor = new DsqlQueryExecutor(source, NullLogger.Instance);
+
+        var result = await executor.ExecuteAsync(new QueryRequest(["SELECT 1", "SELECT nextval('s')"], ReadOnlyTransaction: true), Ct);
+
         Assert.Equal(QueryErrorKind.ReadOnly, result.Error?.Kind);
-        Assert.Equal([false], source.RecordedSessionReadOnly);
-        Assert.Equal(1, source.ClearPoolCalls);
-        Assert.True(source.Sessions[0].Disposed);
+        Assert.Equal("25006", result.Error?.SqlState);
+        Assert.Equal(["START TRANSACTION READ ONLY", "ROLLBACK"], source.Sessions[0].ControlSql);
+    }
+
+    [Fact]
+    public async Task WritableConnectionRunsWithoutAWrapperByDefault()
+    {
+        var source = new FakeExecutionSource(Profiles.Create(readOnly: false));
+        source.NextSession.OnReader = _ => FakeResultReader.Command(StatementType.Insert, 1);
+        await using var executor = new DsqlQueryExecutor(source, NullLogger.Instance);
+
+        var result = await executor.ExecuteAsync(new QueryRequest(["INSERT INTO t VALUES (1)"]), Ct);
+
+        Assert.Null(result.Error);
+        Assert.Empty(source.Sessions[0].ControlSql);
     }
 
     [Fact]
     public async Task ExplainWrapsInBeginRollbackAndShiftsErrorPosition()
     {
-        var rwSource = new FakeExecutionSource(Profiles.Create(readOnly: false)) { RequiresWrapper = false };
+        var rwSource = new FakeExecutionSource(Profiles.Create(readOnly: false));
         rwSource.NextSession.OnReader = sql =>
         {
             Assert.Equal("EXPLAIN ANALYZE SELECT * FROM missing", sql);
@@ -206,7 +215,7 @@ public sealed class DsqlQueryExecutorTests
         Assert.Equal(15, result.Error.Position);
         Assert.Equal(["BEGIN", "ROLLBACK"], rwSource.Sessions[0].ControlSql);
 
-        var roSource = new FakeExecutionSource(Profiles.Create(readOnly: true)) { RequiresWrapper = true };
+        var roSource = new FakeExecutionSource(Profiles.Create(readOnly: true));
         roSource.NextSession.OnReader = _ => FakeResultReader.Rows([new ResultColumn("QUERY PLAN", "text", ResultValueKind.Text)], [ValueReader.ColumnParser.Text], [["Seq Scan"]]);
         await using var roExec = new DsqlQueryExecutor(roSource, NullLogger.Instance);
 
@@ -219,7 +228,7 @@ public sealed class DsqlQueryExecutorTests
     public async Task ExplainRollsBackOnCancellationAndClearsPoolIfRollbackFails()
     {
         using var cts = new CancellationTokenSource();
-        var source = new FakeExecutionSource(Profiles.Create(readOnly: false)) { RequiresWrapper = false };
+        var source = new FakeExecutionSource(Profiles.Create(readOnly: false));
         source.NextSession.OnReader = _ =>
         {
             cts.Cancel();
@@ -299,9 +308,9 @@ public sealed class DsqlQueryExecutorTests
     }
 
     [Fact]
-    public async Task DrainTimeoutDropsSessionReopensAndSwitchesToWrapperMode()
+    public async Task DrainTimeoutDropsSessionAndReopensInANewWrapper()
     {
-        var source = new FakeExecutionSource(Profiles.Create(readOnly: true)) { RequiresWrapper = false };
+        var source = new FakeExecutionSource(Profiles.Create(readOnly: true));
         var session1 = source.NextSession;
         var session2 = new FakeExecutionSession
         {
@@ -315,8 +324,7 @@ public sealed class DsqlQueryExecutorTests
         session1.OnReader = _ =>
         {
             // Simulate a server that ignores CancelRequest (NextResultAsync blocks until drain timeout),
-            // and also force the reopened connection into wrapper mode.
-            source.RequiresWrapper = true;
+            // the reopened connection starts a new read-only wrapper for the rest of the batch.
             return FakeResultReader.HangOnNextResult(
                 [new ResultColumn("n", "int4", ResultValueKind.Number)],
                 [ValueReader.ColumnParser.Int64],
@@ -399,10 +407,6 @@ public sealed class DsqlQueryExecutorTests
     {
         public ConnectionProfile Connection { get; } = connection;
 
-        public bool RequiresReadOnlyTransactionWrapper => RequiresWrapper;
-
-        public bool RequiresWrapper { get; set; }
-
         public Exception? OpenError { get; set; }
 
         public FakeExecutionSession NextSession { get; } = new();
@@ -410,8 +414,6 @@ public sealed class DsqlQueryExecutorTests
         public Queue<FakeExecutionSession> QueuedSessions { get; } = new();
 
         public List<FakeExecutionSession> Sessions { get; } = [];
-
-        public List<bool> RecordedSessionReadOnly { get; } = [];
 
         public int ClearPoolCalls { get; private set; }
 
@@ -432,8 +434,6 @@ public sealed class DsqlQueryExecutorTests
             return ValueTask.FromResult<IDsqlExecutionSession>(session);
         }
 
-        public void RecordSessionReadOnly(bool verified) => RecordedSessionReadOnly.Add(verified);
-
         public void ClearPool() => ClearPoolCalls++;
 
         public ValueTask DisposeAsync()
@@ -453,12 +453,6 @@ public sealed class DsqlQueryExecutorTests
 
         public List<string> ExecutedSql { get; } = [];
 
-        public int IsReadOnlyCalls { get; private set; }
-
-        public bool IsReadOnlyResult { get; set; } = true;
-
-        public Exception? IsReadOnlyError { get; set; }
-
         public Action<string, int>? OnControl { get; set; }
 
         public Func<string, FakeResultReader>? OnReader { get; set; }
@@ -473,17 +467,6 @@ public sealed class DsqlQueryExecutorTests
             ControlSql.Add(sql);
             OnControl?.Invoke(sql, timeoutSeconds);
             return Task.CompletedTask;
-        }
-
-        public Task<bool> IsReadOnlyAsync(CancellationToken cancellationToken)
-        {
-            IsReadOnlyCalls++;
-            if (IsReadOnlyError is not null)
-            {
-                throw IsReadOnlyError;
-            }
-
-            return Task.FromResult(IsReadOnlyResult);
         }
 
         public Task<IDsqlResultReader> ExecuteReaderAsync(string sql, CancellationToken cancellationToken)

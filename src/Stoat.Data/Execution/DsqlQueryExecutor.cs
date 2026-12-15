@@ -20,12 +20,14 @@ namespace Stoat.Data.Execution;
 /// transaction (Npgsql's connector reset) or discards a broken connection.</para>
 /// <para><b>Text results.</b> Every column is requested in text format and parsed by <see cref="ValueReader"/>, so no
 /// type can make a result unreadable and arrays, json and the like arrive exactly as PostgreSQL prints them.</para>
-/// <para><b>Statement text</b> is sent exactly as given. With no parameters Npgsql only splits on top-level
-/// semicolons, which a single statement does not contain, so server positions are relative to the text as given.</para>
-/// <para><b>Read-only.</b> When the data source cannot rely on session-level read-only
-/// (<see cref="DsqlDataSource.RequiresReadOnlyTransactionWrapper"/>, checked after opening), the batch runs inside
-/// <c>START TRANSACTION READ ONLY</c> ... <c>COMMIT</c> and transaction-control statements are refused. On any
-/// read-only connection, statements that could switch it to read-write are refused without running anything
+/// <para><b>Statement text</b> is sent exactly as given, in one Parse message: Npgsql SQL rewriting is off
+/// (<see cref="NpgsqlSwitches"/>), so the server refuses text that holds more than one statement and server positions
+/// are relative to the text as given.</para>
+/// <para><b>Read-only.</b> On a read-only connection, or when <see cref="QueryRequest.ReadOnlyTransaction"/> asks for it,
+/// every batch runs inside <c>START TRANSACTION READ ONLY</c> ... <c>COMMIT</c> and transaction-control statements are
+/// refused. PostgreSQL will not make that transaction writable once it has run a query, so no statement can lower
+/// read-only for itself or the rest of the batch; the session-level read-only set by <see cref="DsqlDataSource"/> is a
+/// second layer. Statements that visibly try to switch to read-write are refused without running anything
 /// (<see cref="StatementShape.CouldLeaveReadOnly"/>).</para>
 /// <para><b>Truncation.</b> After <see cref="QueryRequest.MaxRows"/> rows, if another row exists the result is marked
 /// truncated. A statement that only reads (<see cref="StatementShape.IsCancellableQuery"/>) in a batch without
@@ -166,7 +168,10 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                 return new QueryBatchResult([], opened);
             }
 
-            _wrap = owner._source.RequiresReadOnlyTransactionWrapper;
+            // Read-only is enforced by the server on every batch: a session-level setting could be lowered by a statement
+            // the client did not recognise, but PostgreSQL refuses to make a read-only transaction writable once it has run
+            // a query. ReadOnlyTransaction asks for the same on a writable connection, to detect writes before confirming.
+            _wrap = owner.Connection.ReadOnly || request.ReadOnlyTransaction;
             Log.BatchStarted(Logger, request.Statements.Count, request.Mode, ConnectionId, _wrap);
 
             return request.Mode == QueryMode.Explain
@@ -216,31 +221,6 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                     var error = MapOrRethrow(ex, i, 0);
                     await TryRollbackAsync().ConfigureAwait(false);
                     return new QueryBatchResult(completed, error);
-                }
-
-                if (owner.Connection.ReadOnly && !_wrap && StatementShape.MayAlterSessionState(statements[i]))
-                {
-                    var stillReadOnly = false;
-                    try
-                    {
-                        stillReadOnly = _session is { IsOpen: true }
-                            && await _session.IsReadOnlyAsync(CancellationToken.None).ConfigureAwait(false);
-                    }
-                    catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException or IOException)
-                    {
-                        stillReadOnly = false;
-                    }
-
-                    if (!stillReadOnly)
-                    {
-                        owner._source.RecordSessionReadOnly(verified: false);
-                        await DisposeAsync().ConfigureAwait(false);
-                        owner._source.ClearPool();
-                        Log.StatementRefused(Logger, i, ConnectionId);
-                        return new QueryBatchResult(
-                            completed,
-                            new QueryError(i, null, ReadOnlyEscapeMessage, null, null, null, QueryErrorKind.ReadOnly));
-                    }
                 }
 
                 completed.Add(outcome.Result);
@@ -462,19 +442,6 @@ public sealed class DsqlQueryExecutor : IQueryExecutor
                     return openError;
                 }
 
-                var wasWrapped = _wrap;
-                _wrap = owner._source.RequiresReadOnlyTransactionWrapper;
-                if (!wasWrapped && _wrap)
-                {
-                    for (var j = index + 1; j < statements.Count; j++)
-                    {
-                        if (Refusal(j, statements[j]) is { } refused)
-                        {
-                            Log.StatementRefused(Logger, j, ConnectionId);
-                            return refused;
-                        }
-                    }
-                }
 
                 Log.ConnectionReopened(Logger, ConnectionId);
             }

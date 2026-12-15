@@ -165,7 +165,56 @@ public sealed class ExecutionViewModelTests : IDisposable
         await Finish();
 
         Assert.Null(Execution.Guard);
-        Assert.Single(_h.Executors.Requests);
+        Assert.True(Assert.Single(_h.Executors.Requests).ReadOnlyTransaction);
+    });
+
+    [Fact]
+    public Task Reads_on_dev_run_without_a_read_only_transaction() => OneThread.Run(async () =>
+    {
+        await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT nextval('s')", readOnly: false);
+
+        Execution.RunCommand.Execute(null);
+        await Finish();
+
+        Assert.False(Assert.Single(_h.Executors.Requests).ReadOnlyTransaction);
+    });
+
+    [Fact]
+    public Task A_write_the_server_finds_on_prod_waits_for_the_connection_name() => OneThread.Run(async () =>
+    {
+        var tab = await OpenTab("orders-prod", EnvironmentKind.Prod, "SELECT nextval('sales.order_ids')", readOnly: false);
+        _h.Executors.Respond = request => request.ReadOnlyTransaction
+            ? FakeQueryExecutorFactory.Fails(new QueryError(0, "25006", "cannot execute nextval() in a read-only transaction", null, null, null, QueryErrorKind.ReadOnly))
+            : FakeQueryExecutorFactory.Rows(OrderColumns, ["x", 1L]);
+
+        Execution.RunCommand.Execute(null);
+        await Finish();
+
+        var guard = Assert.IsType<WriteGuardViewModel>(Execution.Guard);
+        Assert.True(guard.ServerDetected);
+        Assert.Contains("nothing was kept", guard.Title, StringComparison.Ordinal);
+        Assert.Equal(RunState.Cancelled, tab.Run!.State);
+        Assert.Empty(Execution.History);
+
+        guard.Typed = "orders-prod";
+        guard.ConfirmCommand.Execute(null);
+        await Finish();
+
+        Assert.Equal([true, false], _h.Executors.Requests.Select(r => r.ReadOnlyTransaction));
+        Assert.Equal(RunState.Succeeded, tab.Run!.State);
+    });
+
+    [Fact]
+    public Task Transaction_control_on_prod_is_confirmed_up_front() => OneThread.Run(async () =>
+    {
+        var tab = await OpenTab("orders-prod", EnvironmentKind.Prod, "BEGIN; SELECT 1; COMMIT;", readOnly: false);
+        tab.SelectionStart = 0;
+        tab.SelectionLength = tab.Sql.Length;
+
+        Execution.RunCommand.Execute(null);
+
+        Assert.NotNull(Execution.Guard);
+        Assert.Empty(_h.Executors.Requests);
     });
 
     [Fact]

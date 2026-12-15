@@ -13,11 +13,7 @@ internal interface IDsqlExecutionSource : IAsyncDisposable
 {
     ConnectionProfile Connection { get; }
 
-    bool RequiresReadOnlyTransactionWrapper { get; }
-
     ValueTask<IDsqlExecutionSession> OpenSessionAsync(CancellationToken cancellationToken);
-
-    void RecordSessionReadOnly(bool verified);
 
     void ClearPool();
 }
@@ -30,8 +26,6 @@ internal interface IDsqlExecutionSession : IAsyncDisposable
     event Action<string, string, string>? NoticeReceived;
 
     Task ExecuteControlAsync(string sql, int timeoutSeconds, CancellationToken cancellationToken);
-
-    Task<bool> IsReadOnlyAsync(CancellationToken cancellationToken);
 
     Task<IDsqlResultReader> ExecuteReaderAsync(string sql, CancellationToken cancellationToken);
 }
@@ -66,15 +60,11 @@ internal sealed class NpgsqlExecutionSource : IDsqlExecutionSource
 
     public ConnectionProfile Connection => _dataSource.Connection;
 
-    public bool RequiresReadOnlyTransactionWrapper => _dataSource.RequiresReadOnlyTransactionWrapper;
-
     public async ValueTask<IDsqlExecutionSession> OpenSessionAsync(CancellationToken cancellationToken)
     {
         var db = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         return new NpgsqlExecutionSession(db);
     }
-
-    public void RecordSessionReadOnly(bool verified) => _dataSource.RecordSessionReadOnly(verified);
 
     public void ClearPool() => _dataSource.ClearPool();
 
@@ -102,9 +92,6 @@ internal sealed class NpgsqlExecutionSource : IDsqlExecutionSource
                 await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
         }
-
-        public Task<bool> IsReadOnlyAsync(CancellationToken cancellationToken) =>
-            ReadOnlySession.IsReadOnlyAsync(_db, cancellationToken);
 
         public async Task<IDsqlResultReader> ExecuteReaderAsync(string sql, CancellationToken cancellationToken)
         {
