@@ -430,6 +430,17 @@ public static class SqlStatements
 
         private Classification ClassifyCopy(int copy, int to)
         {
+            // COPY (query) TO ...: the query may be a write with RETURNING, which runs.
+            if (copy + 1 < to && tokens[copy + 1].Kind == SqlTokenKind.OpenParen)
+            {
+                var end = SkipGroup(copy + 1, to);
+                var inner = Classify(copy + 2, Math.Max(copy + 2, end - 1));
+                if (inner.Kind is StatementKind.Write or StatementKind.Ddl)
+                {
+                    return new(StatementKind.Write, "COPY");
+                }
+            }
+
             var depth = 0;
             for (var k = copy + 1; k < to; k++)
             {
