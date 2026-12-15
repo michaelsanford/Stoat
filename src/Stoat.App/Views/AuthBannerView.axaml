@@ -99,10 +99,10 @@
                    Text="Could not open the browser. Open the URL yourself." />
       </StackPanel>
 
-      <StackPanel Classes="err" Margin="20,0,0,0" IsVisible="{Binding HasActionError}">
-        <ctl:Icon Data="{StaticResource IconError}" />
-        <TextBlock Classes="mono" Text="{Binding ActionError}" TextWrapping="Wrap" />
-      </StackPanel>
+      <Grid Classes="err" ColumnDefinitions="Auto,*" Margin="20,0,0,0" IsVisible="{Binding HasActionError}">
+        <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
+        <TextBlock Grid.Column="1" Classes="mono" Text="{Binding ActionError}" TextWrapping="Wrap" />
+      </Grid>
     </StackPanel>
   </Border>
 </UserControl>

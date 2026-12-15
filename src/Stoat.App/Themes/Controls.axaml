@@ -669,17 +669,16 @@
   <Style Selector="TextBlock.hint.warning">
     <Setter Property="Foreground" Value="{DynamicResource StatusWarningBrush}" />
   </Style>
-  <Style Selector="StackPanel.err">
-    <Setter Property="Orientation" Value="Horizontal" />
-    <Setter Property="Spacing" Value="{StaticResource Space1}" />
+  <Style Selector="Grid.err">
+    <Setter Property="ColumnSpacing" Value="{StaticResource Space1}" />
   </Style>
-  <Style Selector="StackPanel.err TextBlock">
+  <Style Selector="Grid.err TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource StatusErrorBrush}" />
   </Style>
-  <Style Selector="StackPanel.err ctl|Icon">
+  <Style Selector="Grid.err ctl|Icon">
     <Setter Property="Foreground" Value="{DynamicResource StatusErrorBrush}" />
   </Style>
-  <Style Selector="StackPanel.err ctl|Icon">
+  <Style Selector="Grid.err ctl|Icon">
     <Setter Property="Width" Value="12" />
     <Setter Property="Height" Value="12" />
     <Setter Property="VerticalAlignment" Value="Center" />

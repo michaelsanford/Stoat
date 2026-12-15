@@ -57,10 +57,10 @@
                  AutomationProperties.Name="Cluster ARN"
                  AutomationProperties.HelpText="{Binding ArnError}" />
         <TextBlock x:Name="ArnHintText" Classes="hint" Text="{Binding ArnHint}" TextWrapping="Wrap" IsVisible="{Binding !HasArnError}" />
-        <StackPanel Classes="err" IsVisible="{Binding HasArnError}">
-          <ctl:Icon Data="{StaticResource IconError}" />
-          <TextBlock x:Name="ArnErrorText" Classes="hint" Text="{Binding ArnError}" TextWrapping="Wrap" />
-        </StackPanel>
+        <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasArnError}">
+          <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
+          <TextBlock Grid.Column="1" x:Name="ArnErrorText" Classes="hint" Text="{Binding ArnError}" TextWrapping="Wrap" />
+        </Grid>
       </StackPanel>
       <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Space4}"
             RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="{StaticResource Space3}">
@@ -73,10 +73,10 @@
                    AutomationProperties.HelpText="{Binding NameError}"
                    AutomationProperties.IsRequiredForForm="True" />
           <TextBlock Classes="hint" Text="Shown in tabs and the tree" IsVisible="{Binding !HasNameError}" />
-          <StackPanel Classes="err" IsVisible="{Binding HasNameError}">
-            <ctl:Icon Data="{StaticResource IconError}" />
-            <TextBlock x:Name="NameErrorText" Classes="hint" Text="{Binding NameError}" />
-          </StackPanel>
+          <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasNameError}">
+            <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
+            <TextBlock Grid.Column="1" x:Name="NameErrorText" Classes="hint" Text="{Binding NameError}" TextWrapping="Wrap" />
+          </Grid>
         </StackPanel>
 
         <!-- Environment -->
@@ -111,10 +111,10 @@
           </ComboBox>
           <TextBlock Classes="hint" Classes.warning="{Binding ProfileHintIsWarning}" Text="{Binding ProfileHint}"
                      IsVisible="{Binding !HasProfileError}" />
-          <StackPanel Classes="err" IsVisible="{Binding HasProfileError}">
-            <ctl:Icon Data="{StaticResource IconError}" />
-            <TextBlock Classes="hint" Text="{Binding ProfileError}" />
-          </StackPanel>
+          <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasProfileError}">
+            <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
+            <TextBlock Grid.Column="1" Classes="hint" Text="{Binding ProfileError}" TextWrapping="Wrap" />
+          </Grid>
         </StackPanel>
 
         <!-- Region -->
@@ -125,10 +125,10 @@
                    AutomationProperties.HelpText="{Binding RegionError}"
                    AutomationProperties.IsRequiredForForm="True" />
           <TextBlock Classes="hint" Text="From the profile; override for Multi-Region peers" IsVisible="{Binding !HasRegionError}" />
-          <StackPanel Classes="err" IsVisible="{Binding HasRegionError}">
-            <ctl:Icon Data="{StaticResource IconError}" />
-            <TextBlock x:Name="RegionErrorText" Classes="hint" Text="{Binding RegionError}" />
-          </StackPanel>
+          <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasRegionError}">
+            <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
+            <TextBlock Grid.Column="1" x:Name="RegionErrorText" Classes="hint" Text="{Binding RegionError}" TextWrapping="Wrap" />
+          </Grid>
         </StackPanel>
 
         <!-- Cluster -->
@@ -160,14 +160,14 @@
                    PlaceholderText="Cluster identifier"
                    AutomationProperties.Name="Cluster identifier"
                    AutomationProperties.HelpText="{Binding ClusterError}" />
-          <StackPanel Classes="err" IsVisible="{Binding HasClusterLoadError}">
-            <ctl:Icon Data="{StaticResource IconError}" />
-            <TextBlock Classes="hint mono" Text="{Binding ClusterLoadError}" />
-          </StackPanel>
-          <StackPanel Classes="err" IsVisible="{Binding HasClusterError}">
-            <ctl:Icon Data="{StaticResource IconError}" />
-            <TextBlock Classes="hint" Text="{Binding ClusterError}" />
-          </StackPanel>
+          <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasClusterLoadError}">
+            <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
+            <TextBlock Grid.Column="1" Classes="hint mono" Text="{Binding ClusterLoadError}" TextWrapping="Wrap" />
+          </Grid>
+          <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasClusterError}">
+            <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
+            <TextBlock Grid.Column="1" Classes="hint" Text="{Binding ClusterError}" TextWrapping="Wrap" />
+          </Grid>
         </StackPanel>
 
         <!-- Endpoint -->
@@ -201,10 +201,10 @@
                    AutomationProperties.Name="Role name"
                    AutomationProperties.HelpText="{Binding CustomRoleError}" />
           <TextBlock Classes="hint" Text="{Binding RoleNameHint}" IsVisible="{Binding !HasCustomRoleError}" />
-          <StackPanel Classes="err" IsVisible="{Binding HasCustomRoleError}">
-            <ctl:Icon Data="{StaticResource IconError}" />
-            <TextBlock Classes="hint" Text="{Binding CustomRoleError}" />
-          </StackPanel>
+          <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasCustomRoleError}">
+            <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
+            <TextBlock Grid.Column="1" Classes="hint" Text="{Binding CustomRoleError}" TextWrapping="Wrap" />
+          </Grid>
         </StackPanel>
 
         <!-- Token lifetime -->
@@ -221,10 +221,10 @@
             </ComboBox.ItemTemplate>
           </ComboBox>
           <TextBlock Classes="hint" Text="Only affects new connections" IsVisible="{Binding !HasLifetimeError}" />
-          <StackPanel Classes="err" IsVisible="{Binding HasLifetimeError}">
-            <ctl:Icon Data="{StaticResource IconError}" />
-            <TextBlock Classes="hint" Text="{Binding LifetimeError}" />
-          </StackPanel>
+          <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasLifetimeError}">
+            <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
+            <TextBlock Grid.Column="1" Classes="hint" Text="{Binding LifetimeError}" TextWrapping="Wrap" />
+          </Grid>
           <CheckBox x:Name="AutoSsoSignInBox" Classes="st" Margin="0,6,0,0"
                     IsChecked="{Binding AutoSsoSignIn}" Content="Auto sign in with AWS SSO"
                     AutomationProperties.Name="Auto sign in with AWS SSO" />
@@ -241,10 +241,10 @@
       </Grid>
 
         <!-- Errors the validator reported against no field. -->
-        <StackPanel Classes="err" Margin="0,12,0,0" IsVisible="{Binding HasFormError}">
-          <ctl:Icon Data="{StaticResource IconError}" />
-          <TextBlock Classes="hint" Text="{Binding FormError}" />
-        </StackPanel>
+        <Grid Classes="err" ColumnDefinitions="Auto,*" Margin="0,12,0,0" IsVisible="{Binding HasFormError}">
+          <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
+          <TextBlock Grid.Column="1" Classes="hint" Text="{Binding FormError}" TextWrapping="Wrap" />
+        </Grid>
 
         <!-- Test connection: stages inline, then the result. -->
         <Border x:Name="TestPanel" Margin="0,12,0,0" Classes="banner"
