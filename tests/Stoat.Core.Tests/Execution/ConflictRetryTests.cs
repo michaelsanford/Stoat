@@ -98,6 +98,26 @@ public sealed class ConflictRetryTests
     public void Backoff_doubles_with_jitter_and_is_capped(int attempt, double jitter, double expectedMs) =>
         Assert.Equal(expectedMs, ConflictRetry.Delay(attempt, jitter).TotalMilliseconds, 0);
 
+    [Theory]
+    [InlineData("CALL sales.settle_orders()")]
+    [InlineData("call sales.settle_orders()")]
+    [InlineData("DO $$ BEGIN UPDATE a SET n = 1; COMMIT; END $$")]
+    [InlineData("EXECUTE settle(1)")]
+    public void A_conflict_on_a_routine_outside_a_transaction_is_never_retried(string statement)
+    {
+        Assert.False(Safe(0, statement));
+        Assert.False(Safe(0, statement, "SELECT 1"));
+    }
+
+    [Fact]
+    public void A_conflict_on_a_routine_inside_an_explicit_transaction_may_be_retried()
+    {
+        // Inside a transaction block a procedure cannot commit, so the conflict rolled all of it back.
+        Assert.True(Safe(1, "BEGIN", "CALL sales.settle_orders()", "COMMIT"));
+        Assert.True(Safe(2, "START TRANSACTION", "UPDATE a SET n = 1", "DO $$ BEGIN PERFORM 1; END $$"));
+        Assert.False(Safe(3, "BEGIN", "UPDATE a SET n = 1", "ROLLBACK", "CALL sales.settle_orders()"));
+    }
+
     [Fact]
     public void Prepared_transaction_and_multi_statement_explain_are_not_retried()
     {

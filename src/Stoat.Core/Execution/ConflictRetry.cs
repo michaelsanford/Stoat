@@ -28,6 +28,9 @@ public static class ConflictRetry
     /// Any earlier statement that ran outside an explicit transaction (autocommit, even a read or <c>SET</c>), or any
     /// earlier <c>COMMIT</c> or <c>END</c>, rules a retry out. <c>ROLLBACK</c> and <c>ABORT</c> close the transaction,
     /// so statements after them count as autocommit; this also errs safe for <c>ROLLBACK TO SAVEPOINT</c>.
+    /// A conflict on <c>CALL</c>, <c>DO</c> or <c>EXECUTE</c> outside an explicit transaction is never retried, even on
+    /// the first statement: a procedure (or whatever a prepared statement runs) can commit part of its work before the
+    /// conflict.
     /// </summary>
     public static bool IsSafeToRetry(QueryRequest request, QueryBatchResult result)
     {
@@ -77,8 +80,12 @@ public static class ConflictRetry
             }
         }
 
-        return true;
+        // Outside a transaction block a procedure can COMMIT internally, so the conflict may follow committed work.
+        return inTransaction || !CanCommitInternally(request.Statements[failed]);
     }
+
+    private static bool CanCommitInternally(string statement) =>
+        SqlStatements.Classify(statement).Verb is "CALL" or "DO" or "EXECUTE";
 
     /// <summary>
     /// The wait before retry number <paramref name="attempt"/> (from 1): <see cref="BaseDelay"/> doubled per attempt,
