@@ -281,6 +281,20 @@ public sealed class ExplorerViewModelTests : IDisposable
         Assert.Equal(["orders-dev", "audit", "public", "sales", "orders-prod"], Texts());
     }
 
+    [Theory]
+    [InlineData("les.ord")]
+    [InlineData("SALES.ORDERS")]
+    [InlineData("s.o")]
+    public async Task Filter_matches_across_the_schema_and_table_separator(string filter)
+    {
+        await StartAsync();
+
+        Explorer.FilterText = filter;
+        await _ui.UntilAsync(() => Explorer.FilterLoadTask.IsCompleted && !Texts().Contains("Introspecting…"));
+
+        Assert.Contains("orders", Texts());
+    }
+
     [Fact]
     public async Task A_filter_without_matches_shows_nothing()
     {

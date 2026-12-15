@@ -773,13 +773,27 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
             var schemaAdded = false;
             foreach (var table in tables)
             {
+                // Runs per keystroke over every cached table: no allocation unless something matches.
                 var columns = catalog.DetailOf(table.Schema, table.Name)?.Columns ?? [];
-                var matchingColumns = columns.Where(c => c.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
-                var tableMatches = $"{table.Schema}.{table.Name}".Contains(filter, StringComparison.OrdinalIgnoreCase);
-                if (!tableMatches && matchingColumns.Count == 0)
+                var tableMatches = QualifiedNameContains(table, filter);
+                var anyColumn = false;
+                foreach (var c in columns)
+                {
+                    if (c.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                    {
+                        anyColumn = true;
+                        break;
+                    }
+                }
+
+                if (!tableMatches && !anyColumn)
                 {
                     continue;
                 }
+
+                var matchingColumns = anyColumn
+                    ? columns.Where(c => c.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList()
+                    : [];
 
                 if (!schemaAdded)
                 {
@@ -809,6 +823,34 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
             rows.Add(new ExplorerMessageRow(key + "/searching", 1, key, ExplorerMessageKind.Loading, "Introspecting…"));
         }
     }
+
+    // "schema.table" contains the filter, without building the string: either part holds it, or it spans the separator
+    // (tried at every dot of the filter, since a name may itself contain dots).
+    private static bool QualifiedNameContains(TableSummary table, string filter)
+    {
+        if (table.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
+            || table.Schema.Contains(filter, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var dot = filter.IndexOf('.', StringComparison.Ordinal);
+        while (dot >= 0)
+        {
+            var before = filter.AsSpan(0, dot);
+            var after = filter.AsSpan(dot + 1);
+            if (table.Schema.AsSpan().EndsWith(before, StringComparison.OrdinalIgnoreCase)
+                && table.Name.AsSpan().StartsWith(after, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            dot = filter.IndexOf('.', dot + 1);
+        }
+
+        return false;
+    }
+
 
     private bool AddError(List<ExplorerRow> rows, string key, int depth, string awsProfile)
     {
