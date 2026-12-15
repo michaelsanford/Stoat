@@ -16,14 +16,16 @@ public sealed class SchemaCatalogs : IAsyncDisposable, IDisposable
 
     /// <summary>
     /// Raised when any catalog's contents change, with that catalog as sender: on the thread pool for loads, on the
-    /// caller's thread when <see cref="Get"/> or <see cref="Remove"/> retires one. Handlers must not assume a thread.
+    /// caller's thread when <see cref="Get"/> replaces one or <see cref="Remove"/> drops one (the sender is the retired
+    /// catalog). Not raised by <see cref="Dispose"/>. It may arrive on any thread, so handlers must not assume one.
     /// </summary>
     public event EventHandler? Changed;
 
     /// <summary>
-    /// The catalog for <paramref name="connection"/>, created on first use and <b>replaced</b> when the saved catalog
-    /// points elsewhere. Pass only the current version of a connection (the active one, or one just saved): an older
-    /// copy held by a tab or a finished run would retire the live catalog. Readers holding a copy use <see cref="Peek"/>.
+    /// The catalog for <paramref name="connection"/>: the existing one when it reads the same target, otherwise a new
+    /// one, which <b>replaces</b> and retires (cancels and disposes) the old one. Call it only with the current version
+    /// of a connection (the active one, or one just saved): an older copy held by a tab or a finished run would retire
+    /// the live catalog. Readers holding a copy use <see cref="Peek"/>. Throws once disposed.
     /// </summary>
     public SchemaCatalog Get(ConnectionProfile connection)
     {
