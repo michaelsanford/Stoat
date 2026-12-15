@@ -113,8 +113,6 @@ public sealed partial class JsonConnectionStoreTests : IDisposable
 
     [Theory]
     [InlineData("{ not json")]
-    [InlineData("""{"schemaVersion":1,"connections":[{"name":"missing id"}]}""")]
-    [InlineData("""{"schemaVersion":1,"connections":[{"id":"8d3c1a4e-2f6b-4c55-9a77-0b1e2d3f4a5b","name":"x","awsProfile":"p","region":"us-east-1","clusterId":"c","environment":"Moon"}]}""")]
     [InlineData("""{"schemaVersion":1,"connections":null}""")]
     [InlineData("null")]
     public async Task Corrupt_file_reads_empty_and_is_preserved(string content)
@@ -128,6 +126,46 @@ public sealed partial class JsonConnectionStoreTests : IDisposable
         var preserved = Path.Join(_dir.Path, "connections.json.corrupt-20261204T130509123Z");
         Assert.Equal([preserved], Directory.GetFiles(_dir.Path));
         Assert.Equal(content, await File.ReadAllTextAsync(preserved, Ct));
+    }
+
+    [Theory]
+    [InlineData("""{"name":"missing id"}""")]
+    [InlineData("""{"id":"8d3c1a4e-2f6b-4c55-9a77-0b1e2d3f4a5b","name":"x","awsProfile":"p","region":"us-east-1","clusterId":"c","environment":"Moon"}""")]
+    [InlineData("null")]
+    public async Task A_record_this_version_cannot_read_is_skipped_and_the_file_kept(string bad)
+    {
+        Directory.CreateDirectory(_dir.Path);
+        var content = $$"""
+            {"schemaVersion":1,"connections":[
+              {{bad}},
+              {"id":"1d3c1a4e-2f6b-4c55-9a77-0b1e2d3f4a5b","name":"kept","environment":"Dev","awsProfile":"p","region":"us-east-1","clusterId":"c"}
+            ]}
+            """;
+        await File.WriteAllTextAsync(_store.FilePath, content, Ct);
+
+        var loaded = Assert.Single(await _store.LoadAsync(Ct));
+
+        Assert.Equal("kept", loaded.Name);
+        var preserved = Assert.Single(Directory.GetFiles(_dir.Path, "connections.json.corrupt-*"));
+        Assert.Equal(content, await File.ReadAllTextAsync(preserved, Ct));
+    }
+
+    [Fact]
+    public async Task A_file_from_a_newer_version_loads_but_is_never_overwritten()
+    {
+        Directory.CreateDirectory(_dir.Path);
+        const string content = """
+            {"schemaVersion":2,"connections":[
+              {"id":"1d3c1a4e-2f6b-4c55-9a77-0b1e2d3f4a5b","name":"kept","environment":"Dev","awsProfile":"p","region":"us-east-1","clusterId":"c","future":1}
+            ]}
+            """;
+        await File.WriteAllTextAsync(_store.FilePath, content, Ct);
+
+        var loaded = Assert.Single(await _store.LoadAsync(Ct));
+        var refused = await Assert.ThrowsAsync<NewerConnectionsFileException>(() => _store.SaveAsync([loaded], Ct));
+
+        Assert.Equal(2, refused.SchemaVersion);
+        Assert.Equal(content, await File.ReadAllTextAsync(_store.FilePath, Ct));
     }
 
     [Fact]

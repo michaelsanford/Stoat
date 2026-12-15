@@ -17,6 +17,17 @@ internal sealed class ConnectionsDocument
     public List<StoredConnection> Connections { get; set; } = [];
 }
 
+/// <summary>
+/// The file read loosely: each connection stays raw JSON, so one record this version cannot read (a newer enum value,
+/// a missing field) is skipped rather than costing every other connection.
+/// </summary>
+internal sealed class RawConnectionsDocument
+{
+    public int SchemaVersion { get; set; } = ConnectionsDocument.CurrentSchemaVersion;
+
+    public List<JsonElement>? Connections { get; set; }
+}
+
 /// <summary>One saved connection on disk: metadata only.</summary>
 internal sealed class StoredConnection
 {
@@ -150,4 +161,6 @@ internal sealed class StoredConnection
     ReadCommentHandling = JsonCommentHandling.Skip,
     AllowTrailingCommas = true)]
 [JsonSerializable(typeof(ConnectionsDocument))]
+[JsonSerializable(typeof(RawConnectionsDocument))]
+[JsonSerializable(typeof(StoredConnection))]
 internal sealed partial class ConnectionsJsonContext : JsonSerializerContext;

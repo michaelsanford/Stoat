@@ -236,6 +236,10 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                     var snapshot = Profiles;
                     await Task.Run(() => _store.SaveAsync(snapshot, CancellationToken.None));
                 }
+                catch (NewerConnectionsFileException)
+                {
+                    Error = "Saved connections were written by a newer version of Stoat, so changes are kept for this session only. Update Stoat to save them.";
+                }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException)
                 {
                     Error = _loadFailed

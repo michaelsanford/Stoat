@@ -12,6 +12,9 @@ namespace Stoat.Core.Connections;
 /// A missing file reads as no connections. A corrupt file also reads as no connections, but is first renamed to
 /// <c>connections.json.corrupt-{yyyyMMddTHHmmssfffZ}</c> so the next save cannot silently destroy it. Other IO errors
 /// (locked file, access denied) propagate, because treating them as empty would let the next save wipe real data.
+/// A connection this version cannot read is skipped and the others load; the file is first renamed the same way, so
+/// the skipped record survives the next save. A file written by a newer format version loads, but saving is refused
+/// (<see cref="NewerConnectionsFileException"/>) so its newer fields are never dropped.
 /// Writes go to a temporary file that then replaces the target. Loads and saves are serialised and run on the thread
 /// pool, so a caller on the UI thread never blocks on disk.
 /// </remarks>
@@ -23,6 +26,9 @@ public sealed class JsonConnectionStore : IConnectionStore, IDisposable
     private const int MaxFileBytes = 8 * 1024 * 1024;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+
+    // Format version of the file last read (0 when none); one newer than this version writes blocks saves.
+    private int _fileVersion;
     private readonly TimeProvider _time;
 
     /// <summary>Creates a store that persists connections in <paramref name="directory"/>.</summary>
@@ -61,6 +67,11 @@ public sealed class JsonConnectionStore : IConnectionStore, IDisposable
     public async Task SaveAsync(IReadOnlyList<ConnectionProfile> connections, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connections);
+        if (Volatile.Read(ref _fileVersion) is var newer and > ConnectionsDocument.CurrentSchemaVersion)
+        {
+            throw new NewerConnectionsFileException(newer);
+        }
+
         var document = new ConnectionsDocument { Connections = [.. connections.Select(StoredConnection.From)] };
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -77,6 +88,7 @@ public sealed class JsonConnectionStore : IConnectionStore, IDisposable
 
     private async Task<IReadOnlyList<ConnectionProfile>> ReadAsync(CancellationToken cancellationToken)
     {
+        Volatile.Write(ref _fileVersion, 0);
         if (!File.Exists(FilePath))
         {
             return [];
@@ -91,14 +103,37 @@ public sealed class JsonConnectionStore : IConnectionStore, IDisposable
                 raw = await SecureFileSystem.ReadBytesBoundedAsync(stream, MaxFileBytes, cancellationToken).ConfigureAwait(false);
             }
 
-            var document = JsonSerializer.Deserialize(raw, ConnectionsJsonContext.Default.ConnectionsDocument);
+            var document = JsonSerializer.Deserialize(raw, ConnectionsJsonContext.Default.RawConnectionsDocument);
 
             if (document?.Connections is null)
             {
                 throw new JsonException("The connections list is missing.");
             }
 
-            return [.. document.Connections.Select(c => c?.ToProfile() ?? throw new JsonException("A saved connection is null."))];
+            Volatile.Write(ref _fileVersion, document.SchemaVersion);
+            var loaded = new List<ConnectionProfile>(document.Connections.Count);
+            var skipped = 0;
+            foreach (var element in document.Connections)
+            {
+                try
+                {
+                    var stored = element.Deserialize(ConnectionsJsonContext.Default.StoredConnection)
+                        ?? throw new JsonException("A saved connection is null.");
+                    loaded.Add(stored.ToProfile());
+                }
+                catch (JsonException)
+                {
+                    skipped++;
+                }
+            }
+
+            if (skipped > 0)
+            {
+                // Keep the whole file as it was, so the record this version could not read survives the next save.
+                PreserveCorruptFile();
+            }
+
+            return loaded;
         }
         catch (FileNotFoundException)
         {
