@@ -253,7 +253,7 @@
                 AutomationProperties.LiveSetting="Polite"
                 AutomationProperties.Name="{Binding TestLead}">
           <StackPanel Spacing="{StaticResource Space1}" Margin="0,2">
-            <ItemsControl ItemsSource="{Binding Stages}" IsVisible="{Binding IsTesting}">
+            <ItemsControl ItemsSource="{Binding Stages}" IsVisible="{Binding ShowStages}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:TestStageViewModel">
                   <StackPanel Orientation="Horizontal" Spacing="6" Height="20">

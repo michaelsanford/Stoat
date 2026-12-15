@@ -1,4 +1,6 @@
+using System.Data.Common;
 using System.Globalization;
+using System.Net.Sockets;
 using Stoat.Core.Auth;
 using Stoat.Core.Aws;
 
@@ -38,15 +40,62 @@ public static class Display
             : string.Create(CultureInfo.InvariantCulture, $"{m}:{s:00}");
     }
 
-    /// <summary>The real code and message of a failure, for inline error text.</summary>
+    /// <summary>
+    /// Plain-language text for a failure, with the real code where one exists (SDK error code, SQLSTATE, socket error).
+    /// Never a bare .NET type name.
+    /// </summary>
     public static string Failure(Exception exception)
     {
         ArgumentNullException.ThrowIfNull(exception);
-        return exception is AuthException auth
-            ? $"{auth.Code}: {auth.Message}"
-            : $"{exception.GetType().Name}: {exception.Message}";
+        var (code, text) = Describe(exception);
+        return code is null ? text : $"{code}: {text}";
     }
 
+    /// <summary>The code for a failure when it has one, else a short plain label. Never a .NET type name.</summary>
+    public static string FailureCode(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        var (code, text) = Describe(exception);
+        return code ?? text;
+    }
+
+    /// <summary>The message part of a failure without its code (the whole text when there is no code).</summary>
+    public static string FailureMessage(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        return Describe(exception).Text;
+    }
+
+    private static (string? Code, string Text) Describe(Exception exception)
+    {
+        switch (exception)
+        {
+            case AuthException auth:
+                return (auth.Code, auth.Message);
+            case TimeoutException:
+                return (null, "The operation timed out. Check your network connection and try again.");
+            case OperationCanceledException:
+                return (null, "The operation was cancelled.");
+            case UnauthorizedAccessException:
+                return (null, "Access was denied. Check the file or folder permissions.");
+            case SocketException socket:
+                return (socket.SocketErrorCode.ToString(), "Could not reach the network endpoint. Check your connection and the endpoint address.");
+            case HttpRequestException http:
+                return (http.StatusCode is { } status ? ((int)status).ToString(CultureInfo.InvariantCulture) : null,
+                    "The web request failed. Check your network connection and try again.");
+            case DbException db:
+                return (string.IsNullOrWhiteSpace(db.SqlState) ? null : db.SqlState, Message(db, "The database reported an error."));
+            case FileNotFoundException or DirectoryNotFoundException:
+                return (null, "The file or folder could not be found.");
+            case IOException io:
+                return (null, "A file could not be read or written. " + io.Message);
+            default:
+                return (null, Message(exception, "Something went wrong."));
+        }
+    }
+
+    private static string Message(Exception exception, string fallback) =>
+        string.IsNullOrWhiteSpace(exception.Message) ? fallback : exception.Message;
     /// <summary>Token lifetime choice text, e.g. "15 min", "1 hour", "12 hours", "7 days".</summary>
     public static string Lifetime(TimeSpan lifetime)
     {

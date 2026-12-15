@@ -460,7 +460,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
     public IReadOnlyList<TestStageViewModel> Stages { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsTesting), nameof(HasTestPanel), nameof(TestSucceeded), nameof(TestFailed))]
+    [NotifyPropertyChangedFor(nameof(IsTesting), nameof(HasTestPanel), nameof(TestSucceeded), nameof(TestFailed), nameof(ShowStages))]
     public partial ConnectionTestState TestState { get; private set; }
 
     public bool IsTesting => TestState == ConnectionTestState.Running;
@@ -470,6 +470,9 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
     public bool TestSucceeded => TestState == ConnectionTestState.Succeeded;
 
     public bool TestFailed => TestState == ConnectionTestState.Failed;
+
+    /// <summary>The stage list shows while testing and stays after a failure, with the failed stage marked.</summary>
+    public bool ShowStages => IsTesting || TestFailed;
 
     [ObservableProperty]
     public partial string TestLead { get; private set; } = string.Empty;
@@ -962,7 +965,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
         catch (Exception ex) when (ex is not OutOfMemoryException)
 #pragma warning restore CA1031
         {
-            result = new ConnectionTestResult(false, null, ex.GetType().Name, ex.Message, null);
+            result = new ConnectionTestResult(false, null, Display.FailureCode(ex), Display.FailureMessage(ex), null);
         }
 
         if (cts.IsCancellationRequested || !ReferenceEquals(_test, cts))

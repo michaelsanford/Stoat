@@ -310,6 +310,24 @@ public sealed class ConnectionFormViewModelTests : IDisposable
         Assert.Equal("AccessDeniedException", form.TestLead);
         Assert.Equal("DSQLReadOnly is not authorized to perform dsql:DbConnectAdmin", form.TestDetail);
         Assert.Equal("Use a custom role with dsql:DbConnect.", form.TestHint);
+        Assert.True(form.ShowStages);
+        Assert.Equal(StageState.Done, form.Stages[0].State);
+        Assert.Equal(StageState.Failed, form.Stages[1].State);
+        Assert.Equal(StageState.Pending, form.Stages[2].State);
+    }
+
+    [Fact]
+    public async Task Test_failure_from_an_unexpected_exception_never_shows_a_type_name()
+    {
+        _h.Tester.Throw = new TimeoutException("boom");
+        using var form = NewForm(seed: new ConnectionFormSeed("acme-prod", "us-east-1", Sample.OrdersProd));
+        form.Name = "orders";
+
+        await form.Test();
+
+        Assert.True(form.TestFailed);
+        Assert.DoesNotContain("Exception", form.TestLead, StringComparison.Ordinal);
+        Assert.Contains("timed out", form.TestLead, StringComparison.Ordinal);
     }
 
     [Fact]
