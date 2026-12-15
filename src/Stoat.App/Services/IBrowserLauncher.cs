@@ -24,6 +24,14 @@ public sealed class AvaloniaBrowserLauncher : IBrowserLauncher
         }
 
         var window = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
-        return TopLevel.GetTopLevel(window) is { } top && await top.Launcher.LaunchUriAsync(uri);
+        try
+        {
+            return TopLevel.GetTopLevel(window) is { } top && await top.Launcher.LaunchUriAsync(uri);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // No default browser, or the platform refused: report it rather than close the app.
+            return false;
+        }
     }
 }

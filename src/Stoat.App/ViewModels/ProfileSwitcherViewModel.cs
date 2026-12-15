@@ -312,6 +312,10 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
         {
             ReloadError = Display.Failure(ex);
         }
+        catch (ObjectDisposedException)
+        {
+            // Closing: the config source is gone.
+        }
         finally
         {
             IsReloading = false;

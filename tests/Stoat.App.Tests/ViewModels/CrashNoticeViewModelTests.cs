@@ -57,6 +57,19 @@ public sealed class CrashNoticeViewModelTests
     }
 
     [Fact]
+    public async Task A_failed_copy_says_so()
+    {
+        _store.Add(text: "Stoat crash report\n");
+        _clipboard.Fails = true;
+        var vm = Create();
+        await vm.LoadAsync();
+
+        await vm.CopyReportCommand.ExecuteAsync(null);
+
+        Assert.Equal("Copy failed", vm.CopyLabel);
+    }
+
+    [Fact]
     public async Task Report_on_github_opens_a_prefilled_issue_and_marks_it_seen()
     {
         _store.Add("System.InvalidOperationException in Stoat.App.Sample.Run");

@@ -410,10 +410,18 @@ internal sealed class FakeClipboard : ITextClipboard
 {
     public string? Text { get; private set; }
 
-    public Task SetTextAsync(string text)
+    /// <summary>When true, copies fail as a locked platform clipboard does.</summary>
+    public bool Fails { get; set; }
+
+    public Task<bool> SetTextAsync(string text)
     {
+        if (Fails)
+        {
+            return Task.FromResult(false);
+        }
+
         Text = text;
-        return Task.CompletedTask;
+        return Task.FromResult(true);
     }
 }
 

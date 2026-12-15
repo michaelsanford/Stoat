@@ -249,7 +249,10 @@ public sealed partial class ResultSetViewModel : ObservableObject
         if (HasSelection && _clipboard is not null)
         {
             var column = Columns[SelectedColumn];
-            await _clipboard.SetTextAsync(ResultValueFormatter.Plain(RowAt(SelectedRow)[SelectedColumn], column.Kind));
+            if (!await _clipboard.SetTextAsync(ResultValueFormatter.Plain(RowAt(SelectedRow)[SelectedColumn], column.Kind)))
+            {
+                ExportStatus = "Could not copy the value. Another program may be using the clipboard; try again.";
+            }
         }
     }
 

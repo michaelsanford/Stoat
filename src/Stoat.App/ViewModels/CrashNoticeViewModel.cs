@@ -125,8 +125,7 @@ public sealed partial class CrashNoticeViewModel : ObservableObject
         }
 
         await MarkSeenAsync();
-        await _clipboard.SetTextAsync(report.Text);
-        CopyLabel = "Copied";
+        CopyLabel = await _clipboard.SetTextAsync(report.Text) ? "Copied" : "Copy failed";
     }
 
     [RelayCommand]

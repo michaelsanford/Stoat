@@ -438,8 +438,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
             return;
         }
 
-        await _clipboard.SetTextAsync(CliCommand);
-        CopyLabel = "Copied";
+        CopyLabel = await _clipboard.SetTextAsync(CliCommand) ? "Copied" : "Copy failed";
     }
 
     /// <summary>Hides the banner until the token state changes.</summary>

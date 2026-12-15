@@ -123,6 +123,19 @@ public sealed class ResultSetViewModelTests
     }
 
     [Fact]
+    public async Task A_failed_copy_says_so_and_does_not_throw()
+    {
+        var clipboard = new FakeClipboard { Fails = true };
+        var vm = Create(3, clipboard: clipboard);
+        vm.Select(1, 1);
+
+        await vm.CopyCellCommand.ExecuteAsync(null);
+
+        Assert.Null(clipboard.Text);
+        Assert.StartsWith("Could not copy", vm.ExportStatus, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Export_writes_every_row_in_sort_order_and_reports_where()
     {
         var exports = new FakeExportSaver();
