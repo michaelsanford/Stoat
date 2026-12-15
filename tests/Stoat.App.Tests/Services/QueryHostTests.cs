@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Stoat.App.Services;
 using Stoat.App.Tests.Fakes;
 using Stoat.Core.Connections;
@@ -68,6 +69,60 @@ public sealed class QueryHostTests
         Assert.True(session.Disposed);
     }
 
+    [Fact]
+    public async Task Faults_while_disposing_are_traced_by_type_name_and_never_escape()
+    {
+        using var trace = new TraceCapture();
+        var session = new FakeTokenSession(Profile);
+        var executor = new SpyExecutor(Profile) { Failure = new InvalidOperationException("secret SQL text") };
+        var host = new QueryHost(session, executor);
+        var lease = host.Acquire()!;
+        await host.RetireAsync();
+
+        lease.Dispose(); // Release disposes unobserved.
+
+        await trace.Warning.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Contains("InvalidOperationException", trace.Messages.Single());
+        Assert.DoesNotContain("secret", trace.Messages.Single(), StringComparison.Ordinal);
+        Assert.True(session.Disposed);
+    }
+
+    private sealed class TraceCapture : TraceListener
+    {
+        public List<string> Messages { get; } = [];
+
+        public TaskCompletionSource Warning { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TraceCapture() => Trace.Listeners.Add(this);
+
+        public override void Write(string? message)
+        {
+        }
+
+        public override void WriteLine(string? message)
+        {
+            if (message is not null && message.Contains("QueryHost", StringComparison.Ordinal))
+            {
+                lock (Messages)
+                {
+                    Messages.Add(message);
+                }
+
+                Warning.TrySetResult();
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                Trace.Listeners.Remove(this);
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+
     private sealed class SpyExecutor(ConnectionProfile connection) : IQueryExecutor
     {
         public ConnectionProfile Connection { get; } = connection;
@@ -75,6 +130,8 @@ public sealed class QueryHostTests
         public int DisposeCalls { get; private set; }
 
         public bool ThrowObjectDisposed { get; set; }
+
+        public Exception? Failure { get; set; }
 
         public TaskCompletionSource DisposedSignal { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -86,6 +143,10 @@ public sealed class QueryHostTests
             DisposeCalls++;
             DisposedSignal.TrySetResult();
             ObjectDisposedException.ThrowIf(ThrowObjectDisposed, this);
+            if (Failure is { } failure)
+            {
+                throw failure;
+            }
 
             return ValueTask.CompletedTask;
         }

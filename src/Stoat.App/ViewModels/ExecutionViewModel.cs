@@ -815,9 +815,11 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         {
             await Task.Run(() => _history.AppendAsync(entry, CancellationToken.None)).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // History is a convenience: a full disk must not fail the run.
+            // History is a convenience: a full disk or any other fault must not fail the run or crash the app
+            // (this task is unobserved). The type name only, never the message or SQL.
+            System.Diagnostics.Trace.TraceWarning("ExecutionViewModel: history append failed: {0}", ex.GetType().Name);
         }
     }
 

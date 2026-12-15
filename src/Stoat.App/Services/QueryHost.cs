@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Stoat.Core.Auth;
 using Stoat.Core.Connections;
 using Stoat.Core.Execution;
@@ -96,9 +97,10 @@ public sealed class QueryHost
         {
             await Executor.DisposeAsync().ConfigureAwait(false);
         }
-        catch (ObjectDisposedException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // Already gone.
+            // Retiring runs unobserved: a fault here must not crash the app. The type name only, never the message.
+            Trace.TraceWarning("QueryHost: executor dispose failed: {0}", ex.GetType().Name);
         }
         finally
         {
@@ -106,9 +108,9 @@ public sealed class QueryHost
             {
                 await Session.DisposeAsync().ConfigureAwait(false);
             }
-            catch (ObjectDisposedException)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // Already gone.
+                Trace.TraceWarning("QueryHost: session dispose failed: {0}", ex.GetType().Name);
             }
         }
     }

@@ -689,13 +689,79 @@ public sealed class ExecutionViewModelTests : IDisposable
         Assert.Equal("https://docs.aws.amazon.com/aurora-dsql/", opened.AbsoluteUri);
     });
 
-    private sealed class FailingQueryHistoryStore : IQueryHistoryStore
+    [Fact]
+    public Task History_append_faults_of_any_kind_are_traced_not_raised() => OneThread.Run(async () =>
+    {
+        using var trace = new HistoryTrace();
+        var connection = Sample.Connection("orders-dev", EnvironmentKind.Dev);
+        _h.Store.Saved.Add(connection);
+        await Main.InitializeAsync(Ct);
+        Main.Connections.Items[0].ActivateCommand.Execute(null);
+        _ui.Drain();
+
+        using var exec = new ExecutionViewModel(
+            Main.Queries,
+            Main.Connections,
+            _h.Get<Stoat.Core.Schema.SchemaCatalogs>(),
+            new FailingQueryHistoryStore(new InvalidOperationException("secret SQL text")),
+            _h.Exports,
+            _h.Clipboard,
+            _h.Browser,
+            _h.Get<Stoat.App.Services.SettingsService>(),
+            _h.Time,
+            _ui);
+        exec.SetHost(new Stoat.App.Services.QueryHost(_h.Sessions.Created[^1], _h.Executors.Create(_h.Sessions.Created[^1])));
+
+        var tab = Main.Queries.NewTab(connection);
+        tab.Sql = "SELECT 1";
+        exec.RunCommand.Execute(null);
+        await _ui.UntilAsync(() => exec.LastRun.IsCompleted);
+
+        await trace.Warning.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        Assert.Equal(RunState.Succeeded, tab.Run!.State);
+        Assert.Contains("InvalidOperationException", trace.Message);
+        Assert.DoesNotContain("secret", trace.Message, StringComparison.Ordinal);
+    });
+
+    private sealed class HistoryTrace : System.Diagnostics.TraceListener
+    {
+        public HistoryTrace() => System.Diagnostics.Trace.Listeners.Add(this);
+
+        public string Message { get; private set; } = string.Empty;
+
+        public TaskCompletionSource Warning { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override void Write(string? message)
+        {
+        }
+
+        public override void WriteLine(string? message)
+        {
+            if (message is not null && message.Contains("history append", StringComparison.Ordinal))
+            {
+                Message = message;
+                Warning.TrySetResult();
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                System.Diagnostics.Trace.Listeners.Remove(this);
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+
+    private sealed class FailingQueryHistoryStore(Exception? appendFailure = null) : IQueryHistoryStore
     {
         public Task<IReadOnlyList<QueryHistoryEntry>> LoadAsync(Guid connectionId, CancellationToken cancellationToken) =>
             Task.FromException<IReadOnlyList<QueryHistoryEntry>>(new IOException("load failed"));
 
         public Task AppendAsync(QueryHistoryEntry entry, CancellationToken cancellationToken) =>
-            Task.FromException(new IOException("append failed"));
+            Task.FromException(appendFailure ?? new IOException("append failed"));
 
         public Task ClearAsync(Guid connectionId, CancellationToken cancellationToken) =>
             Task.FromException(new IOException("clear failed"));
