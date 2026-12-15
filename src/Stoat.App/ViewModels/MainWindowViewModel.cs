@@ -314,12 +314,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>The task of the most recent dialog, for tests.</summary>
     public Task DialogTask { get; private set; } = Task.CompletedTask;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasActivationError))]
-    public partial string? ActivationError { get; private set; }
-
-    public bool HasActivationError => ActivationError is not null;
-
     /// <summary>Selected tab in the results pane: 0 Results, 1 Messages, 2 Plan, 3 History.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsResultsTab), nameof(IsMessagesTab), nameof(IsPlanTab), nameof(IsHistoryTab))]
@@ -759,7 +753,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Auth.Attach(null);
         }
 
-        ActivationError = null;
         UpdateActiveStatusDot();
 
         Explorer.ActiveConnectionChanged();
