@@ -393,6 +393,29 @@ public sealed class ExecutionViewModelTests : IDisposable
     });
 
     [Fact]
+    public Task Prod_runs_are_listed_but_not_saved_unless_the_setting_allows_it() => OneThread.Run(async () =>
+    {
+        var tab = await OpenTab("orders-prod", EnvironmentKind.Prod, "SELECT 1");
+        Execution.RunCommand.Execute(null);
+        await Finish();
+
+        var item = Assert.Single(Execution.History);
+        Assert.Empty(await _h.History.LoadAsync(item.Entry.ConnectionId, Ct));
+
+        _h.Get<Stoat.App.Services.SettingsService>().Update(s => s with { SaveProdHistory = true });
+        Execution.RunCommand.Execute(null);
+        await Finish();
+        await _ui.UntilAsync(() => _h.History.LoadAsync(item.Entry.ConnectionId, Ct).GetAwaiter().GetResult().Count == 1);
+
+        _h.Get<Stoat.App.Services.SettingsService>().Update(s => s with { SaveHistory = false });
+        Execution.RunCommand.Execute(null);
+        await Finish();
+        Assert.Equal(3, Execution.History.Count);
+        Assert.Single(await _h.History.LoadAsync(item.Entry.ConnectionId, Ct));
+        Assert.NotNull(tab.Run);
+    });
+
+    [Fact]
     public Task History_loads_for_the_active_connection_and_clears() => OneThread.Run(async () =>
     {
         var connection = Sample.Connection("orders-dev", EnvironmentKind.Dev);

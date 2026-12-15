@@ -801,7 +801,10 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(HasHistory));
         }
 
-        _ = AppendQuietlyAsync(entry);
+        if (_settings.Current.PersistsHistory(connection.Environment == EnvironmentKind.Prod))
+        {
+            _ = AppendQuietlyAsync(entry);
+        }
     }
 
     private async Task AppendQuietlyAsync(QueryHistoryEntry entry)

@@ -144,6 +144,18 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
+    public bool SaveHistory
+    {
+        get => _settings.Current.SaveHistory;
+        set => Change(s => s with { SaveHistory = value });
+    }
+
+    public bool SaveProdHistory
+    {
+        get => _settings.Current.SaveProdHistory;
+        set => Change(s => s with { SaveProdHistory = value });
+    }
+
     /// <summary>Raised when the dialog should close.</summary>
     public event EventHandler? Closed;
 

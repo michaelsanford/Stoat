@@ -13,6 +13,8 @@ namespace Stoat.Core.Settings;
 /// <param name="ResultsPageSize">Rows per results page for new result sets. Null means <see cref="DefaultPageSize"/>.</param>
 /// <param name="AutoRetryConflicts">Re-run a statement that failed with an optimistic-concurrency conflict (40001) when that is safe.</param>
 /// <param name="AutoRetryAttempts">How many automatic retries at most. Null means <see cref="DefaultRetryAttempts"/>.</param>
+/// <param name="SaveHistory">Keep each connection's query history on disk. Off keeps it for this session only.</param>
+/// <param name="SaveProdHistory">Also keep history on disk for PROD connections. Off by default: PROD statements can hold sensitive values.</param>
 public sealed record UserSettings(
     string? ThemeId = null,
     IReadOnlyList<string>? HiddenProfiles = null,
@@ -20,7 +22,9 @@ public sealed record UserSettings(
     double? CodeFontSize = null,
     int? ResultsPageSize = null,
     bool AutoRetryConflicts = false,
-    int? AutoRetryAttempts = null)
+    int? AutoRetryAttempts = null,
+    bool SaveHistory = true,
+    bool SaveProdHistory = false)
 {
     public const double MinCodeFontSize = 10;
 
@@ -57,4 +61,7 @@ public sealed record UserSettings(
     public int EffectiveRetryAttempts => AutoRetryConflicts
         ? Math.Clamp(AutoRetryAttempts ?? DefaultRetryAttempts, 1, MaxRetryAttempts)
         : 0;
+
+    /// <summary>Whether runs on a connection in <paramref name="isProd"/> environment are written to the history file.</summary>
+    public bool PersistsHistory(bool isProd) => SaveHistory && (!isProd || SaveProdHistory);
 }

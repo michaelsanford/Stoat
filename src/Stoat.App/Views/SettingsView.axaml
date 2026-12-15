@@ -96,6 +96,19 @@
           <TextBlock Classes="hint"
                      Text="Only when running again cannot repeat committed work: a single statement, or one explicit transaction that was rolled back. Waits briefly between tries; Esc cancels." />
         </StackPanel>
+
+        <!-- History -->
+        <StackPanel Spacing="{StaticResource Space3}">
+          <TextBlock Classes="ui-label muted" Text="HISTORY" />
+          <CheckBox x:Name="SaveHistoryBox" Classes="st" IsChecked="{Binding SaveHistory}"
+                    Content="Save query history on this computer"
+                    AutomationProperties.Name="Save query history on this computer" />
+          <CheckBox x:Name="SaveProdHistoryBox" Classes="st" IsChecked="{Binding SaveProdHistory}" IsEnabled="{Binding SaveHistory}"
+                    Content="Also save history for PROD connections"
+                    AutomationProperties.Name="Also save history for PROD connections" />
+          <TextBlock Classes="hint"
+                     Text="History keeps statement text, with anything that looks like a password or key masked, never result data. When off, this session's runs are listed but not saved." />
+        </StackPanel>
       </StackPanel>
     </DockPanel>
   </Border>
