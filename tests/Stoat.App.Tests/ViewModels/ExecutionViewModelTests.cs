@@ -637,7 +637,7 @@ public sealed class ExecutionViewModelTests : IDisposable
         Assert.Equal("Refresh token", refresh.Label);
 
         await Execution.ApplyFixCommand.ExecuteAsync(refresh);
-        await _ui.UntilAsync(() => _h.Sessions.Last!.RefreshCount == 1);
+        await _ui.UntilAsync(() => _h.Sessions.Last!.RefreshCount == 1 && !Main.Auth.IsBusy);
     });
 
     [Fact]
