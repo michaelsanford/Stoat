@@ -18,7 +18,7 @@ public sealed class DsqlDataSourceTests
         Profiles.Create(),
         Profiles.Create(DbRoleKind.Custom, "reporting"),
         Profiles.Create(readOnly: true),
-        Profiles.Create(endpoint: "abc.dsql.eu-west-1.on.aws"),
+        Profiles.Create(endpoint: "abc.dsql.us-east-1.on.aws"),
     };
 
     [Theory]
@@ -84,6 +84,26 @@ public sealed class DsqlDataSourceTests
         var profile = Profiles.Create(endpoint: host) with { Region = region };
         Assert.Throws<ArgumentException>(() => DsqlDataSourceFactory.CreateSettings(profile, pooling: true));
     }
+
+    [Theory]
+    [InlineData("attacker.example.com", "us-east-1")]
+    [InlineData("a.dsql.us-west-2.on.aws", "us-east-1")]
+    [InlineData("dsql.us-east-1.on.aws", "us-east-1")]
+    [InlineData("a.b.us-east-1.on.aws", "us-east-1")]
+    [InlineData("a.dsql.us-east-1.on.aws.example.com", "us-east-1")]
+    public void HostThatIsNotADsqlEndpointInTheRegionIsRejected(string host, string region)
+    {
+        var profile = Profiles.Create(endpoint: host) with { Region = region };
+        Assert.Throws<ArgumentException>(() => DsqlDataSourceFactory.CreateSettings(profile, pooling: true));
+    }
+
+    [Theory]
+    [InlineData("abcdefghijklmnopqrstuvwxyz.dsql.us-east-1.on.aws", "us-east-1")]
+    [InlineData("ABC.DSQL.us-east-1.on.aws", "us-east-1")]
+    [InlineData("abc.dsql-fnh4.us-east-1.on.aws", "us-east-1")]
+    [InlineData("abc.vpce-0123.dsql-fnh4.us-east-1.vpce.amazonaws.com", "us-east-1")]
+    public void DsqlEndpointsInTheRegionAreAccepted(string host, string region) =>
+        DsqlDataSourceFactory.ValidateHostAndRegion(host, region);
 
     [Fact]
     public void OverlongOrBlankHostIsRejected()

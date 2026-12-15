@@ -79,9 +79,9 @@ public sealed class DsqlAuthTokenProviderTests
     {
         var (provider, calls) = Create();
 
-        await provider.GenerateAsync(Profiles.Create(endpoint: "custom.example.on.aws"), Ct);
+        await provider.GenerateAsync(Profiles.Create(endpoint: "abc.dsql-fnh4.us-east-1.on.aws"), Ct);
 
-        Assert.Equal("custom.example.on.aws", Assert.Single(calls).Host);
+        Assert.Equal("abc.dsql-fnh4.us-east-1.on.aws", Assert.Single(calls).Host);
     }
 
     [Theory]

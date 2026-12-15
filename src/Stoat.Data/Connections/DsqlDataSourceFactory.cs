@@ -118,5 +118,11 @@ public sealed class DsqlDataSourceFactory
                 throw new ArgumentException("Connection host must be a single host name without port, path or multiple hosts.", nameof(host));
             }
         }
+
+        // The auth token is presented to this host: only ever an Aurora DSQL endpoint in the connection's region.
+        if (!ConnectionValidator.IsDsqlHost(host, region))
+        {
+            throw new ArgumentException($"Connection host is not an Aurora DSQL endpoint in {region}.", nameof(host));
+        }
     }
 }

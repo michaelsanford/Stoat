@@ -77,10 +77,18 @@ public static partial class ConnectionValidator
             errors.Add(new(nameof(ConnectionProfile.ClusterId), "Cluster id must use lowercase letters, digits and hyphens"));
         }
 
-        if (!string.IsNullOrWhiteSpace(connection.Endpoint)
-            && (!HostPattern().IsMatch(connection.Endpoint) || IPv4Pattern().IsMatch(connection.Endpoint)))
+        if (!string.IsNullOrWhiteSpace(connection.Endpoint))
         {
-            errors.Add(new(nameof(ConnectionProfile.Endpoint), "Endpoint must be a host name, without scheme or port"));
+            if (!HostPattern().IsMatch(connection.Endpoint) || IPv4Pattern().IsMatch(connection.Endpoint))
+            {
+                errors.Add(new(nameof(ConnectionProfile.Endpoint), "Endpoint must be a host name, without scheme or port"));
+            }
+            else if (!string.IsNullOrWhiteSpace(connection.Region)
+                && RegionPattern().IsMatch(connection.Region)
+                && !IsDsqlHost(connection.Endpoint, connection.Region))
+            {
+                errors.Add(new(nameof(ConnectionProfile.Endpoint), $"Endpoint must be an Aurora DSQL host in {connection.Region}, such as id.dsql.{connection.Region}.on.aws"));
+            }
         }
 
         if (connection.RoleKind == DbRoleKind.Custom && ValidateRole(connection.CustomRole) is { } roleError)
@@ -98,6 +106,39 @@ public static partial class ConnectionValidator
         }
 
         return errors;
+    }
+
+    /// <summary>
+    /// True when <paramref name="host"/> is an Aurora DSQL endpoint in <paramref name="region"/>: a public endpoint
+    /// (<c>{id}.dsql.{region}.on.aws</c>, or another <c>dsql*</c> label under <c>{region}.on.aws</c>) or a PrivateLink
+    /// endpoint under <c>{region}.vpce.amazonaws.com</c>. The auth token is sent to this host, so a tampered or mistyped
+    /// endpoint must never receive it.
+    /// </summary>
+    public static bool IsDsqlHost(string? host, string? region)
+    {
+        if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(region)
+            || !HostPattern().IsMatch(host) || IPv4Pattern().IsMatch(host) || !RegionPattern().IsMatch(region))
+        {
+            return false;
+        }
+
+        var lower = host.ToLowerInvariant();
+        string suffix;
+        if (lower.EndsWith($".{region}.on.aws", StringComparison.Ordinal))
+        {
+            suffix = $".{region}.on.aws";
+        }
+        else if (lower.EndsWith($".{region}.vpce.amazonaws.com", StringComparison.Ordinal))
+        {
+            suffix = $".{region}.vpce.amazonaws.com";
+        }
+        else
+        {
+            return false;
+        }
+
+        var labels = lower[..^suffix.Length].Split('.');
+        return labels.Length >= 2 && labels.Skip(1).Any(l => l.StartsWith("dsql", StringComparison.Ordinal));
     }
 
     private static string? ValidateRole(string? role)

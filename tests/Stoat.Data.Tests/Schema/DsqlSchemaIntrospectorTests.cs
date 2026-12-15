@@ -15,7 +15,7 @@ public sealed partial class DsqlSchemaIntrospectorTests
 {
     private static ISchemaIntrospector Create() =>
         new DsqlSchemaIntrospectorFactory(NullLoggerFactory.Instance)
-            .Create(new FakeTokenSession(Profiles.Create(endpoint: "127.0.0.1")));
+            .Create(new FakeTokenSession(Profiles.Create()));
 
     [Fact]
     public async Task ServesTheSessionsConnection()

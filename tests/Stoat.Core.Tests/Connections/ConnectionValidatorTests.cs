@@ -118,6 +118,14 @@ public sealed class ConnectionValidatorTests
         AssertSingle(Valid with { Endpoint = endpoint }, nameof(ConnectionProfile.Endpoint), "Endpoint must be a host name, without scheme or port");
     }
 
+    [Theory]
+    [InlineData("abc.dsql.us-west-2.on.aws")]
+    [InlineData("db.example.com")]
+    public void Endpoint_must_be_a_dsql_host_in_the_region(string endpoint)
+    {
+        AssertSingle(Valid with { Endpoint = endpoint }, nameof(ConnectionProfile.Endpoint), "Endpoint must be an Aurora DSQL host in us-east-1, such as id.dsql.us-east-1.on.aws");
+    }
+
     [Fact]
     public void Derived_style_endpoint_passes()
     {
