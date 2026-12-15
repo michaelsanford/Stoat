@@ -325,8 +325,20 @@ public sealed class AccessibilityTests
             {
                 var grid = Find<ResultsGrid>(Find<ResultsPaneView>(window, "ResultsPane"), "Grid");
                 var peer = ControlAutomationPeer.CreatePeerForElement(grid);
-                Assert.Equal("Results grid", peer.GetName());
-                Assert.Equal(AutomationControlType.DataGrid, peer.GetAutomationControlType());
+                // Narrator reads a custom control's name, not its value, so the name carries what is spoken.
+                Assert.Equal("Results, 3 rows, 7 columns", peer.GetName());
+                Assert.Equal(AutomationLiveSetting.Polite, peer.GetLiveSetting());
+                var names = new List<object?>();
+                peer.PropertyChanged += (_, e) =>
+                {
+                    if (e.Property == AutomationElementIdentifiers.NameProperty)
+                    {
+                        names.Add(e.NewValue);
+                    }
+                };
+                // Custom, not DataGrid: a DataGrid without the UIA Grid pattern is read as "zero columns and zero rows".
+                Assert.Equal(AutomationControlType.Custom, peer.GetAutomationControlType());
+                Assert.Equal("data grid", peer.GetLocalizedControlType());
                 var value = Assert.IsAssignableFrom<IValueProvider>(peer);
                 Assert.True(value.IsReadOnly);
                 Assert.Equal("Results, 3 rows, 7 columns", value.Value);
@@ -336,6 +348,8 @@ public sealed class AccessibilityTests
                 window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
                 window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
                 Assert.Equal("Results, 3 rows, 7 columns; row 2, column status: pending", value.Value);
+                Assert.Equal("Row 2 of 3, status: pending", peer.GetName());
+                Assert.Contains("Row 2 of 3, status: pending", names);
                 window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
                 window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
                 window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
@@ -343,6 +357,30 @@ public sealed class AccessibilityTests
                 window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
                 Assert.Equal("Results, 3 rows, 7 columns; row 2, column note: NULL", value.Value);
                 Assert.DoesNotContain('—', value.Value!);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void The_editor_is_an_edit_control_whose_value_is_the_query()
+    {
+        // AvaloniaEdit has no automation peer: without this, screen readers heard nothing of a prefilled query.
+        var (window, harness) = ShowPopulated();
+        using (harness)
+        {
+            try
+            {
+                var area = Find<SqlEditorView>(window, "SqlEditor").TextEditor.TextArea;
+                var peer = ControlAutomationPeer.CreatePeerForElement(area);
+                Assert.Equal("SQL editor", peer.GetName());
+                Assert.Equal(AutomationControlType.Edit, peer.GetAutomationControlType());
+                var value = Assert.IsAssignableFrom<IValueProvider>(peer);
+                Assert.False(value.IsReadOnly);
+                Assert.Equal("SELECT * FROM sales.orders", value.Value);
             }
             finally
             {

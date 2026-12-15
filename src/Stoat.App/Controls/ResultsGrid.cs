@@ -74,6 +74,9 @@ public sealed class ResultsGrid : Control
     {
         FocusableProperty.OverrideDefaultValue<ResultsGrid>(true);
         ClipToBoundsProperty.OverrideDefaultValue<ResultsGrid>(true);
+
+        // The spoken name follows the selected cell; a polite live setting makes Windows speak each change.
+        Avalonia.Automation.AutomationProperties.LiveSettingProperty.OverrideDefaultValue<ResultsGrid>(Avalonia.Automation.AutomationLiveSetting.Polite);
     }
 
     public ResultsGrid()

@@ -3,6 +3,7 @@
              xmlns:vm="using:Stoat.App.ViewModels"
              xmlns:ctl="using:Stoat.App.Controls"
              xmlns:ae="using:AvaloniaEdit"
+             xmlns:ed="using:Stoat.App.Editor"
              x:Class="Stoat.App.Views.SqlEditorView"
              x:DataType="vm:QueryTabsViewModel">
   <UserControl.Styles>
@@ -47,7 +48,7 @@
   </UserControl.Styles>
 
   <Panel>
-    <ae:TextEditor x:Name="Editor"
+    <ed:SqlTextEditor x:Name="Editor"
                    Background="{DynamicResource SurfaceCanvasBrush}"
                    Foreground="{DynamicResource TextPrimaryBrush}"
                    FontFamily="{DynamicResource CodeEditorFontFamily}"
