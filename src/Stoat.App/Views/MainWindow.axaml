@@ -256,9 +256,12 @@
                   IsVisible="{Binding Queries.IsConfirmingClose}">
             <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
-                <Button x:Name="CloseSave" Classes="st primary" Command="{Binding Queries.SaveAndCloseCommand}" Content="Save" />
-                <Button x:Name="CloseDiscard" Classes="st" Command="{Binding Queries.DiscardAndCloseCommand}" Content="Discard" />
-                <Button x:Name="CloseCancel" Classes="st ghost" Command="{Binding Queries.CancelCloseCommand}" Content="Cancel" />
+                <Button x:Name="CloseSave" Classes="st primary" Command="{Binding Queries.SaveAndCloseCommand}"
+                        AutomationProperties.Name="Save" Content="Save" />
+                <Button x:Name="CloseDiscard" Classes="st" Command="{Binding Queries.DiscardAndCloseCommand}"
+                        AutomationProperties.Name="Discard" Content="Discard" />
+                <Button x:Name="CloseCancel" Classes="st ghost" Command="{Binding Queries.CancelCloseCommand}"
+                        AutomationProperties.Name="Cancel" Content="Cancel" />
               </StackPanel>
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                 <ctl:Icon Data="{StaticResource IconWarn}" Foreground="{DynamicResource StatusWarningBrush}" VerticalAlignment="Top" />
@@ -287,7 +290,8 @@
                          AutomationProperties.Name="{Binding Execution.Guard.Prompt}" />
                 <Button x:Name="GuardConfirm" Classes="st danger" Command="{Binding Execution.Guard.ConfirmCommand}"
                         Content="{Binding Execution.Guard.ConfirmLabel}" />
-                <Button x:Name="GuardCancel" Classes="st ghost" Command="{Binding Execution.Guard.DismissCommand}" Content="Cancel" />
+                <Button x:Name="GuardCancel" Classes="st ghost" Command="{Binding Execution.Guard.DismissCommand}"
+                        AutomationProperties.Name="Cancel" Content="Cancel" />
               </StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <StackPanel Classes="lead" Orientation="Horizontal" Spacing="6">
@@ -304,6 +308,8 @@
                   IsVisible="{Binding Execution.HasNotice}">
             <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                <Button x:Name="NoticeChoose" Classes="st" Command="{Binding Execution.ChooseConnectionCommand}"
+                        IsVisible="{Binding Execution.NoticeOffersChoose}" Content="Choose connection" />
                 <Button x:Name="NoticeEdit" Classes="st" Command="{Binding Execution.EditConnectionCommand}"
                         IsVisible="{Binding Execution.NoticeOffersEdit}" Content="Edit connection" />
                 <Button Classes="st icon ghost" Command="{Binding Execution.DismissNoticeCommand}" AutomationProperties.Name="Dismiss">

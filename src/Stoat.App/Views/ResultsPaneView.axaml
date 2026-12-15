@@ -252,8 +252,17 @@
     <DockPanel x:Name="HistoryBody" IsVisible="{Binding IsHistoryTab}">
       <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="12,4">
         <DockPanel>
-          <Button x:Name="ClearHistory" DockPanel.Dock="Right" Classes="st ghost" Command="{Binding Execution.ClearHistoryCommand}"
-                  IsEnabled="{Binding Execution.HasHistory}" Content="Clear" />
+          <Button x:Name="ClearHistory" DockPanel.Dock="Right" Classes="st ghost" Command="{Binding Execution.RequestClearHistoryCommand}"
+                  IsVisible="{Binding !Execution.IsConfirmingClearHistory}"
+                  IsEnabled="{Binding Execution.HasHistory}" Content="Clear" AutomationProperties.Name="Clear history" />
+          <StackPanel x:Name="ClearHistoryConfirm" DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6"
+                      IsVisible="{Binding Execution.IsConfirmingClearHistory}">
+            <TextBlock Classes="ui-dense" VerticalAlignment="Center" Text="Clear this history?" />
+            <Button x:Name="ConfirmClearHistory" Classes="st danger" Command="{Binding Execution.ConfirmClearHistoryCommand}"
+                    AutomationProperties.Name="Clear history" Content="Clear" />
+            <Button x:Name="CancelClearHistory" Classes="st ghost" Command="{Binding Execution.CancelClearHistoryCommand}"
+                    AutomationProperties.Name="Cancel clear history" Content="Cancel" />
+          </StackPanel>
           <TextBlock Classes="ui-dense muted" VerticalAlignment="Center" Text="{Binding Execution.HistoryCaption}" />
         </DockPanel>
       </Border>

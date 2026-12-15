@@ -291,6 +291,10 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool NoticeOffersEdit { get; private set; }
 
+    /// <summary>The notice offers Choose connection (nothing to run on, or the tab's connection is not the active one).</summary>
+    [ObservableProperty]
+    public partial bool NoticeOffersChoose { get; private set; }
+
     /// <summary>The active connection's history, newest first.</summary>
     public ObservableCollection<HistoryItemViewModel> History { get; } = [];
 
@@ -308,6 +312,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
     public void SetHost(QueryHost? host)
     {
         _host = host;
+        IsConfirmingClearHistory = false;
 
         // The list empties now; runs that finish before the stored entries arrive stay at the top.
         History.Clear();
@@ -338,6 +343,17 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
     {
         Notice = null;
         NoticeOffersEdit = false;
+        NoticeOffersChoose = false;
+    }
+
+    /// <summary>Raised when a notice's "Choose connection" is used: the shell opens the profile and connection switcher.</summary>
+    public event EventHandler? ChooseConnectionRequested;
+
+    [RelayCommand]
+    public void ChooseConnection()
+    {
+        DismissNotice();
+        ChooseConnectionRequested?.Invoke(this, EventArgs.Empty);
     }
 
     [RelayCommand]
@@ -410,6 +426,24 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         var tab = _tabs.NewTab(_connections.Active?.Connection);
         tab.Sql = item.Entry.Sql;
         tab.RequestFocus();
+    }
+
+    /// <summary>The History tab is asking, inline, whether to delete this connection's history.</summary>
+    [ObservableProperty]
+    public partial bool IsConfirmingClearHistory { get; private set; }
+
+    /// <summary>"Clear" in the History tab: asks first (inline); nothing is deleted until <see cref="ConfirmClearHistoryCommand"/>.</summary>
+    [RelayCommand]
+    public void RequestClearHistory() => IsConfirmingClearHistory = HasHistory;
+
+    [RelayCommand]
+    public void CancelClearHistory() => IsConfirmingClearHistory = false;
+
+    [RelayCommand]
+    public Task ConfirmClearHistoryAsync()
+    {
+        IsConfirmingClearHistory = false;
+        return ClearHistoryAsync();
     }
 
     [RelayCommand]
@@ -527,7 +561,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         {
             if (_connections.Active?.Connection is not { } active)
             {
-                SetNotice("Choose a connection first.");
+                SetNotice("Choose a connection first.", offerChoose: true);
                 return;
             }
 
@@ -542,7 +576,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
     {
         if (tab.Connection is not { } current)
         {
-            SetNotice("Choose a connection first.");
+            SetNotice("Choose a connection first.", offerChoose: true);
             return;
         }
 
@@ -624,7 +658,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
 
         if (tab.Connection is not { } connection || _host is not { } host || host.Connection.Id != connection.Id)
         {
-            SetNotice($"{tab.Connection?.Name ?? "This tab's connection"} is not connected. Choose it in the explorer, then run again.");
+            SetNotice($"{tab.Connection?.Name ?? "This tab's connection"} is not connected. Choose it in the explorer, then run again.", offerChoose: true);
             return;
         }
 
@@ -886,10 +920,11 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void SetNotice(string text, bool offerEdit = false)
+    private void SetNotice(string text, bool offerEdit = false, bool offerChoose = false)
     {
         Notice = text;
         NoticeOffersEdit = offerEdit;
+        NoticeOffersChoose = offerChoose;
     }
 
     private void EnsureTicker()

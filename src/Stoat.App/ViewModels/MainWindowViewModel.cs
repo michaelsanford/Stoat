@@ -104,6 +104,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         };
         Explorer.OpenTableRequested += (_, e) => Queries.OpenTable(e.Connection, e.Table);
         Queries.PropertyChanged += OnQueriesChanged;
+        Execution.ChooseConnectionRequested += (_, _) => ChooseConnection();
         Execution.ResultsTabRequested += (_, tab) => ResultsTabIndex = (int)tab;
         Execution.EditConnectionRequested += (_, c) =>
         {
@@ -434,13 +435,47 @@ public sealed partial class MainWindowViewModel : ObservableObject
         FocusExplorerFilterRequested?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Asks, inline in the explorer, whether to delete the active connection.</summary>
+    private void DeleteActiveConnection()
+    {
+        if (Connections.Active is { } active)
+        {
+            active.RequestDeleteCommand.Execute(null);
+            FocusExplorerRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>Shows the History tab and asks, inline, whether to clear it.</summary>
+    private void ClearHistory()
+    {
+        ResultsTabIndex = (int)ResultsTab.History;
+        Execution.RequestClearHistory();
+    }
+
+    /// <summary>The "Choose connection" action on a run notice: the saved connections live in the explorer; with none saved, the switcher.</summary>
+    private void ChooseConnection()
+    {
+        if (Connections.HasItems)
+        {
+            FocusExplorerRequested?.Invoke(this, EventArgs.Empty);
+        }
+        else if (!Profiles.IsOpen)
+        {
+            ToggleSwitcher();
+        }
+    }
+
     private IReadOnlyList<PaletteCommand> BuildCommands()
     {
         bool HasTab() => Queries.HasTabs;
         bool HasActive() => Connections.Active is not null;
+        bool CanExport() => Execution.ShowData && Execution.ResultSet is { IsExporting: false };
         return
         [
             new(CommandGroup.Query, "New tab", NewTabKeys, "IconPlus", NewTab),
+            new(CommandGroup.Query, "Run", RunKeys, "IconPlay", Execution.Run, () => Execution.CanRun),
+            new(CommandGroup.Query, "Explain", ExplainKeys, "IconExplain", Execution.Explain, () => Execution.CanRun),
+            new(CommandGroup.Query, "Cancel", "Esc", "IconStop", Execution.Cancel, () => Execution.CanCancel),
             new(CommandGroup.Query, "Close tab", CloseTabKeys, "IconClose", CloseTab, HasTab),
             new(CommandGroup.Query, "Next tab", KeyCaps.Control("Tab"), "IconChevron", () => Queries.SelectNext(1), () => Queries.Tabs.Count > 1),
             new(CommandGroup.Query, "Previous tab", KeyCaps.Control("Shift+Tab"), "IconChevron", () => Queries.SelectNext(-1), () => Queries.Tabs.Count > 1),
@@ -450,6 +485,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
             new(CommandGroup.Connection, "Switch AWS profile or cluster", string.Empty, "IconUser", ToggleSwitcher),
             new(CommandGroup.Connection, "Edit connection", string.Empty, "IconEdit", () => Connections.RequestEdit(Connections.Active!), HasActive),
             new(CommandGroup.Connection, "Refresh schema", string.Empty, "IconRefresh", Explorer.Refresh, HasActive),
+            new(CommandGroup.Connection, "Delete connection", string.Empty, "IconTrash", DeleteActiveConnection, HasActive),
+            new(CommandGroup.Connection, "Re-read AWS files", string.Empty, "IconRefresh", () => _ = Profiles.ReloadAsync(), () => !Profiles.IsReloading),
+            new(CommandGroup.Connection, "Sign in with AWS SSO", string.Empty, "IconUser", () => Auth.SignInCommand.Execute(null), () => Auth.CanStartSignIn),
+            new(CommandGroup.Connection, "Refresh token", string.Empty, "IconRefresh", () => _ = Auth.RefreshNow(), () => Auth.ShowRefreshNow),
             new(CommandGroup.View, "Settings", SettingsKeys, "IconGear", OpenSettings),
             .. ThemeService.Themes.Select(t =>
                 new PaletteCommand(CommandGroup.View, $"Theme: {t.Name}", string.Empty, "IconSun", () => Themes.Apply(t))),
@@ -464,6 +503,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
             new(CommandGroup.Results, "Show messages", string.Empty, "IconInfo", () => ResultsTabIndex = 1),
             new(CommandGroup.Results, "Show plan", string.Empty, "IconExplain", () => ResultsTabIndex = 2),
             new(CommandGroup.Results, "Show history", string.Empty, "IconHistory", () => ResultsTabIndex = 3),
+            new(CommandGroup.Results, "Export CSV", string.Empty, "IconExternal", () => Execution.ResultSet?.ExportCsvCommand.Execute(null), CanExport),
+            new(CommandGroup.Results, "Export JSON", string.Empty, "IconExternal", () => Execution.ResultSet?.ExportJsonCommand.Execute(null), CanExport),
+            new(CommandGroup.Results, "Export Markdown", string.Empty, "IconExternal", () => Execution.ResultSet?.ExportMarkdownCommand.Execute(null), CanExport),
+            new(CommandGroup.Results, "Copy cell", string.Empty, "IconCopy", () => _ = Execution.ResultSet?.CopyCellAsync(), () => Execution.ShowData && Execution.ResultSet is { HasSelection: true }),
+            new(CommandGroup.History, "Clear history", string.Empty, "IconTrash", ClearHistory, () => Execution.HasHistory),
         ];
     }
 

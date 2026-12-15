@@ -88,6 +88,87 @@ public sealed class ExecutionViewModelTests : IDisposable
         Assert.Null(tab.Run);
     });
 
+    private List<string> PaletteTitles()
+    {
+        Main.Palette.Open();
+        return [.. Main.Palette.Rows.OfType<PaletteCommandRow>().Select(r => r.Title)];
+    }
+
+    [Fact]
+    public Task The_palette_lists_run_export_and_copy_only_when_they_apply() => OneThread.Run(async () =>
+    {
+        _h.Executors.Respond = _ => FakeQueryExecutorFactory.Rows(OrderColumns, ["paid", 3L], ["pending", 1L]);
+        var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT status, count(*) FROM sales.orders GROUP BY status");
+
+        var before = PaletteTitles();
+        Assert.Contains("Run", before);
+        Assert.Contains("Explain", before);
+        Assert.Contains("Delete connection", before);
+        Assert.Contains("Re-read AWS files", before);
+        Assert.DoesNotContain("Cancel", before);
+        Assert.DoesNotContain("Export CSV", before);
+        Assert.DoesNotContain("Copy cell", before);
+        Assert.DoesNotContain("Clear history", before);
+        Main.Palette.Close();
+
+        Main.Palette.Open();
+        Main.Palette.Rows.OfType<PaletteCommandRow>().Single(r => r.Title == "Run").Command.Run();
+        Main.Palette.Close();
+        Assert.True(Execution.IsRunning);
+        Assert.Contains("Cancel", PaletteTitles());
+        Assert.DoesNotContain("Run", PaletteTitles());
+        Main.Palette.Close();
+        await Finish();
+
+        Execution.ResultSet!.Select(0, 0);
+        var after = PaletteTitles();
+        Assert.Contains("Export CSV", after);
+        Assert.Contains("Export JSON", after);
+        Assert.Contains("Export Markdown", after);
+        Assert.Contains("Copy cell", after);
+        Assert.Contains("Clear history", after);
+        Assert.DoesNotContain("Cancel", after);
+
+        Main.Palette.Rows.OfType<PaletteCommandRow>().Single(r => r.Title == "Clear history").Command.Run();
+        Assert.Equal((int)ResultsTab.History, Main.ResultsTabIndex);
+        Assert.True(Execution.IsConfirmingClearHistory);
+        Assert.NotNull(tab);
+    });
+
+    [Fact]
+    public Task The_palette_deletes_the_active_connection_with_the_inline_confirmation() => OneThread.Run(async () =>
+    {
+        await OpenTab("orders-dev", EnvironmentKind.Dev, "SELECT 1");
+        var focused = 0;
+        Main.FocusExplorerRequested += (_, _) => focused++;
+
+        Main.Palette.Open();
+        Main.Palette.Rows.OfType<PaletteCommandRow>().Single(r => r.Title == "Delete connection").Command.Run();
+
+        Assert.True(Main.Connections.Active!.IsConfirmingDelete);
+        Assert.Equal(1, focused);
+        Assert.Single(Main.Connections.Items);
+    });
+
+    [Fact]
+    public Task A_notice_about_a_missing_connection_offers_to_choose_one() => OneThread.Run(async () =>
+    {
+        await Main.InitializeAsync(Ct);
+        var tab = Main.Queries.NewTab(null);
+        tab.Sql = "SELECT 1";
+        var profiles = 0;
+        Main.FocusProfilesRequested += (_, _) => profiles++;
+
+        Execution.RunCommand.Execute(null);
+        Assert.Equal("Choose a connection first.", Execution.Notice);
+        Assert.True(Execution.NoticeOffersChoose);
+
+        Execution.ChooseConnectionCommand.Execute(null);
+        Assert.False(Execution.HasNotice);
+        Assert.False(Execution.NoticeOffersChoose);
+        Assert.Equal(1, profiles); // Nothing saved yet: the profile list is the way in.
+    });
+
     [Fact]
     public Task A_write_on_a_read_only_connection_is_refused_before_it_runs() => OneThread.Run(async () =>
     {
@@ -430,6 +511,32 @@ public sealed class ExecutionViewModelTests : IDisposable
         Assert.Equal("History · orders-dev", Execution.HistoryCaption);
 
         await Execution.ClearHistoryCommand.ExecuteAsync(null);
+        Assert.False(Execution.HasHistory);
+        Assert.Empty(await _h.History.LoadAsync(connection.Id, Ct));
+    });
+
+    [Fact]
+    public Task Clear_history_asks_inline_before_deleting() => OneThread.Run(async () =>
+    {
+        var connection = Sample.Connection("orders-dev", EnvironmentKind.Dev);
+        await _h.History.AppendAsync(new QueryHistoryEntry(connection.Id, Sample.Now, "SELECT 42", QueryOutcome.Failed, TimeSpan.FromMilliseconds(12), null, "42P01"), Ct);
+        _h.Store.Saved.Add(connection);
+        await Main.InitializeAsync(Ct);
+        Main.Connections.Items[0].ActivateCommand.Execute(null);
+        await _ui.UntilAsync(() => Execution.HasHistory);
+
+        Execution.RequestClearHistoryCommand.Execute(null);
+        Assert.True(Execution.IsConfirmingClearHistory);
+        Assert.True(Execution.HasHistory);
+        Assert.Single(await _h.History.LoadAsync(connection.Id, Ct));
+
+        Execution.CancelClearHistoryCommand.Execute(null);
+        Assert.False(Execution.IsConfirmingClearHistory);
+        Assert.True(Execution.HasHistory);
+
+        Execution.RequestClearHistoryCommand.Execute(null);
+        await Execution.ConfirmClearHistoryCommand.ExecuteAsync(null);
+        Assert.False(Execution.IsConfirmingClearHistory);
         Assert.False(Execution.HasHistory);
         Assert.Empty(await _h.History.LoadAsync(connection.Id, Ct));
     });
