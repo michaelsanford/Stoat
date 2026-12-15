@@ -53,6 +53,10 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
+    /// <summary>The close bar is the question: Save takes focus, so Enter keeps the work.</summary>
+    private void OnCloseConfirmationShown(object? sender, EventArgs e) =>
+        Dispatcher.UIThread.Post(() => CloseSave.Focus(NavigationMethod.Tab), DispatcherPriority.Input);
+
     private void OnQuitConfirmed(object? sender, EventArgs e)
     {
         _quitConfirmed = true;
@@ -79,6 +83,7 @@ public partial class MainWindow : Window
             _vm.FocusExplorerRequested -= OnFocusExplorerRequested;
             _vm.CyclePaneRequested -= OnCyclePaneRequested;
             _vm.Queries.QuitConfirmed -= OnQuitConfirmed;
+            _vm.Queries.CloseConfirmationShown -= OnCloseConfirmationShown;
         }
 
         _vm = DataContext as MainWindowViewModel;
@@ -96,6 +101,7 @@ public partial class MainWindow : Window
         _vm.FocusExplorerRequested += OnFocusExplorerRequested;
         _vm.CyclePaneRequested += OnCyclePaneRequested;
         _vm.Queries.QuitConfirmed += OnQuitConfirmed;
+        _vm.Queries.CloseConfirmationShown += OnCloseConfirmationShown;
 
         // Ctrl on Windows and Linux, Cmd on macOS.
         var modifiers = Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers ?? KeyModifiers.Control;
@@ -151,6 +157,10 @@ public partial class MainWindow : Window
                 return true;
             case Key.Escape when e.KeyModifiers == KeyModifiers.None && execution.HasGuard:
                 execution.Guard!.DismissCommand.Execute(null);
+                return true;
+            case Key.Escape when e.KeyModifiers == KeyModifiers.None && vm.Queries.IsConfirmingClose && !vm.Queries.Completion.IsOpen
+                && (CloseBar.IsKeyboardFocusWithin || SqlEditor.IsKeyboardFocusWithin):
+                vm.Queries.CancelCloseCommand.Execute(null);
                 return true;
             case Key.Escape when e.KeyModifiers == KeyModifiers.None && execution.CanCancel && !vm.Queries.Completion.IsOpen:
                 execution.CancelCommand.Execute(null);

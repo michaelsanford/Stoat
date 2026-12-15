@@ -274,6 +274,9 @@ public sealed partial class QueryTabsViewModel : ObservableObject
     /// <summary>Every tab with unsaved changes was saved or discarded after <see cref="BeginQuit"/>: the window may close.</summary>
     public event EventHandler? QuitConfirmed;
 
+    /// <summary>Raised when the close bar appears for a tab with unsaved changes: the window moves focus to Save.</summary>
+    public event EventHandler? CloseConfirmationShown;
+
     /// <summary>Why the last save failed.</summary>
     [ObservableProperty]
     public partial string? SaveError { get; private set; }
@@ -341,6 +344,7 @@ public sealed partial class QueryTabsViewModel : ObservableObject
             Selected = tab;
             tab.IsConfirmingClose = true;
             Closing = tab;
+            CloseConfirmationShown?.Invoke(this, EventArgs.Empty);
             return;
         }
 

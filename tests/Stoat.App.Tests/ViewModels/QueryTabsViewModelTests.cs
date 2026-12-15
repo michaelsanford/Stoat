@@ -146,6 +146,21 @@ public sealed class QueryTabsViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Showing_the_close_bar_is_announced_so_the_window_can_focus_Save()
+    {
+        var shown = 0;
+        Tabs.CloseConfirmationShown += (_, _) => shown++;
+        var clean = Tabs.NewTab(null);
+        var dirty = Tabs.NewTab(null);
+        dirty.Sql = "select 1";
+
+        Tabs.Close(clean);
+        Assert.Equal(0, shown);
+        Tabs.Close(dirty);
+        Assert.Equal(1, shown);
+    }
+
+    [Fact]
     public void Closing_a_dirty_tab_asks_inline_and_cancel_keeps_it()
     {
         var tab = Tabs.NewTab(null);

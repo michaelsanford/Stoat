@@ -208,6 +208,36 @@ public sealed class EditorViewTests
     }
 
     [AvaloniaFact]
+    public void The_close_bar_takes_focus_on_Save_and_Esc_cancels_it()
+    {
+        var (window, harness) = ExplorerViewTests.ShowTree();
+        using (harness)
+        {
+            try
+            {
+                OpenBlankTab(window, harness);
+                window.KeyTextInput("select 1");
+                window.KeyPressQwerty(PhysicalKey.W, ToRaw(CommandKey));
+                PumpUntil(() => Find<Button>(window, "CloseSave").IsFocused);
+                var keys = AccessibilityTests.AccessKeys(window).ToList();
+                Assert.Contains(('S', "Save"), keys);
+                Assert.Contains(('D', "Discard"), keys);
+                Assert.Contains(('C', "Cancel"), keys);
+                Assert.Equal(keys.Count, keys.Select(k => k.Key).Distinct().Count());
+
+                window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+                PumpUntil(() => !harness.Main.Queries.IsConfirmingClose);
+                Assert.True(harness.Main.Queries.HasTabs);
+                Assert.False(Find<Border>(window, "CloseBar").IsEffectivelyVisible);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    }
+
+    [AvaloniaFact]
     public void The_palette_opens_on_command_k_and_enter_runs_the_highlighted_command()
     {
         var (window, harness) = ExplorerViewTests.ShowTree();
