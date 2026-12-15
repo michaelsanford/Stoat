@@ -234,15 +234,34 @@ internal sealed class FakeConnectionStore : IConnectionStore
 
     public int SaveCount { get; private set; }
 
-    public Task<IReadOnlyList<ConnectionProfile>> LoadAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<ConnectionProfile>>([.. Saved]);
+    /// <summary>When set, loading throws it (a locked or unreadable file).</summary>
+    public Exception? LoadFailure { get; set; }
 
-    public Task SaveAsync(IReadOnlyList<ConnectionProfile> connections, CancellationToken cancellationToken = default)
+    /// <summary>When set, each save waits for it before writing.</summary>
+    public TaskCompletionSource? SaveGate { get; set; }
+
+    /// <summary>Every list written, in order.</summary>
+    public List<IReadOnlyList<ConnectionProfile>> Writes { get; } = [];
+
+    public Task<IReadOnlyList<ConnectionProfile>> LoadAsync(CancellationToken cancellationToken = default) =>
+        LoadFailure is { } failure
+            ? Task.FromException<IReadOnlyList<ConnectionProfile>>(failure)
+            : Task.FromResult<IReadOnlyList<ConnectionProfile>>([.. Saved]);
+
+    public async Task SaveAsync(IReadOnlyList<ConnectionProfile> connections, CancellationToken cancellationToken = default)
     {
-        SaveCount++;
-        Saved.Clear();
-        Saved.AddRange(connections);
-        return Task.CompletedTask;
+        if (SaveGate is { } gate)
+        {
+            await gate.Task.ConfigureAwait(false);
+        }
+
+        lock (Saved)
+        {
+            SaveCount++;
+            Writes.Add([.. connections]);
+            Saved.Clear();
+            Saved.AddRange(connections);
+        }
     }
 }
 

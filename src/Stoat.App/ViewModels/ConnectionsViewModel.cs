@@ -72,9 +72,19 @@ public sealed partial class ConnectionItemViewModel : ObservableObject
 }
 
 /// <summary>Saved connections from <see cref="IConnectionStore"/>: list, activate, add, edit and delete.</summary>
+/// <remarks>
+/// Saves run one at a time on the UI thread's context, newest list last, so an older list can never overwrite a newer
+/// one. If the saved list could not be read, nothing is written until it can be: the next save reads it again and keeps
+/// every saved connection this session did not delete.
+/// </remarks>
 public sealed partial class ConnectionsViewModel : ObservableObject
 {
     private readonly IConnectionStore _store;
+    private readonly HashSet<Guid> _deletedIds = [];
+    private bool _loadFailed;
+    private bool _saving;
+    private IReadOnlyList<ConnectionProfile>? _pendingSave;
+    private Task _saveLoop = Task.CompletedTask;
 
     public ConnectionsViewModel(IConnectionStore store)
     {
@@ -115,9 +125,12 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             {
                 Items.Add(new ConnectionItemViewModel(this, c));
             }
+
+            _loadFailed = false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException)
         {
+            _loadFailed = true;
             Error = "Could not read saved connections. " + Display.Failure(ex);
         }
         finally
@@ -181,22 +194,75 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             Activate(null);
         }
 
+        _deletedIds.Add(item.Connection.Id);
         RaiseCountChanged();
         await PersistAsync();
     }
 
-    private async Task PersistAsync()
+    /// <summary>Completes when every save requested so far has finished.</summary>
+    internal Task WhenSavedAsync() => _saveLoop;
+
+    // Called on the UI thread. Records the newest list and starts the save loop if it is not running; the returned task
+    // completes once a save at least as new as this list has finished.
+    private Task PersistAsync()
     {
-        Error = null;
-        var snapshot = Profiles;
+        _pendingSave = Profiles;
+        if (!_saving)
+        {
+            _saving = true;
+            _saveLoop = DrainSavesAsync();
+        }
+
+        return _saveLoop;
+    }
+
+    private async Task DrainSavesAsync()
+    {
         try
         {
-            await Task.Run(() => _store.SaveAsync(snapshot, CancellationToken.None));
+            while (_pendingSave is not null)
+            {
+                _pendingSave = null;
+                Error = null;
+                try
+                {
+                    if (_loadFailed)
+                    {
+                        var saved = await Task.Run(() => _store.LoadAsync(CancellationToken.None));
+                        KeepSaved(saved);
+                        _loadFailed = false;
+                    }
+
+                    var snapshot = Profiles;
+                    await Task.Run(() => _store.SaveAsync(snapshot, CancellationToken.None));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException)
+                {
+                    Error = _loadFailed
+                        ? "Could not read saved connections, so changes are kept for this session only and nothing was overwritten. " + Display.Failure(ex)
+                        : "Could not save connections. " + Display.Failure(ex);
+                }
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        finally
         {
-            Error = "Could not save connections. " + Display.Failure(ex);
+            _saving = false;
         }
+    }
+
+    // Adds back saved connections this session never saw (the first read failed), unless the user deleted them since.
+    private void KeepSaved(IReadOnlyList<ConnectionProfile> saved)
+    {
+        var known = Items.Select(i => i.Connection.Id).ToHashSet();
+        foreach (var connection in saved)
+        {
+            if (!known.Contains(connection.Id) && !_deletedIds.Contains(connection.Id))
+            {
+                Items.Add(new ConnectionItemViewModel(this, connection));
+            }
+        }
+
+        RaiseCountChanged();
     }
 
     private void RaiseCountChanged()
