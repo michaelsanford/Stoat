@@ -270,7 +270,8 @@ public sealed partial class QueryRunViewModel : ObservableObject
                 ?? ErrorStatement?.Text(Source).Split('\n')[0].TrimEnd('\r');
             if (!string.IsNullOrWhiteSpace(statementLine))
             {
-                lines.Add("Statement: " + statementLine.Trim());
+                // Copied text leaves the app (chat, tickets): mask anything credential-like, as history does.
+                lines.Add("Statement: " + Stoat.Core.Logging.Redactor.Redact(statementLine.Trim()));
             }
 
             return string.Join(Environment.NewLine, lines);
@@ -412,17 +413,19 @@ public sealed partial class QueryRunViewModel : ObservableObject
 
     /// <summary>The note for <see cref="RanSessionSet"/>, shown once per tab.</summary>
     public const string SessionSettingNote =
-        "Session settings from SET may not persist between runs: each run can use a different pooled connection. Run the SET together with the statements that need it.";
+        "Settings from SET stay on the pooled connection this run used, so later runs may or may not see them. Run the SET together with the statements that need it.";
 
     /// <summary>
-    /// A session-level <c>SET</c> completed outside an explicit transaction: not <c>SET LOCAL</c>, <c>SET TRANSACTION</c>
-    /// or <c>SET CONSTRAINTS</c>, which end with their transaction anyway.
+    /// A session-level <c>SET</c> took effect: not <c>SET LOCAL</c>, <c>SET TRANSACTION</c> or <c>SET CONSTRAINTS</c>,
+    /// which end with their transaction, and not one inside a transaction that was rolled back or is still open. A plain
+    /// <c>SET</c> inside a committed transaction lasts for the session, like one outside it.
     /// </summary>
     public bool RanSessionSet
     {
         get
         {
             var inTransaction = false;
+            var setInTransaction = false;
             for (var i = 0; i < Completed.Count && i < Statements.Count; i++)
             {
                 var statement = Statements[i];
@@ -430,12 +433,28 @@ public sealed partial class QueryRunViewModel : ObservableObject
                 {
                     case (StatementKind.Transaction, "BEGIN" or "START TRANSACTION"):
                         inTransaction = true;
+                        setInTransaction = false;
                         break;
-                    case (StatementKind.Transaction, "COMMIT" or "END" or "ROLLBACK" or "ABORT" or "PREPARE TRANSACTION"):
+                    case (StatementKind.Transaction, "COMMIT" or "END"):
+                        if (setInTransaction)
+                        {
+                            return true;
+                        }
+
                         inTransaction = false;
                         break;
-                    case (StatementKind.Session, "SET") when !inTransaction && IsSessionScoped(statement.Text(Source)):
-                        return true;
+                    case (StatementKind.Transaction, "ROLLBACK" or "ABORT" or "PREPARE TRANSACTION"):
+                        inTransaction = false;
+                        setInTransaction = false;
+                        break;
+                    case (StatementKind.Session, "SET") when IsSessionScoped(statement.Text(Source)):
+                        if (!inTransaction)
+                        {
+                            return true;
+                        }
+
+                        setInTransaction = true;
+                        break;
                     default:
                         break;
                 }

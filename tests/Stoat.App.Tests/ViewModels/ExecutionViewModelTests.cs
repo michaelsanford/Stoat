@@ -391,6 +391,21 @@ public sealed class ExecutionViewModelTests : IDisposable
     });
 
     [Fact]
+    public Task Copy_error_masks_credentials_in_the_statement_line() => OneThread.Run(async () =>
+    {
+        _h.Executors.Respond = _ => FakeQueryExecutorFactory.Fails(
+            new QueryError(0, "42710", "role \"x\" already exists", null, null, null, QueryErrorKind.Other));
+        await OpenTab("orders-dev", EnvironmentKind.Dev, "CREATE ROLE x LOGIN PASSWORD 'hunter2-secret'");
+        Execution.RunCommand.Execute(null);
+        await Finish();
+
+        await Execution.CopyErrorCommand.ExecuteAsync(null);
+
+        Assert.DoesNotContain("hunter2-secret", _h.Clipboard.Text, StringComparison.Ordinal);
+        Assert.Contains("Statement: CREATE ROLE x LOGIN PASSWORD", _h.Clipboard.Text, StringComparison.Ordinal);
+    });
+
+    [Fact]
     public Task A_fix_is_not_applied_once_the_text_has_changed() => OneThread.Run(async () =>
     {
         _h.Executors.Respond = _ => FakeQueryExecutorFactory.Fails(
@@ -517,7 +532,7 @@ public sealed class ExecutionViewModelTests : IDisposable
     [InlineData("SET LOCAL search_path = sales")]
     [InlineData("SET TRANSACTION READ ONLY")]
     [InlineData("SET CONSTRAINTS ALL DEFERRED")]
-    [InlineData("BEGIN; SET search_path = sales; SELECT 1; COMMIT;")]
+    [InlineData("BEGIN; SET search_path = sales; SELECT 1; ROLLBACK;")]
     [InlineData("RESET search_path")]
     [InlineData("SELECT set_config('search_path', 'sales', true)")]
     public Task Transaction_scoped_settings_get_no_note(string sql) => OneThread.Run(async () =>
@@ -533,10 +548,11 @@ public sealed class ExecutionViewModelTests : IDisposable
         Assert.DoesNotContain(tab.Run.Outcomes, o => o.Text == QueryRunViewModel.SessionSettingNote);
     });
 
-    [Fact]
-    public Task A_set_after_a_committed_transaction_gets_the_note() => OneThread.Run(async () =>
+    [Theory]
+    [InlineData("BEGIN; SELECT 1; COMMIT; SET search_path = sales;")]
+    [InlineData("BEGIN; SET search_path = sales; SELECT 1; COMMIT;")]
+    public Task A_set_that_lasts_for_the_session_gets_the_note(string sql) => OneThread.Run(async () =>
     {
-        const string sql = "BEGIN; SELECT 1; COMMIT; SET search_path = sales;";
         var tab = await OpenTab("orders-dev", EnvironmentKind.Dev, sql);
         tab.SelectionStart = 0;
         tab.SelectionLength = sql.Length;

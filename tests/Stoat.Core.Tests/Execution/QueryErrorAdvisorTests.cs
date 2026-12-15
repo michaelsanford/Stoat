@@ -380,8 +380,9 @@ public sealed class QueryErrorAdvisorTests
     [Theory]
     [InlineData("08006", QueryErrorKind.Connection, "The connection to the cluster broke.")]
     [InlineData("08P01", QueryErrorKind.Connection, "The connection to the cluster broke.")]
-    [InlineData("53200", QueryErrorKind.Other, "The server ran short of a resource")]
-    [InlineData("53300", QueryErrorKind.Other, "The server ran short of a resource")]
+    [InlineData("53200", QueryErrorKind.Limit, "The server ran short of a resource")]
+    [InlineData("53300", QueryErrorKind.Limit, "The server ran short of a resource")]
+    [InlineData("53100", QueryErrorKind.Other, "The server ran short of a resource")]
     public void Connection_and_resource_errors_offer_retry(string state, QueryErrorKind kind, string hint)
     {
         var advice = QueryErrorAdvisor.Advise(Error(kind, state, "failed"), "SELECT 1", null);

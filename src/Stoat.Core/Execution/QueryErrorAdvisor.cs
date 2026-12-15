@@ -147,7 +147,8 @@ public static partial class QueryErrorAdvisor
             return ("This connection is read-only. Edit the connection to allow writes.", [new ErrorFix(FixKind.EditConnection, "Edit connection")], false);
         }
 
-        if (e.Kind == QueryErrorKind.Limit || LooksLikeRowLimit(message))
+        // The mapper files 53xxx (insufficient resources) under Limit too; those get their own class hint below.
+        if ((e.Kind == QueryErrorKind.Limit && !state.StartsWith("53", StringComparison.Ordinal)) || LooksLikeRowLimit(message))
         {
             return (
                 "Aurora DSQL limits how many rows one transaction may modify. Split the work into batches, for example by primary key range.",

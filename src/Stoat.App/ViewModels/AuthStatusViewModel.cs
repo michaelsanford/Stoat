@@ -332,10 +332,13 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
     /// <summary>Recomputes the countdown; called once per second while a token is live.</summary>
     public void Tick() => Refresh();
 
-    /// <summary>"Refresh now" / "Reconnect": regenerates the token now.</summary>
+    /// <summary>
+    /// "Refresh now" / "Reconnect": regenerates the token now. Does nothing while an SSO sign-in is in progress, which
+    /// it would otherwise cancel (a Refresh token fix on a results tab can be clicked then).
+    /// </summary>
     [RelayCommand]
     public Task RefreshNow() =>
-        _session is { } session ? RunActionAsync(async ct => await session.RefreshNowAsync(ct)) : Task.CompletedTask;
+        _session is { } session && !IsSigningIn ? RunActionAsync(async ct => await session.RefreshNowAsync(ct)) : Task.CompletedTask;
 
     /// <summary>
     /// Shows the SSO banner for <paramref name="profileName"/>, whose clusters could not be listed because its SSO
@@ -685,8 +688,15 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
     {
         if (_action is { } cts)
         {
-            cts.Cancel();
             _action = null;
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The action already finished: its reset is queued on the UI thread but has not run yet.
+            }
         }
 
         IsBusy = false;
