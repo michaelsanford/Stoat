@@ -225,10 +225,10 @@ sso_region    = <span class="st">ca-central-1</span>
 sso_session    = <span class="st">work</span>
 sso_account_id = <span class="nu">111122223333</span>
 sso_role_name  = <span class="st">DataAdmin</span></pre>
-        <div data-i18n-attr="aria-label:dx.ssoLabel" class="panel banner" role="img" aria-label="Banner: SSO session expired for profile data-admin, with the device code WDQX-HTKR and buttons to copy the code, open the page again or cancel.">
+        <div data-i18n-attr="aria-label:dx.ssoLabel" class="panel banner" role="img" aria-label="Banner: signing in with AWS SSO for profile data-admin, with the device code WDQX-HTKR and buttons to open the browser or cancel.">
           <span class="dot warn dot-top" aria-hidden="true"></span>
-          <div aria-hidden="true"><span class="em">SSO session expired for <code>data-admin</code>.</span> Enter this code in the page that opened:<div class="code-box">WDQX-HTKR</div></div>
-          <div class="acts" aria-hidden="true"><span class="mini p">Copy code</span><span class="mini">Open page again</span><span class="mini">Cancel</span></div>
+          <div aria-hidden="true"><span class="em">Signing in with AWS SSO</span> Complete sign-in in your browser for <code>data-admin</code>. Enter code<div class="code-box">WDQX-HTKR</div></div>
+          <div class="acts" aria-hidden="true"><span class="mini p">Open browser</span><span class="mini">Cancel</span></div>
         </div>
         <figcaption data-i18n="dx.cap1" class="fig-cap">Profiles come from <code>~/.aws</code>. Expired SSO sessions are renewed from a banner above the status bar; open tabs and results are kept.</figcaption>
       </figure>
@@ -310,7 +310,7 @@ Harbour Analytics,265,64118.72,2026-12-04T22:17:40-05:00</pre>
       <h2 data-i18n="env.h2">Environments</h2>
       <p data-i18n="env.intro">Each saved connection is DEV, STG or PROD, shown as a badge and as the colour of its tab's top edge.</p>
       <ul class="feat">
-        <li data-i18n="env.l1">PROD sessions are read-only by default. Writes, and statements that would make the session read-write, are refused before they are sent.</li>
+        <li data-i18n="env.l1">PROD sessions are read-only by default. Writes, and statements that would make the session read-write, are refused before they are sent. Read-only connections also run inside a read-only transaction, so the server enforces it too.</li>
         <li data-i18n="env.l2">On PROD, and on any connection set to confirm writes, DML and DDL run only after the connection name is typed.</li>
       </ul>
     </div>
@@ -347,7 +347,7 @@ Harbour Analytics,265,64118.72,2026-12-04T22:17:40-05:00</pre>
       <thead><tr><th data-i18n="sec.thData">Data</th><th data-i18n="sec.thContents">Contents</th><th data-i18n="sec.thLocation">Location</th></tr></thead>
       <tbody>
         <tr><td data-i18n="sec.r1h">Settings</td><td data-i18n="sec.r1">Connection metadata (name, environment, profile, region, cluster, role, token lifetime, read-only) and preferences.</td><td><div class="loc"><span>Windows</span><code>%APPDATA%\Stoat</code><span>macOS</span><code>~/Library/Application Support/Stoat</code><span>Linux</span><code>$XDG_CONFIG_HOME/stoat</code></div></td></tr>
-        <tr><td data-i18n="sec.r2h">History</td><td data-i18n="sec.r2">Last 500 runs per connection: statement text with credential-like values masked, outcome, time, row count. No result data. Clearable.</td><td><div class="loc"><span>Windows</span><code>%LOCALAPPDATA%\Stoat\History</code><span>macOS</span><code>~/Library/Application Support/Stoat/History</code><span>Linux</span><code>$XDG_DATA_HOME/stoat/history</code></div></td></tr>
+        <tr><td data-i18n="sec.r2h">History</td><td data-i18n="sec.r2">Last 500 runs per connection: statement text with credential-like values masked, outcome, time, row count. No result data. Clearable, and it can be turned off. PROD history is not saved by default.</td><td><div class="loc"><span>Windows</span><code>%LOCALAPPDATA%\Stoat\History</code><span>macOS</span><code>~/Library/Application Support/Stoat/History</code><span>Linux</span><code>$XDG_DATA_HOME/stoat/history</code></div></td></tr>
         <tr><td data-i18n="sec.r3h">Logs</td><td data-i18n="sec.r3">Structured JSON lines. No SQL text or result data at info level; credential-like values redacted.</td><td><div class="loc"><span>Windows</span><code>%LOCALAPPDATA%\Stoat\Logs</code><span>macOS</span><code>~/Library/Logs/Stoat</code><span>Linux</span><code>$XDG_STATE_HOME/stoat/logs</code></div></td></tr>
         <tr><td data-i18n="sec.r4h">Crash reports</td><td data-i18n="sec.r4">Version, OS, exception types, error codes (SQLSTATE, AWS) and stack frames. No SQL, results, credentials, host names, profile names or account ids. Newest 10 kept; never sent automatically.</td><td data-i18n="sec.r4loc"><code>crashes</code> inside the log folder</td></tr>
         <tr><td data-i18n="sec.r5h">Never</td><td data-i18n="sec.r5">Access keys, session tokens, DSQL auth tokens, query results (other than files you export).</td><td></td></tr>
