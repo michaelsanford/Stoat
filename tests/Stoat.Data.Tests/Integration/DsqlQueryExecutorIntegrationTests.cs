@@ -298,6 +298,83 @@ public sealed class DsqlQueryExecutorIntegrationTests
     }
 
     [Fact]
+    public async Task ServerRefusesMultiStatementTextOnAWritableConnection()
+    {
+        await using var executor = Create(Connection(readOnly: false));
+
+        // With Npgsql's SQL rewriting off, text holding two statements reaches the server as one extended-protocol
+        // command, which PostgreSQL refuses: nothing the splitter missed can run as a second statement.
+        QueryBatchResult? result = null;
+        var refusedLocally = false;
+        try
+        {
+            result = await Run(executor, "SELECT 1; SELECT 2");
+        }
+        catch (ArgumentException)
+        {
+            refusedLocally = true;
+        }
+
+        if (result is not null)
+        {
+            Dump(result);
+            Assert.Empty(result.Completed);
+            Assert.Equal("42601", result.Error?.SqlState);
+        }
+
+        Write($"refused locally: {refusedLocally}");
+        var after = await Run(executor, "SELECT 1");
+        Assert.True(after.Succeeded, after.Error?.Message);
+    }
+
+    [Fact]
+    public async Task QuotedSetConfigCannotMakeAReadOnlyConnectionWrite()
+    {
+        var table = "stoat_it_ro_" + Guid.NewGuid().ToString("N")[..8];
+        await using var executor = Create(Connection(readOnly: true));
+        try
+        {
+            // Evades the name checks; the read-only transaction wrapper is what stops it mattering.
+            var escape = await Run(executor, "SELECT \"set_config\"('default_transaction_' || 'read_only', 'off', false)");
+            Dump(escape);
+
+            var write = await Run(executor, $"CREATE TABLE {table} (id int PRIMARY KEY)");
+            Dump(write);
+            Assert.Empty(write.Completed);
+            Assert.Equal("25006", write.Error?.SqlState);
+        }
+        finally
+        {
+            await using var cleanup = Create(Connection(readOnly: false));
+            await Run(cleanup, $"DROP TABLE IF EXISTS {table}");
+        }
+    }
+
+    [Fact]
+    public async Task ReadOnlyTransactionRequestOnAWritableConnectionReportsTheWrite()
+    {
+        var table = "stoat_it_rt_" + Guid.NewGuid().ToString("N")[..8];
+        await using var executor = Create(Connection(readOnly: false));
+        try
+        {
+            var read = await executor.ExecuteAsync(new QueryRequest(["SELECT 1"], ReadOnlyTransaction: true), Ct);
+            Assert.True(read.Succeeded, read.Error?.Message);
+
+            var write = await executor.ExecuteAsync(new QueryRequest([$"CREATE TABLE {table} (id int PRIMARY KEY)"], ReadOnlyTransaction: true), Ct);
+            Dump(write);
+            Assert.Empty(write.Completed);
+            Assert.Equal("25006", write.Error?.SqlState);
+
+            var exists = await Run(executor, $"SELECT count(*) FROM pg_class WHERE relname = '{table}'");
+            Assert.Equal(0L, Assert.Single(exists.Completed[0].Rows)[0]);
+        }
+        finally
+        {
+            await Run(executor, $"DROP TABLE IF EXISTS {table}");
+        }
+    }
+
+    [Fact]
     public async Task ExplainErrorRollbackLeavesPoolClean()
     {
         await using var executor = Create(Connection(readOnly: true));

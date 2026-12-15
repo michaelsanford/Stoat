@@ -151,6 +151,27 @@ public sealed class DsqlClusterIntegrationTests
         await ProbeResetAsync("read-only", roConnection, resolver);
     }
 
+    [Fact]
+    public async Task ServerRefusesMultiStatementTextWithRewritingOff()
+    {
+        var profile = Connection(readOnly: false);
+        var settings = DsqlDataSourceFactory.CreateSettings(profile, pooling: false);
+        Assert.True(NpgsqlSwitches.SqlRewritingDisabled);
+        await using var session = new DirectTokenSession(profile, Tokens(Resolver()));
+        var builder = new NpgsqlDataSourceBuilder(settings.ConnectionString);
+        builder.UsePasswordProvider(
+            _ => throw new NotSupportedException(),
+            async (_, ct) => (await session.GetTokenAsync(ct)).Value);
+        await using var ds = builder.Build();
+        await using var db = await ds.OpenConnectionAsync(Ct);
+
+        // What the executor would send if the splitter ever missed a semicolon: Npgsql no longer splits it, and the
+        // server refuses more than one statement in an extended-protocol command.
+        await using var command = new NpgsqlCommand("SELECT 1; SELECT 2", db);
+        var refused = await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync(Ct));
+        Assert.Equal("42601", refused.SqlState);
+    }
+
     private static async Task ProbeResetAsync(string label, ConnectionProfile profile, AwsCredentialResolver resolver)
     {
         var settings = DsqlDataSourceFactory.CreateSettings(profile, pooling: true);
