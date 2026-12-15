@@ -145,6 +145,41 @@ public sealed class ExplorerViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_f2_and_shift_enter_act_on_the_selected_row()
+    {
+        await StartAsync(activate: false);
+        var edited = new List<Guid>();
+        _h.Main.Connections.EditRequested += (_, c) => edited.Add(c.Id);
+
+        Explorer.Selected = Explorer.Rows[0];
+        Assert.True(Explorer.EditSelected());
+        Assert.Single(edited);
+
+        Assert.True(Explorer.DeleteSelected());
+        var item = ((ConnectionRow)Explorer.Rows[0]).Item;
+        Assert.True(item.IsConfirmingDelete);
+        Assert.False(Explorer.DeleteSelected()); // Already asking: Delete never confirms by itself.
+        Assert.Equal(2, _h.Main.Connections.Items.Count);
+
+        Assert.False(Explorer.ToggleSelectedDetails()); // Not an error row.
+    }
+
+    [Fact]
+    public async Task Shift_enter_toggles_error_details()
+    {
+        await StartAsync();
+        Explorer.Expand(Explorer.Rows.OfType<SchemaRow>().First(s => s.Name == "audit"));
+        await _ui.UntilAsync(() => Explorer.Rows.OfType<ExplorerErrorRow>().Any());
+        var error = Explorer.Rows.OfType<ExplorerErrorRow>().Single();
+
+        Explorer.Selected = error;
+        Assert.False(Explorer.DeleteSelected());
+        Assert.False(Explorer.EditSelected());
+        Assert.True(Explorer.ToggleSelectedDetails());
+        Assert.True(error.IsDetailsOpen);
+    }
+
+    [Fact]
     public async Task Retry_loads_a_failed_node_again()
     {
         await StartAsync();

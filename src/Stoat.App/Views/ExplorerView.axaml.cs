@@ -107,8 +107,19 @@ public partial class ExplorerView : UserControl
 
     private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_vm is null || e.KeyModifiers != KeyModifiers.None || e.Source is Button or TextBox
+        if (_vm is null || e.Source is Button or TextBox
             || e.Source is Visual v && v.FindAncestorOfType<SelectableTextBlock>(includeSelf: true) is not null)
+        {
+            return;
+        }
+
+        if (e is { Key: Key.Enter, KeyModifiers: KeyModifiers.Shift })
+        {
+            e.Handled = _vm.ToggleSelectedDetails();
+            return;
+        }
+
+        if (e.KeyModifiers != KeyModifiers.None)
         {
             return;
         }
@@ -135,6 +146,20 @@ public partial class ExplorerView : UserControl
                 break;
             case Key.Enter:
                 _vm.Activate(null);
+                break;
+            case Key.Delete:
+                if (!_vm.DeleteSelected())
+                {
+                    return;
+                }
+
+                break;
+            case Key.F2:
+                if (!_vm.EditSelected())
+                {
+                    return;
+                }
+
                 break;
             default:
                 return;

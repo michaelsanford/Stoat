@@ -348,6 +348,42 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Delete: asks, inline, to delete the selected connection. Other rows ignore it.</summary>
+    public bool DeleteSelected()
+    {
+        if (Selected is ConnectionRow { Item.IsConfirmingDelete: false } row)
+        {
+            row.Item.RequestDeleteCommand.Execute(null);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>F2: opens the selected connection in the editor.</summary>
+    public bool EditSelected()
+    {
+        if (Selected is ConnectionRow row)
+        {
+            row.Item.EditCommand.Execute(null);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Shift+Enter: shows or hides the details of the selected error row.</summary>
+    public bool ToggleSelectedDetails()
+    {
+        if (Selected is ExplorerErrorRow row)
+        {
+            ToggleDetails(row);
+            return true;
+        }
+
+        return false;
+    }
+
     public void Dispose()
     {
         _disposed = true;
