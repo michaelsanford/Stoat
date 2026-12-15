@@ -106,7 +106,7 @@ public sealed class AuthStatusViewModelTests : IDisposable
         Assert.True(vm.ShowSignIn);
         Assert.True(vm.CanStartSignIn);
         Assert.Equal("aws sso login --profile acme-prod", vm.CliCommand);
-        Assert.Equal("Signed out", vm.TokenText);
+        Assert.Equal("SSO session expired", vm.TokenText);
         Assert.True(vm.IsTokenError);
     }
 
@@ -230,7 +230,7 @@ public sealed class AuthStatusViewModelTests : IDisposable
         Assert.Equal(BannerKind.Error, vm.Banner);
         Assert.Equal("SSO session expired", vm.BannerLead);
         Assert.True(vm.CanStartSignIn);
-        Assert.Equal("Signed out", vm.TokenText);
+        Assert.Equal("SSO session expired", vm.TokenText);
         Assert.Equal(0, _session.RefreshCount);
     }
 

@@ -123,7 +123,7 @@ public sealed class DsqlConnectionTester : IConnectionTester
         if (chain.OfType<SocketException>().FirstOrDefault() is { } socket)
         {
             return socket.SocketErrorCode is SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain
-                ? Fail(CodeHostNotFound, $"Host {connection.Host} was not found.", "Check the cluster id and region.")
+                ? Fail(CodeHostNotFound, $"Host {connection.Host} was not found.", "Check the cluster ID and region.")
                 : Fail(socket.SocketErrorCode.ToString(), $"Could not reach {connection.Host}:{DsqlDataSourceFactory.Port} ({socket.SocketErrorCode}).", "Check your network, VPN, proxy or firewall for outbound port 5432.");
         }
 

@@ -157,8 +157,8 @@
           </Grid>
           <TextBox x:Name="ManualClusterBox" Classes="st mono" Classes.invalid="{Binding HasClusterError}"
                    IsVisible="{Binding IsManualCluster}" Text="{Binding ManualClusterId}"
-                   PlaceholderText="Cluster identifier"
-                   AutomationProperties.Name="Cluster identifier"
+                   PlaceholderText="Cluster ID"
+                   AutomationProperties.Name="Cluster ID"
                    AutomationProperties.HelpText="{Binding ClusterError}" />
           <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasClusterLoadError}">
             <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />

@@ -161,7 +161,7 @@ public sealed class ProfileVisibilityAndSignInTests : IDisposable
         Assert.Equal("acme-prod", vm.SignInProfile);
         var message = Assert.Single(vm.Rows.OfType<MessageRow>());
         Assert.True(message.IsError);
-        Assert.Equal("AWS SSO session expired. Sign in from the bar at the bottom of the window.", message.Text);
+        Assert.Equal("SSO session expired. Sign in from the bar at the bottom of the window.", message.Text);
 
         vm.RetryClusters();
         await vm.ClusterLoadTask;
@@ -229,7 +229,7 @@ public sealed class ProfileVisibilityAndSignInTests : IDisposable
         Assert.True(main.Auth.CanStartSignIn);
         var switcherError = Assert.Single(main.Profiles.Rows.OfType<MessageRow>());
         Assert.True(switcherError.IsError);
-        Assert.Equal("AWS SSO session expired. Sign in from the bar at the bottom of the window.", switcherError.Text);
+        Assert.Equal("SSO session expired. Sign in from the bar at the bottom of the window.", switcherError.Text);
         Assert.Single(_h.Sso.Profiles);
 
         main.Profiles.SelectProfile(_h.Aws.Current.Find("acme-staging")!);

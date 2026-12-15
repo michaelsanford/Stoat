@@ -100,13 +100,13 @@ public sealed class ConnectionValidatorTests
     [InlineData("abc_def")]
     public void Malformed_cluster_ids_fail(string id)
     {
-        AssertSingle(Valid with { ClusterId = id }, nameof(ConnectionProfile.ClusterId), "Cluster id must use lowercase letters, digits and hyphens");
+        AssertSingle(Valid with { ClusterId = id }, nameof(ConnectionProfile.ClusterId), "Cluster ID must use lowercase letters, digits and hyphens");
     }
 
     [Fact]
     public void Cluster_id_is_required()
     {
-        AssertSingle(Valid with { ClusterId = "" }, nameof(ConnectionProfile.ClusterId), "Cluster id is required");
+        AssertSingle(Valid with { ClusterId = "" }, nameof(ConnectionProfile.ClusterId), "Cluster ID is required");
     }
 
     [Theory]

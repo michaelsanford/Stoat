@@ -70,11 +70,11 @@ public static partial class ConnectionValidator
 
         if (string.IsNullOrWhiteSpace(connection.ClusterId))
         {
-            errors.Add(new(nameof(ConnectionProfile.ClusterId), "Cluster id is required"));
+            errors.Add(new(nameof(ConnectionProfile.ClusterId), "Cluster ID is required"));
         }
         else if (!ClusterIdPattern().IsMatch(connection.ClusterId))
         {
-            errors.Add(new(nameof(ConnectionProfile.ClusterId), "Cluster id must use lowercase letters, digits and hyphens"));
+            errors.Add(new(nameof(ConnectionProfile.ClusterId), "Cluster ID must use lowercase letters, digits and hyphens"));
         }
 
         if (!string.IsNullOrWhiteSpace(connection.Endpoint))

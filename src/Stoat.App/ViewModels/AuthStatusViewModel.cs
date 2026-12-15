@@ -102,7 +102,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string Remaining { get; private set; } = string.Empty;
 
-    /// <summary>"Token 12:41", "Refreshing", "Token expired", "Signed out"; empty with no token.</summary>
+    /// <summary>"Token 12:41", "Refreshing", "Token expired", "SSO session expired"; empty with no token.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TokenAutomationName))]
     public partial string TokenText { get; private set; } = string.Empty;
@@ -497,7 +497,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
                 TokenState.Valid or TokenState.Expiring => Remaining.Length > 0 ? "Token " + Remaining : "Token",
                 TokenState.Refreshing => "Refreshing",
                 TokenState.Expired => "Token expired",
-                TokenState.SsoExpired => "Signed out",
+                TokenState.SsoExpired => "SSO session expired",
                 _ => string.Empty,
             };
 

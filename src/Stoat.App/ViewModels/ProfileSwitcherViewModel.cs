@@ -557,7 +557,7 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
             else if (IsSsoExpired)
             {
                 // The full error, the sign-in button and the CLI command are in the auth bar at the bottom.
-                rows.Add(new MessageRow(SwitcherMessageKind.Error, "AWS SSO session expired. Sign in from the bar at the bottom of the window."));
+                rows.Add(new MessageRow(SwitcherMessageKind.Error, "SSO session expired. Sign in from the bar at the bottom of the window."));
             }
             else if (_clusterFailure is not null)
             {

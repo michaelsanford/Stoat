@@ -149,7 +149,7 @@ public sealed class DsqlConnectionTesterTests
         var result = await Tester().TestAsync(Profiles.Create(), null, Ct);
 
         Assert.Equal(DsqlConnectionTester.CodeHostNotFound, result.Code);
-        Assert.Equal("Check the cluster id and region.", result.Hint);
+        Assert.Equal("Check the cluster ID and region.", result.Hint);
     }
 
     [Fact]
