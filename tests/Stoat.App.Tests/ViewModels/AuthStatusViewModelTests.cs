@@ -277,6 +277,9 @@ public sealed class AuthStatusViewModelTests : IDisposable
         await vm.CopyCliCommandAsync();
         Assert.Equal("aws sso login --profile acme-prod", _h.Clipboard.Text);
         Assert.Equal("Copied", vm.CopyLabel);
+
+        _h.Time.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal("Copy", vm.CopyLabel);
     }
 
     [Fact]

@@ -7,6 +7,8 @@ namespace Stoat.App.Tests.ViewModels;
 /// <summary>Sorting, paging, selection, the JSON inspector, copying and export.</summary>
 public sealed class ResultSetViewModelTests
 {
+    private static readonly TimeSpan TransientTextLifetime = TimeSpan.FromSeconds(2);
+
     private static readonly ResultColumn[] Columns =
     [
         new("id", "bigint", ResultValueKind.Number),
@@ -14,13 +16,13 @@ public sealed class ResultSetViewModelTests
         new("meta", "jsonb", ResultValueKind.Json),
     ];
 
-    private static ResultSetViewModel Create(int rows, FakeExportSaver? exports = null, FakeClipboard? clipboard = null)
+    private static ResultSetViewModel Create(int rows, FakeExportSaver? exports = null, FakeClipboard? clipboard = null, TimeProvider? time = null)
     {
         var data = Enumerable.Range(1, rows)
             .Select(i => new object?[] { (long)i, i % 3 == 0 ? null : $"s{rows - i:D3}", i == 2 ? "{\"a\":1,\"b\":[1,2]}" : null })
             .ToList();
         var result = new StatementResult(0, Columns, data, $"SELECT {rows}", null, false, TimeSpan.FromMilliseconds(142), []);
-        return new ResultSetViewModel(result, exports, clipboard, "orders");
+        return new ResultSetViewModel(result, exports, clipboard, "orders", time);
     }
 
     [Fact]
@@ -130,6 +132,52 @@ public sealed class ResultSetViewModelTests
         await vm.CopyCellCommand.ExecuteAsync(null);
 
         Assert.Equal("s001", clipboard.Text);
+    }
+
+    [Fact]
+    public async Task A_copy_says_Copied_for_a_moment()
+    {
+        var time = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        var vm = Create(3, clipboard: new FakeClipboard(), time: time);
+        vm.Select(1, 1);
+
+        await vm.CopyCellCommand.ExecuteAsync(null);
+        Assert.Equal("Copied", vm.ExportStatus);
+
+        time.Advance(TransientTextLifetime);
+        Assert.Null(vm.ExportStatus);
+    }
+
+    [Fact]
+    public async Task Export_shows_a_busy_state_and_turns_the_buttons_off_while_writing()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var saver = new FakeExportSaver { Gate = gate };
+        var vm = Create(3, saver);
+
+        var export = vm.ExportCsvCommand.ExecuteAsync(null);
+        Assert.True(vm.IsExporting);
+        Assert.Equal("Exporting…", vm.ExportStatus);
+        Assert.False(vm.ExportCsvCommand.CanExecute(null));
+        Assert.False(vm.ExportJsonCommand.CanExecute(null));
+        Assert.False(vm.ExportMarkdownCommand.CanExecute(null));
+
+        gate.SetResult();
+        await export;
+        Assert.False(vm.IsExporting);
+        Assert.StartsWith("Exported 3 rows", vm.ExportStatus, StringComparison.Ordinal);
+        Assert.True(vm.ExportJsonCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task A_cancelled_export_clears_the_busy_text()
+    {
+        var vm = Create(3, new FakeExportSaver { NextPath = null });
+
+        await vm.ExportCsvCommand.ExecuteAsync(null);
+
+        Assert.False(vm.IsExporting);
+        Assert.Null(vm.ExportStatus);
     }
 
     [Fact]

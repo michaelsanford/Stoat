@@ -91,11 +91,19 @@ internal sealed class FakeExportSaver : IExportSaver
 
     public string? NextPath { get; set; } = "C:/acme/results.csv";
 
+    /// <summary>When set, an export waits for it before writing.</summary>
+    public TaskCompletionSource? Gate { get; set; }
+
     public async Task<string?> ExportAsync(string suggestedName, string extension, Func<TextWriter, Task> write)
     {
         if (NextPath is null)
         {
             return null;
+        }
+
+        if (Gate is { } gate)
+        {
+            await gate.Task;
         }
 
         using var writer = new StringWriter();

@@ -19,16 +19,19 @@ public sealed partial class ResultSetViewModel : ObservableObject
     private readonly IExportSaver? _exports;
     private readonly ITextClipboard? _clipboard;
     private readonly string _exportName;
+    private readonly TimeProvider _time;
+    private int _statusGeneration;
     private int[] _order;
     private (int RowIndex, int Column, string? Text, IReadOnlyList<string> Lines) _inspectorCache = (-1, -1, null, []);
 
-    public ResultSetViewModel(StatementResult result, IExportSaver? exports = null, ITextClipboard? clipboard = null, string exportName = "results")
+    public ResultSetViewModel(StatementResult result, IExportSaver? exports = null, ITextClipboard? clipboard = null, string exportName = "results", TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         Result = result;
         _exports = exports;
         _clipboard = clipboard;
         _exportName = exportName;
+        _time = time ?? TimeProvider.System;
         _order = Enumerable.Range(0, result.Rows.Count).ToArray();
     }
 
@@ -112,6 +115,13 @@ public sealed partial class ResultSetViewModel : ObservableObject
     /// <summary>"Exported 137 rows as CSV to …", or why not.</summary>
     [ObservableProperty]
     public partial string? ExportStatus { get; private set; }
+
+    /// <summary>A file is being written: the export buttons are off until it is done.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ExportCsvCommand), nameof(ExportJsonCommand), nameof(ExportMarkdownCommand))]
+    public partial bool IsExporting { get; private set; }
+
+    private bool CanExport => !IsExporting;
 
     /// <summary>The row at <paramref name="sortedIndex"/> in the current sort order.</summary>
     public object?[] RowAt(int sortedIndex) => Result.Rows[_order[sortedIndex]];
@@ -251,26 +261,30 @@ public sealed partial class ResultSetViewModel : ObservableObject
         if (HasSelection && _clipboard is not null)
         {
             var column = Columns[SelectedColumn];
-            if (!await _clipboard.SetTextAsync(ResultValueFormatter.Plain(RowAt(SelectedRow)[SelectedColumn], column.Kind)))
+            if (await _clipboard.SetTextAsync(ResultValueFormatter.Plain(RowAt(SelectedRow)[SelectedColumn], column.Kind)))
+            {
+                ShowTransientStatus("Copied");
+            }
+            else
             {
                 ExportStatus = "Could not copy the value. Another program may be using the clipboard; try again.";
             }
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanExport))]
     public Task ExportCsvAsync() => ExportAsync(ExportFormat.Csv);
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanExport))]
     public Task ExportJsonAsync() => ExportAsync(ExportFormat.Json);
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanExport))]
     public Task ExportMarkdownAsync() => ExportAsync(ExportFormat.Markdown);
 
     /// <summary>Writes every row, in the current sort order, to a file the user picks.</summary>
     public async Task ExportAsync(ExportFormat format)
     {
-        if (_exports is null)
+        if (_exports is null || IsExporting)
         {
             return;
         }
@@ -287,6 +301,9 @@ public sealed partial class ResultSetViewModel : ObservableObject
             rows[i] = Result.Rows[_order[i]];
         }
 
+        IsExporting = true;
+        _statusGeneration++;
+        ExportStatus = "Exporting…";
         try
         {
             var path = await _exports.ExportAsync(
@@ -297,7 +314,11 @@ public sealed partial class ResultSetViewModel : ObservableObject
                     ResultExport.Write(writer, format, Columns, rows);
                     return Task.CompletedTask;
                 });
-            if (path is not null)
+            if (path is null)
+            {
+                ExportStatus = null; // Cancelled in the file picker.
+            }
+            else
             {
                 ExportStatus = $"Exported {rows.Length.ToString("N0", Canada)} {(rows.Length == 1 ? "row" : "rows")} as {name} to {path}";
             }
@@ -306,6 +327,27 @@ public sealed partial class ResultSetViewModel : ObservableObject
         {
             ExportStatus = "Could not export. " + Display.Failure(ex);
         }
+        finally
+        {
+            IsExporting = false;
+            if (ExportStatus == "Exporting…")
+            {
+                ExportStatus = null;
+            }
+        }
+    }
+
+    private void ShowTransientStatus(string text)
+    {
+        var generation = ++_statusGeneration;
+        ExportStatus = text;
+        _ = TransientText.RevertAfterAsync(_time, () =>
+        {
+            if (generation == _statusGeneration)
+            {
+                ExportStatus = null;
+            }
+        });
     }
 
     partial void OnPageSizeChanged(int value)
