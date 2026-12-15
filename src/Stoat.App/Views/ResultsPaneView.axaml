@@ -19,8 +19,8 @@
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Border.grid-footer Button.st">
-      <Setter Property="Height" Value="18" />
-      <Setter Property="MinHeight" Value="18" />
+      <Setter Property="Height" Value="{StaticResource BarH}" />
+      <Setter Property="MinHeight" Value="{StaticResource BarH}" />
       <Setter Property="FontSize" Value="{StaticResource CodeMetaFontSize}" />
       <Setter Property="Padding" Value="6,0" />
     </Style>
@@ -112,7 +112,7 @@
               <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
                   <TextBlock Text="Rows" />
-                  <ComboBox x:Name="PageSizeBox" Classes="st" Height="18" MinHeight="18" FontSize="{StaticResource CodeMetaFontSize}" Padding="4,0"
+                  <ComboBox x:Name="PageSizeBox" Classes="st" Height="{StaticResource BarH}" MinHeight="{StaticResource BarH}" FontSize="{StaticResource CodeMetaFontSize}" Padding="4,0"
                             ItemsSource="{x:Static vm:ResultSetViewModel.PageSizes}" SelectedItem="{Binding PageSize}"
                             AutomationProperties.Name="Rows per page" />
                   <Button Classes="st icon ghost small" Command="{Binding PreviousPageCommand}" AutomationProperties.Name="Previous page" Content="‹" />

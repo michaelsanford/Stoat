@@ -20,7 +20,7 @@
     </Style>
     <Style Selector="TextBlock.glyph">
       <Setter Property="FontFamily" Value="{StaticResource FontMono}" />
-      <Setter Property="FontSize" Value="10" />
+      <Setter Property="FontSize" Value="{StaticResource CodeMetaFontSize}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -112,14 +112,14 @@
                                  Classes.schema="{Binding IsSchema}"
                                  Text="{Binding Glyph}" />
                       <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                 FontFamily="{StaticResource FontMono}" FontSize="12"
+                                 FontFamily="{StaticResource FontMono}" FontSize="{DynamicResource CodeEditorFontSize}"
                                  Foreground="{DynamicResource TextPrimaryBrush}">
                         <Run Text="{Binding LabelBefore}" />
                         <Run Text="{Binding LabelMatch}" FontWeight="SemiBold" Foreground="{DynamicResource TextEmphasisBrush}" />
                         <Run Text="{Binding LabelAfter}" />
                       </TextBlock>
                       <TextBlock Grid.Column="2" VerticalAlignment="Center"
-                                 FontFamily="{StaticResource FontMono}" FontSize="11"
+                                 FontFamily="{StaticResource FontMono}" FontSize="{StaticResource CodeMetaFontSize}"
                                  Foreground="{DynamicResource TextMutedBrush}" Text="{Binding Detail}" />
                     </Grid>
                   </Border>
@@ -133,11 +133,11 @@
                        Foreground="{DynamicResource TextMutedBrush}" Text="{Binding Completion.Doc}" />
           </Border>
 
-          <Border Classes="ac-rule" Height="22" Padding="8,0" IsVisible="{Binding Completion.HasItems}">
+          <Border Classes="ac-rule" Height="{StaticResource RowTree}" Padding="8,0" IsVisible="{Binding Completion.HasItems}">
             <DockPanel>
               <DockPanel.Styles>
                 <Style Selector="TextBlock">
-                  <Setter Property="FontSize" Value="11" />
+                  <Setter Property="FontSize" Value="{StaticResource CodeMetaFontSize}" />
                   <Setter Property="VerticalAlignment" Value="Center" />
                   <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
                 </Style>

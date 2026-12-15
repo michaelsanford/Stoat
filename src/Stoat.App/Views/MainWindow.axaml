@@ -483,12 +483,12 @@
                      AutomationProperties.Name="Command palette" />
           </DockPanel>
         </Border>
-        <Border DockPanel.Dock="Bottom" Height="24" Padding="8,0"
+        <Border DockPanel.Dock="Bottom" Height="{StaticResource BarH}" Padding="8,0"
                 BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0">
           <StackPanel Orientation="Horizontal" Spacing="10">
             <StackPanel.Styles>
               <Style Selector="TextBlock">
-                <Setter Property="FontSize" Value="11" />
+                <Setter Property="FontSize" Value="{StaticResource UiLabelFontSize}" />
                 <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
               </Style>

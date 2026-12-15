@@ -798,7 +798,7 @@
     <Setter Property="MinHeight" Value="30" />
   </Style>
   <Style Selector="TextBlock.palette-title">
-    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontSize" Value="{StaticResource UiBodyFontSize}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
   <Style Selector="TextBlock.palette-title.match">
@@ -813,7 +813,7 @@
     <Setter Property="MinHeight" Value="0" />
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
-    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontSize" Value="{StaticResource UiBodyFontSize}" />
     <Setter Property="Foreground" Value="{DynamicResource TextEmphasisBrush}" />
     <Setter Property="CaretBrush" Value="{DynamicResource TextEmphasisBrush}" />
     <Setter Property="SelectionBrush" Value="{DynamicResource SurfaceSelectionBrush}" />
