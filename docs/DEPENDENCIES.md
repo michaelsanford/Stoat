@@ -8,24 +8,24 @@ Licences and versions were verified against each package's nuspec on nuget.org (
 
 | Package | Version | Licence (SPDX) | Purpose | Source |
 | --- | --- | --- | --- | --- |
-| Avalonia | 12.2.1 | MIT | Cross-platform UI framework | https://github.com/AvaloniaUI/Avalonia |
-| Avalonia.Desktop | 12.2.1 | MIT | Windows, macOS and Linux desktop platform backends (Win32, Avalonia.Native, X11) and Skia rendering | https://github.com/AvaloniaUI/Avalonia |
-| Avalonia.Themes.Fluent | 12.2.1 | MIT | Base control templates, restyled by the generated token resources | https://github.com/AvaloniaUI/Avalonia |
+| Avalonia | 12.2.2 | MIT | Cross-platform UI framework | https://github.com/AvaloniaUI/Avalonia |
+| Avalonia.Desktop | 12.2.2 | MIT | Windows, macOS and Linux desktop platform backends (Win32, Avalonia.Native, X11) and Skia rendering | https://github.com/AvaloniaUI/Avalonia |
+| Avalonia.Themes.Fluent | 12.2.2 | MIT | Base control templates, restyled by the generated token resources | https://github.com/AvaloniaUI/Avalonia |
 | Avalonia.AvaloniaEdit | 12.0.0 | MIT | SQL editor control (text view, caret, selection, undo). Highlighting, gutter and completion are Stoat's own, driven by the tokens | https://github.com/AvaloniaUI/AvaloniaEdit |
 | CommunityToolkit.Mvvm | 8.4.2 | MIT | MVVM source generators (observable properties, commands) | https://github.com/CommunityToolkit/dotnet |
 | Npgsql | 11.0.0 | PostgreSQL | PostgreSQL wire-protocol driver for DSQL. Approved exception | https://github.com/npgsql/npgsql |
-| AWSSDK.Core | 4.1.2 | Apache-2.0 | AWS SDK core: default credential chain and profile resolution | https://github.com/aws/aws-sdk-net |
-| AWSSDK.DSQL | 4.1.1.4 | Apache-2.0 | List DSQL clusters and generate DSQL auth tokens | https://github.com/aws/aws-sdk-net |
-| AWSSDK.SSO | 4.1.0.5 | Apache-2.0 | IAM Identity Center (SSO) credentials for SSO profiles | https://github.com/aws/aws-sdk-net |
-| AWSSDK.SSOOIDC | 4.1.0.5 | Apache-2.0 | SSO sign-in (device and browser flows) and token refresh | https://github.com/aws/aws-sdk-net |
-| AWSSDK.SecurityToken | 4.1.3.1 | Apache-2.0 | Assume-role profiles (`role_arn`, `source_profile`) | https://github.com/aws/aws-sdk-net |
+| AWSSDK.Core | 4.1.100.1 | Apache-2.0 | AWS SDK core: default credential chain and profile resolution | https://github.com/aws/aws-sdk-net |
+| AWSSDK.DSQL | 4.1.101 | Apache-2.0 | List DSQL clusters and generate DSQL auth tokens | https://github.com/aws/aws-sdk-net |
+| AWSSDK.SSO | 4.1.100 | Apache-2.0 | IAM Identity Center (SSO) credentials for SSO profiles | https://github.com/aws/aws-sdk-net |
+| AWSSDK.SSOOIDC | 4.1.100 | Apache-2.0 | SSO sign-in (device and browser flows) and token refresh | https://github.com/aws/aws-sdk-net |
+| AWSSDK.SecurityToken | 4.1.100 | Apache-2.0 | Assume-role profiles (`role_arn`, `source_profile`) | https://github.com/aws/aws-sdk-net |
 | Microsoft.Extensions.Logging | 11.0.1 | MIT | Logging pipeline feeding the redacting JSON lines file logger | https://github.com/dotnet/runtime |
 | Microsoft.Extensions.DependencyInjection | 11.0.1 | MIT | Composition root for view models and backends | https://github.com/dotnet/runtime |
 | Velopack | 1.2.161 | MIT | Installer hooks (install, update, uninstall) run first in `Main`; no dependencies on net10.0 and later. Added 2026-12-05 | https://github.com/velopack/velopack |
 | Microsoft.Extensions.TimeProvider.Testing | 11.1.0 | MIT | Test only: FakeTimeProvider for token lifecycle and debounce tests | https://github.com/dotnet/extensions |
-| Avalonia.Headless | 12.2.1 | MIT | Test only: renders the UI without a display for UI tests | https://github.com/AvaloniaUI/Avalonia |
-| Avalonia.Headless.XUnit | 12.2.1 | MIT | Test only: runs xUnit v3 tests on the Avalonia headless UI thread | https://github.com/AvaloniaUI/Avalonia |
-| Avalonia.Skia | 12.2.1 | MIT | Test only: Skia renderer for headless rendering and screenshot tests | https://github.com/AvaloniaUI/Avalonia |
+| Avalonia.Headless | 12.2.2 | MIT | Test only: renders the UI without a display for UI tests | https://github.com/AvaloniaUI/Avalonia |
+| Avalonia.Headless.XUnit | 12.2.2 | MIT | Test only: runs xUnit v3 tests on the Avalonia headless UI thread | https://github.com/AvaloniaUI/Avalonia |
+| Avalonia.Skia | 12.2.2 | MIT | Test only: Skia renderer for headless rendering and screenshot tests | https://github.com/AvaloniaUI/Avalonia |
 | xunit.v3.mtp-v2 | 3.2.2 | Apache-2.0 | Test only: test framework on Microsoft.Testing.Platform v2. Pinned to 3.x because Avalonia.Headless.XUnit 12.2.1 builds on xunit.v3 extensibility 3.2.2 | https://github.com/xunit/xunit |
 | Microsoft.Testing.Extensions.TrxReport | 2.5.3 | MIT | Test only: TRX result files (`--report-trx`) | https://github.com/microsoft/testfx |
 | coverlet.MTP | 10.1.1 | MIT | Test only: Cobertura code coverage (`--coverlet`) | https://github.com/coverlet-coverage/coverlet |
