@@ -112,11 +112,12 @@ jobs:
             runner: windows-latest
           - rid: win-arm64
             runner: windows-11-arm
+          # Self-contained, non-AOT macOS publishes cross-build on Linux to avoid macOS runner capacity contention;
+          # release.yml still uses macos-latest for macOS vpk packaging.
           - rid: osx-arm64
-            runner: macos-latest
-          # Intel macOS runners are being retired; a self-contained, non-AOT publish cross-builds from Apple silicon.
+            runner: ubuntu-latest
           - rid: osx-x64
-            runner: macos-latest
+            runner: ubuntu-latest
           - rid: linux-x64
             runner: ubuntu-latest
           - rid: linux-arm64

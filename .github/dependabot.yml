@@ -22,7 +22,6 @@ updates:
           - "xunit*"
           - "Microsoft.Testing.*"
           - "coverlet.*"
-          - "Avalonia.Headless*"
     ignore:
       # Avalonia.Headless.XUnit 12.2.1 builds on xunit.v3 extensibility 3.2.2. A new xunit major would break
       # the headless UI tests, so stay on 3.x until Avalonia.Headless.XUnit supports the next major.
@@ -36,3 +35,8 @@ updates:
     commit-message:
       prefix: ci
       include: scope
+    groups:
+      # All github/codeql-action steps in a workflow must stay on the exact same version.
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
