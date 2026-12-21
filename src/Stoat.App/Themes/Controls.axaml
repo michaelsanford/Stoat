@@ -717,6 +717,12 @@
   <Style Selector="Border.badge.warning TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource StatusWarningBrush}" />
   </Style>
+  <Style Selector="Border.badge.local">
+    <Setter Property="BorderBrush" Value="{DynamicResource StatusInfoBrush}" />
+  </Style>
+  <Style Selector="Border.badge.local TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource StatusInfoBrush}" />
+  </Style>
 
   <!-- A flyout whose content draws its own popover frame (Border.pop). -->
   <Style Selector="FlyoutPresenter.bare">

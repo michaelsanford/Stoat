@@ -43,6 +43,43 @@ public sealed class AuthStatusViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Local_postgres_status_bar_and_inline_password_prompt_work()
+    {
+        var local = ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, "localhost", 5433, "appdb", "appuser", "local-app");
+        var localSession = new FakeLocalPasswordSession(local, _h.LocalPasswords);
+        var vm = _h.Get<AuthStatusViewModel>();
+        vm.Attach(localSession);
+
+        Assert.True(vm.IsLocalConnection);
+        Assert.Equal("localhost:5433", vm.ProfileText);
+        Assert.Equal("appdb", vm.RegionText);
+        Assert.Equal("local-app", vm.ClusterText);
+        Assert.Equal("user appuser", vm.RoleText);
+        Assert.False(vm.HasToken);
+        Assert.False(vm.IsBannerVisible);
+
+        localSession.ReportPasswordRequired(new AuthException(AuthFailureKind.PasswordRequired, "28P01", "Password authentication failed."));
+        Assert.True(vm.HasToken);
+        Assert.Equal("Password required", vm.TokenText);
+        Assert.True(vm.IsBannerVisible);
+        Assert.True(vm.ShowPasswordPrompt);
+        Assert.Equal(BannerKind.Error, vm.Banner);
+
+        var providedCount = 0;
+        vm.PasswordProvided += (_, _) => providedCount++;
+        vm.PendingPassword = "dev-password";
+        Assert.True(vm.SubmitPasswordCommand.CanExecute(null));
+        vm.SubmitPassword();
+
+        Assert.Equal(1, providedCount);
+        Assert.Equal("dev-password", localSession.ProvidedPassword);
+        Assert.Equal("dev-password", _h.LocalPasswords.GetPassword(local.Id));
+        Assert.Equal(string.Empty, vm.PendingPassword);
+        Assert.False(vm.ShowPasswordPrompt);
+        Assert.False(vm.IsBannerVisible);
+    }
+
+    [Fact]
     public void Valid_token_counts_down_once_per_second_and_hides_the_banner()
     {
         var vm = Attach();

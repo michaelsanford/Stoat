@@ -63,14 +63,18 @@ public static class Backends
             tokenSessions: sp => new TokenSessionFactory(
                 sp.GetRequiredService<IAuthTokenProvider>(),
                 sp.GetRequiredService<TimeProvider>(),
-                sp.GetRequiredService<ILogger<TokenSessionFactory>>()),
+                sp.GetRequiredService<ILogger<TokenSessionFactory>>(),
+                options: null,
+                sp.GetRequiredService<ILocalPasswordStore>(),
+                sp.GetRequiredService<PgPassResolver>()),
             ssoSignIn: sp => new SdkSsoSignIn(
                 sp.GetRequiredService<IAwsCredentialResolver>(),
                 sp.GetRequiredService<ISsoSignInPrompt>(),
                 sp.GetRequiredService<ILogger<SdkSsoSignIn>>()),
             schemaIntrospectors: sp => new DsqlSchemaIntrospectorFactory(sp.GetRequiredService<ILoggerFactory>()),
             queryExecutors: sp => new DsqlQueryExecutorFactory(sp.GetRequiredService<ILoggerFactory>()),
-            queryHistory: _ => new JsonLinesQueryHistoryStore(AppPaths.HistoryDirectory));
+            queryHistory: _ => new JsonLinesQueryHistoryStore(AppPaths.HistoryDirectory),
+            dockerDiscovery: sp => new DockerCliDiscovery(sp.GetRequiredService<ILogger<DockerCliDiscovery>>()));
     }
 
     /// <summary>Validates with the Core rules, checking the profile against the profiles currently on disk.</summary>

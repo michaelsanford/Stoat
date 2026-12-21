@@ -13,6 +13,10 @@ public static class ConnectionFields
     public const string AwsProfile = nameof(ConnectionProfile.AwsProfile);
     public const string Region = nameof(ConnectionProfile.Region);
     public const string ClusterId = nameof(ConnectionProfile.ClusterId);
+    public const string Endpoint = nameof(ConnectionProfile.Endpoint);
+    public const string Port = nameof(ConnectionProfile.Port);
+    public const string Database = nameof(ConnectionProfile.Database);
+    public const string Username = nameof(ConnectionProfile.Username);
     public const string CustomRole = nameof(ConnectionProfile.CustomRole);
     public const string TokenLifetime = nameof(ConnectionProfile.TokenLifetime);
 }

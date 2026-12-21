@@ -105,6 +105,66 @@ public sealed class ConnectionFormViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Local_postgres_discovers_docker_containers_prefills_and_stores_password_only_on_save()
+    {
+        _h.Docker.Result = new DockerDiscoveryResult(
+            DockerDiscoveryStatus.Available,
+            [new DockerPostgresContainer("abc", "orders-pg", "postgres:16", "localhost", 5433, "ordersdb", "appuser", TrustAuth: false, Password: "container-password")]);
+
+        using var form = NewForm(seed: new ConnectionFormSeed(null, null, null, Kind: ConnectionKind.LocalPostgres));
+        await form.DockerLoadTask;
+
+        Assert.True(form.IsLocalPostgres);
+        Assert.False(form.ShowArnField);
+        Assert.Equal(2, form.Stages.Count);
+        Assert.Equal(2, form.DockerContainers.Count);
+
+        form.SelectedDockerContainer = form.DockerContainers[0];
+        Assert.Equal("orders-pg", form.Name);
+        Assert.Equal("localhost", form.LocalHost);
+        Assert.Equal("5433", form.LocalPortText);
+        Assert.Equal("ordersdb", form.LocalDatabase);
+        Assert.Equal("appuser", form.LocalUsername);
+        Assert.Equal("container-password", form.LocalPassword);
+
+        form.LocalPassword = "session-password";
+        await form.Test();
+        Assert.Equal("session-password", _h.Tester.LastPassword);
+        Assert.Contains("user appuser", form.TestDetail, StringComparison.Ordinal);
+
+        // Cancel must not store the password.
+        var candidateId = form.BuildCandidate().Id;
+        form.Cancel();
+        Assert.Null(_h.LocalPasswords.GetPassword(candidateId));
+
+        using var form2 = NewForm(seed: new ConnectionFormSeed(null, null, null, Kind: ConnectionKind.LocalPostgres));
+        await form2.DockerLoadTask;
+        form2.SelectedDockerContainer = form2.DockerContainers[0];
+        form2.LocalPassword = "saved-session-password";
+        form2.Save();
+        var saved = await form2.Completion;
+        Assert.NotNull(saved);
+        Assert.Equal(ConnectionKind.LocalPostgres, saved.Kind);
+        Assert.Equal("saved-session-password", _h.LocalPasswords.GetPassword(saved.Id));
+    }
+
+    [Fact]
+    public async Task Switching_kind_rebuilds_stages_and_invalid_port_maps_to_zero()
+    {
+        using var form = NewForm(seed: new ConnectionFormSeed("acme-prod", null, null));
+        Assert.Equal(4, form.Stages.Count);
+
+        form.IsLocalPostgres = true;
+        await form.DockerLoadTask;
+        Assert.Equal(2, form.Stages.Count);
+        form.LocalPortText = "not-a-port";
+        Assert.Equal(0, form.BuildCandidate().Port);
+
+        form.IsDsql = true;
+        Assert.Equal(4, form.Stages.Count);
+    }
+
+    [Fact]
     public void Validation_errors_show_under_each_field_and_clear_on_edit()
     {
         _h.Validator.Rule = (_, _) =>

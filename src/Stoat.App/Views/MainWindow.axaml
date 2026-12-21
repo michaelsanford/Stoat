@@ -55,7 +55,12 @@
                     <TextBlock x:Name="ContextDetail" Classes="code-meta muted" FontFamily="{StaticResource UiLabelFontFamily}"
                                TextTrimming="CharacterEllipsis" Text="{Binding ContextDetail}" />
                   </StackPanel>
-                  <ctl:EnvBadge Grid.Column="2" Environment="{Binding ContextEnvironment}" />
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <ctl:EnvBadge Environment="{Binding ContextEnvironment}" />
+                    <Border Classes="badge local" IsVisible="{Binding IsContextLocal}">
+                      <TextBlock Text="LOCAL" />
+                    </Border>
+                  </StackPanel>
                   <!-- No chevron while the explorer lists the profiles itself: there is no menu to open. -->
                   <ctl:Icon Grid.Column="3" Width="14" Height="14" VerticalAlignment="Center"
                             Data="{StaticResource IconDown}" IsVisible="{Binding !ShowZeroConfig}" />
@@ -96,8 +101,18 @@
               <Panel>
                 <!-- Zero-config: no saved connections, so show the discovered profiles. -->
                 <DockPanel x:Name="ZeroConfig" IsVisible="{Binding ShowZeroConfig}">
-                  <TextBlock DockPanel.Dock="Top" Classes="hint" Margin="12,8,12,0"
-                             Text="Pick an AWS profile, then a cluster, to save a connection." />
+                  <StackPanel DockPanel.Dock="Top" Margin="12,8,12,4" Spacing="{StaticResource Space2}">
+                    <TextBlock Classes="hint" TextWrapping="Wrap"
+                               Text="Pick an AWS profile or a local PostgreSQL container to save a connection." />
+                    <Button x:Name="ZeroConfigLocalButton" Classes="st" HorizontalAlignment="Stretch"
+                            Command="{Binding NewLocalConnectionCommand}"
+                            AutomationProperties.Name="Connect to local PostgreSQL">
+                      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                        <ctl:Icon Width="14" Height="14" Data="{StaticResource IconTerminal}" />
+                        <TextBlock VerticalAlignment="Center" Text="Connect to local PostgreSQL" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
                   <v:ProfileListView x:Name="InlineProfiles" DataContext="{Binding Profiles}" />
                 </DockPanel>
 
@@ -248,6 +263,10 @@
               <ctl:EnvBadge x:Name="ToolbarEnv" VerticalAlignment="Center"
                             Environment="{Binding Execution.ContextEnvironment}"
                             IsVisible="{Binding Execution.ContextEnvironment, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              <Border x:Name="ToolbarLocalBadge" Classes="badge local" VerticalAlignment="Center"
+                      IsVisible="{Binding Execution.IsLocalContext}">
+                <TextBlock Text="LOCAL" />
+              </Border>
               <TextBlock x:Name="ToolbarContext" Classes="ui-dense muted" VerticalAlignment="Center"
                          Text="{Binding Execution.ContextText}" />
               <ctl:Icon Width="12" Height="12" VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}"
@@ -443,17 +462,27 @@
                     Focusable="True" Background="Transparent" KeyboardNavigation.TabIndex="0"
                     AutomationProperties.Name="{Binding Auth.StatusAutomationName}">
           <StackPanel Orientation="Horizontal" Spacing="5">
-            <ctl:Icon Data="{StaticResource IconUser}" Foreground="{DynamicResource TextMutedBrush}" />
+            <ctl:Icon Data="{StaticResource IconUser}" Foreground="{DynamicResource TextMutedBrush}"
+                      IsVisible="{Binding !Auth.IsLocalConnection}" />
+            <ctl:Icon Data="{StaticResource IconTerminal}" Foreground="{DynamicResource TextMutedBrush}"
+                      IsVisible="{Binding Auth.IsLocalConnection}" />
             <TextBlock x:Name="StatusProfile" Classes="ui-dense muted" Text="{Binding Auth.ProfileText}" />
           </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="5">
-            <ctl:Icon Data="{StaticResource IconGlobe}" Foreground="{DynamicResource TextMutedBrush}" />
+            <ctl:Icon Data="{StaticResource IconGlobe}" Foreground="{DynamicResource TextMutedBrush}"
+                      IsVisible="{Binding !Auth.IsLocalConnection}" />
+            <ctl:Icon Data="{StaticResource IconCluster}" Foreground="{DynamicResource TextMutedBrush}"
+                      IsVisible="{Binding Auth.IsLocalConnection}" />
             <TextBlock x:Name="StatusRegion" Classes="ui-dense muted" Text="{Binding Auth.RegionText}" />
           </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="5">
             <ctl:Icon Data="{StaticResource IconCluster}" Foreground="{DynamicResource TextMutedBrush}"
                       IsVisible="{Binding !Auth.HasConnection}" />
             <ctl:EnvBadge Environment="{Binding Auth.Environment}" />
+            <Border x:Name="StatusLocalBadge" Classes="badge local" VerticalAlignment="Center"
+                    IsVisible="{Binding Auth.IsLocalConnection}">
+              <TextBlock Text="LOCAL" />
+            </Border>
             <TextBlock x:Name="StatusCluster" Classes="ui-dense muted" Text="{Binding Auth.ClusterText}" />
           </StackPanel>
           <TextBlock Classes="ui-dense muted" Text="{Binding Auth.RoleText}" IsVisible="{Binding Auth.HasConnection}" />

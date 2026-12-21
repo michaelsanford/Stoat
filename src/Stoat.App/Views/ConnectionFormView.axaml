@@ -48,25 +48,25 @@
         </DockPanel>
       </Border>
 
-      <StackPanel x:Name="FormBody" Margin="16">
-      <!-- Quick path: a pasted cluster ARN fills in the region and cluster and lists matching profiles first. -->
-      <StackPanel Spacing="{StaticResource Space1}" Margin="0,0,0,12" IsVisible="{Binding ShowArnField}">
-        <TextBlock Classes="label" Text="Cluster ARN (optional)" />
-        <TextBox x:Name="ArnBox" Classes="st mono" Classes.invalid="{Binding HasArnError}" Text="{Binding ArnText}"
-                 PlaceholderText="arn:aws:dsql:ca-central-1:111122223333:cluster/…"
-                 AutomationProperties.Name="Cluster ARN"
-                 AutomationProperties.HelpText="{Binding ArnError}" />
-        <TextBlock x:Name="ArnHintText" Classes="hint" Text="{Binding ArnHint}" TextWrapping="Wrap" IsVisible="{Binding !HasArnError}" />
-        <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasArnError}">
-          <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
-          <TextBlock Grid.Column="1" x:Name="ArnErrorText" Classes="hint" Text="{Binding ArnError}" TextWrapping="Wrap" />
-        </Grid>
-      </StackPanel>
-      <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Space4}"
-            RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="{StaticResource Space3}">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="FormBody" Margin="16" Spacing="{StaticResource Space3}">
 
-        <!-- Name -->
-        <StackPanel Grid.Row="0" Grid.Column="0" Spacing="{StaticResource Space1}">
+      <!-- Connection kind: Aurora DSQL or local PostgreSQL (new connections only). -->
+      <StackPanel Spacing="{StaticResource Space1}" IsVisible="{Binding CanChangeKind}">
+        <TextBlock Classes="label" Text="Connection type" />
+        <Border Classes="seg-group" HorizontalAlignment="Left">
+          <UniformGrid Rows="1">
+            <RadioButton x:Name="KindDsql" GroupName="kind" Content="Aurora DSQL" IsChecked="{Binding IsDsql}"
+                         AutomationProperties.Name="Aurora DSQL" />
+            <RadioButton x:Name="KindLocal" GroupName="kind" Classes="last" Content="Local PostgreSQL" IsChecked="{Binding IsLocalPostgres}"
+                         AutomationProperties.Name="Local PostgreSQL" />
+          </UniformGrid>
+        </Border>
+      </StackPanel>
+
+      <!-- Shared: Name and Environment -->
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Space4}">
+        <StackPanel Grid.Column="0" Spacing="{StaticResource Space1}">
           <TextBlock Classes="label" Text="Name" />
           <TextBox x:Name="NameBox" Classes="st" Classes.invalid="{Binding HasNameError}" Text="{Binding Name}"
                    AutomationProperties.Name="Name"
@@ -79,8 +79,7 @@
           </Grid>
         </StackPanel>
 
-        <!-- Environment -->
-        <StackPanel Grid.Row="0" Grid.Column="1" Spacing="{StaticResource Space1}">
+        <StackPanel Grid.Column="1" Spacing="{StaticResource Space1}">
           <TextBlock Classes="label" Text="Environment" />
           <Border Classes="seg-group">
             <UniformGrid Rows="1">
@@ -94,9 +93,135 @@
           </Border>
           <TextBlock Classes="hint" Text="Colours the tab accent and enables guards" />
         </StackPanel>
+      </Grid>
+
+      <!-- Local PostgreSQL fields -->
+      <StackPanel x:Name="LocalSection" Spacing="{StaticResource Space3}" IsVisible="{Binding IsLocalPostgres}">
+        <StackPanel Spacing="{StaticResource Space1}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Classes="label" Text="Docker container" />
+            <ctl:Spinner IsVisible="{Binding IsLoadingDocker}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+          </StackPanel>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <ComboBox x:Name="DockerContainerBox" Classes="st"
+                      ItemsSource="{Binding DockerContainers}" SelectedItem="{Binding SelectedDockerContainer}"
+                      PlaceholderText="Choose a running container or enter details below"
+                      AutomationProperties.Name="Docker container">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:DockerContainerOption">
+                  <TextBlock Text="{Binding Label}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button x:Name="ReloadDockerButton" Grid.Column="1" Classes="st icon" Command="{Binding ReloadDockerCommand}"
+                    AutomationProperties.Name="Reload Docker containers" ToolTip.Tip="Reload Docker containers">
+              <ctl:Icon Width="14" Height="14" Data="{StaticResource IconRefresh}" />
+            </Button>
+          </Grid>
+          <TextBlock x:Name="DockerHintText" Classes="hint" Text="{Binding DockerHint}" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Space4}"
+              RowDefinitions="Auto,Auto,Auto" RowSpacing="{StaticResource Space3}">
+          <!-- Host -->
+          <StackPanel Grid.Row="0" Grid.Column="0" Spacing="{StaticResource Space1}">
+            <TextBlock Classes="label" Text="Host" />
+            <TextBox x:Name="LocalHostBox" Classes="st mono" Classes.invalid="{Binding HasEndpointError}" Text="{Binding LocalHost}"
+                     PlaceholderText="localhost"
+                     AutomationProperties.Name="Host"
+                     AutomationProperties.HelpText="{Binding EndpointError}"
+                     AutomationProperties.IsRequiredForForm="True" />
+            <TextBlock Classes="hint" Text="localhost, Docker hostname or private IP" IsVisible="{Binding !HasEndpointError}" />
+            <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasEndpointError}">
+              <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
+              <TextBlock Grid.Column="1" x:Name="EndpointErrorText" Classes="hint" Text="{Binding EndpointError}" TextWrapping="Wrap" />
+            </Grid>
+          </StackPanel>
+
+          <!-- Port -->
+          <StackPanel Grid.Row="0" Grid.Column="1" Spacing="{StaticResource Space1}">
+            <TextBlock Classes="label" Text="Port" />
+            <TextBox x:Name="LocalPortBox" Classes="st mono" Classes.invalid="{Binding HasPortError}" Text="{Binding LocalPortText}"
+                     PlaceholderText="5432"
+                     AutomationProperties.Name="Port"
+                     AutomationProperties.HelpText="{Binding PortError}"
+                     AutomationProperties.IsRequiredForForm="True" />
+            <TextBlock Classes="hint" Text="Published host port (1 to 65535)" IsVisible="{Binding !HasPortError}" />
+            <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasPortError}">
+              <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
+              <TextBlock Grid.Column="1" x:Name="PortErrorText" Classes="hint" Text="{Binding PortError}" TextWrapping="Wrap" />
+            </Grid>
+          </StackPanel>
+
+          <!-- Database -->
+          <StackPanel Grid.Row="1" Grid.Column="0" Spacing="{StaticResource Space1}">
+            <TextBlock Classes="label" Text="Database" />
+            <TextBox x:Name="LocalDatabaseBox" Classes="st mono" Classes.invalid="{Binding HasDatabaseError}" Text="{Binding LocalDatabase}"
+                     PlaceholderText="postgres"
+                     AutomationProperties.Name="Database"
+                     AutomationProperties.HelpText="{Binding DatabaseError}"
+                     AutomationProperties.IsRequiredForForm="True" />
+            <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasDatabaseError}">
+              <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
+              <TextBlock Grid.Column="1" x:Name="DatabaseErrorText" Classes="hint" Text="{Binding DatabaseError}" TextWrapping="Wrap" />
+            </Grid>
+          </StackPanel>
+
+          <!-- Username -->
+          <StackPanel Grid.Row="1" Grid.Column="1" Spacing="{StaticResource Space1}">
+            <TextBlock Classes="label" Text="Username" />
+            <TextBox x:Name="LocalUsernameBox" Classes="st mono" Classes.invalid="{Binding HasUsernameError}" Text="{Binding LocalUsername}"
+                     PlaceholderText="postgres"
+                     AutomationProperties.Name="Username"
+                     AutomationProperties.HelpText="{Binding UsernameError}"
+                     AutomationProperties.IsRequiredForForm="True" />
+            <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasUsernameError}">
+              <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
+              <TextBlock Grid.Column="1" x:Name="UsernameErrorText" Classes="hint" Text="{Binding UsernameError}" TextWrapping="Wrap" />
+            </Grid>
+          </StackPanel>
+
+          <!-- Session password -->
+          <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Spacing="{StaticResource Space1}">
+            <TextBlock Classes="label" Text="Password (session only)" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+              <TextBox x:Name="LocalPasswordBox" Classes="st mono" PasswordChar="•" RevealPassword="{Binding RevealPassword}"
+                       Text="{Binding LocalPassword}"
+                       PlaceholderText="Leave blank for trust auth, PGPASSWORD or .pgpass"
+                       AutomationProperties.Name="Password (session only)" />
+              <Button x:Name="RevealPasswordButton" Grid.Column="1" Classes="st icon" Command="{Binding ToggleRevealPasswordCommand}"
+                      AutomationProperties.Name="{Binding RevealPasswordLabel}" ToolTip.Tip="{Binding RevealPasswordLabel}">
+                <Panel>
+                  <ctl:Icon Width="14" Height="14" Data="{StaticResource IconEye}" IsVisible="{Binding !RevealPassword}" />
+                  <ctl:Icon Width="14" Height="14" Data="{StaticResource IconEyeOff}" IsVisible="{Binding RevealPassword}" />
+                </Panel>
+              </Button>
+            </Grid>
+            <TextBlock Classes="hint" Text="Kept in memory only and never written to disk. TLS is preferred when the server offers it." TextWrapping="Wrap" />
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+
+      <!-- Aurora DSQL fields -->
+      <StackPanel x:Name="DsqlSection" Spacing="{StaticResource Space3}" IsVisible="{Binding IsDsql}">
+      <!-- Quick path: a pasted cluster ARN fills in the region and cluster and lists matching profiles first. -->
+      <StackPanel Spacing="{StaticResource Space1}" IsVisible="{Binding ShowArnField}">
+        <TextBlock Classes="label" Text="Cluster ARN (optional)" />
+        <TextBox x:Name="ArnBox" Classes="st mono" Classes.invalid="{Binding HasArnError}" Text="{Binding ArnText}"
+                 PlaceholderText="arn:aws:dsql:ca-central-1:111122223333:cluster/…"
+                 AutomationProperties.Name="Cluster ARN"
+                 AutomationProperties.HelpText="{Binding ArnError}" />
+        <TextBlock x:Name="ArnHintText" Classes="hint" Text="{Binding ArnHint}" TextWrapping="Wrap" IsVisible="{Binding !HasArnError}" />
+        <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasArnError}">
+          <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
+          <TextBlock Grid.Column="1" x:Name="ArnErrorText" Classes="hint" Text="{Binding ArnError}" TextWrapping="Wrap" />
+        </Grid>
+      </StackPanel>
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Space4}"
+            RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="{StaticResource Space3}">
 
         <!-- AWS profile -->
-        <StackPanel Grid.Row="1" Grid.Column="0" Spacing="{StaticResource Space1}">
+        <StackPanel Grid.Row="0" Grid.Column="0" Spacing="{StaticResource Space1}">
           <TextBlock Classes="label" Text="AWS profile" />
           <ComboBox x:Name="ProfileBox" Classes="st" Classes.invalid="{Binding HasProfileError}"
                     ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
@@ -118,7 +243,7 @@
         </StackPanel>
 
         <!-- Region -->
-        <StackPanel Grid.Row="1" Grid.Column="1" Spacing="{StaticResource Space1}">
+        <StackPanel Grid.Row="0" Grid.Column="1" Spacing="{StaticResource Space1}">
           <TextBlock Classes="label" Text="Region" />
           <TextBox x:Name="RegionBox" Classes="st mono" Classes.invalid="{Binding HasRegionError}" Text="{Binding Region}"
                    AutomationProperties.Name="Region"
@@ -132,7 +257,7 @@
         </StackPanel>
 
         <!-- Cluster -->
-        <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Spacing="{StaticResource Space1}">
+        <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Spacing="{StaticResource Space1}">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <TextBlock Classes="label" Text="Cluster" />
             <ctl:Spinner IsVisible="{Binding IsLoadingClusters}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
@@ -171,7 +296,7 @@
         </StackPanel>
 
         <!-- Endpoint -->
-        <StackPanel Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2" Spacing="{StaticResource Space1}">
+        <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Spacing="{StaticResource Space1}">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <TextBlock Classes="label" Text="Endpoint" />
             <TextBlock Classes="hint" Text="derived" VerticalAlignment="Bottom" />
@@ -181,7 +306,7 @@
         </StackPanel>
 
         <!-- Database role -->
-        <StackPanel Grid.Row="4" Grid.Column="0" Spacing="{StaticResource Space1}">
+        <StackPanel Grid.Row="3" Grid.Column="0" Spacing="{StaticResource Space1}">
           <TextBlock Classes="label" Text="Database role" />
           <ComboBox x:Name="RoleBox" Classes="st" ItemsSource="{Binding RoleOptions}" SelectedItem="{Binding SelectedRole}"
                     AutomationProperties.Name="Database role">
@@ -194,7 +319,7 @@
           <TextBlock Classes="hint" Text="{Binding RoleHint}" />
         </StackPanel>
 
-        <StackPanel Grid.Row="4" Grid.Column="1" Spacing="{StaticResource Space1}">
+        <StackPanel Grid.Row="3" Grid.Column="1" Spacing="{StaticResource Space1}">
           <TextBlock Classes="label" Text="Role name" />
           <TextBox x:Name="RoleNameBox" Classes="st mono" Classes.invalid="{Binding HasCustomRoleError}"
                    Text="{Binding RoleNameText}" IsEnabled="{Binding IsCustomRole}"
@@ -208,7 +333,7 @@
         </StackPanel>
 
         <!-- Token lifetime -->
-        <StackPanel Grid.Row="5" Grid.Column="0" Spacing="{StaticResource Space1}">
+        <StackPanel Grid.Row="4" Grid.Column="0" Spacing="{StaticResource Space1}">
           <TextBlock Classes="label" Text="Token lifetime" />
           <ComboBox x:Name="LifetimeBox" Classes="st" Classes.invalid="{Binding HasLifetimeError}"
                     ItemsSource="{Binding LifetimeOptions}" SelectedItem="{Binding SelectedLifetime}"
@@ -225,29 +350,33 @@
             <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
             <TextBlock Grid.Column="1" Classes="hint" Text="{Binding LifetimeError}" TextWrapping="Wrap" />
           </Grid>
-          <CheckBox x:Name="AutoSsoSignInBox" Classes="st" Margin="0,6,0,0"
+        </StackPanel>
+
+        <StackPanel Grid.Row="4" Grid.Column="1" Spacing="{StaticResource Space1}" VerticalAlignment="Center">
+          <CheckBox x:Name="AutoSsoSignInBox" Classes="st" Margin="0,10,0,0"
                     IsChecked="{Binding AutoSsoSignIn}" Content="Auto sign in with AWS SSO"
                     AutomationProperties.Name="Auto sign in with AWS SSO" />
         </StackPanel>
 
-        <!-- Safety -->
-        <StackPanel Grid.Row="5" Grid.Column="1" Spacing="6" Margin="0,20,0,0">
-          <CheckBox x:Name="ReadOnlyBox" Classes="st" IsChecked="{Binding ReadOnly}" Content="Read-only session"
-                    AutomationProperties.Name="Read-only session" />
-          <CheckBox x:Name="ConfirmWritesBox" Classes="st" IsChecked="{Binding ConfirmWrites}" Content="Confirm writes and DDL"
-                    AutomationProperties.Name="Confirm writes and DDL" />
-        </StackPanel>
-
       </Grid>
+      </StackPanel>
+
+      <!-- Shared safety guards -->
+      <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space4}">
+        <CheckBox x:Name="ReadOnlyBox" Classes="st" IsChecked="{Binding ReadOnly}" Content="Read-only session"
+                  AutomationProperties.Name="Read-only session" />
+        <CheckBox x:Name="ConfirmWritesBox" Classes="st" IsChecked="{Binding ConfirmWrites}" Content="Confirm writes and DDL"
+                  AutomationProperties.Name="Confirm writes and DDL" />
+      </StackPanel>
 
         <!-- Errors the validator reported against no field. -->
-        <Grid Classes="err" ColumnDefinitions="Auto,*" Margin="0,12,0,0" IsVisible="{Binding HasFormError}">
+        <Grid Classes="err" ColumnDefinitions="Auto,*" IsVisible="{Binding HasFormError}">
           <ctl:Icon Grid.Column="0" Data="{StaticResource IconError}" />
           <TextBlock Grid.Column="1" Classes="hint" Text="{Binding FormError}" TextWrapping="Wrap" />
         </Grid>
 
         <!-- Test connection: stages inline, then the result. -->
-        <Border x:Name="TestPanel" Margin="0,12,0,0" Classes="banner"
+        <Border x:Name="TestPanel" Classes="banner"
                 Classes.info="{Binding IsTesting}" Classes.ok="{Binding TestSucceeded}" Classes.err="{Binding TestFailed}"
                 IsVisible="{Binding HasTestPanel}"
                 AutomationProperties.LiveSetting="Polite"
@@ -279,6 +408,7 @@
           </StackPanel>
         </Border>
       </StackPanel>
+      </ScrollViewer>
     </DockPanel>
   </Border>
 </UserControl>

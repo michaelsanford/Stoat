@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Stoat.App.Controls;
+using Stoat.Core.Auth;
 using Stoat.Core.Connections;
 
 namespace Stoat.App.ViewModels;
@@ -18,7 +19,7 @@ public sealed partial class ConnectionItemViewModel : ObservableObject
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Name), nameof(Environment), nameof(ClusterId), nameof(Detail), nameof(AutomationName), nameof(DeletePrompt), nameof(EditName), nameof(DeleteName))]
+    [NotifyPropertyChangedFor(nameof(Name), nameof(Environment), nameof(ClusterId), nameof(IsLocalPostgres), nameof(Detail), nameof(AutomationName), nameof(DeletePrompt), nameof(EditName), nameof(DeleteName))]
     public partial ConnectionProfile Connection { get; internal set; }
 
     public string Name => Connection.Name;
@@ -27,8 +28,12 @@ public sealed partial class ConnectionItemViewModel : ObservableObject
 
     public string ClusterId => Connection.ClusterId;
 
-    /// <summary>"acme-prod · ca-central-1".</summary>
-    public string Detail => $"{Connection.AwsProfile} · {Connection.Region}";
+    public bool IsLocalPostgres => Connection.IsLocalPostgres;
+
+    /// <summary>"acme-prod · ca-central-1" or "localhost:5432 · appdb".</summary>
+    public string Detail => Connection.IsLocalPostgres
+        ? $"{Connection.Host}:{Connection.EffectivePort} · {Connection.EffectiveDatabase}"
+        : $"{Connection.AwsProfile} · {Connection.Region}";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AutomationName))]
@@ -42,8 +47,9 @@ public sealed partial class ConnectionItemViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsConfirmingDelete { get; private set; }
 
-    public string AutomationName =>
-        $"{Name}, {EnvBadge.Label(Environment)}, cluster {ClusterId}" + (IsActive ? ", active" : string.Empty);
+    public string AutomationName => Connection.IsLocalPostgres
+        ? $"{Name}, {EnvBadge.Label(Environment)}, local PostgreSQL {Connection.Host}:{Connection.EffectivePort}, database {Connection.EffectiveDatabase}" + (IsActive ? ", active" : string.Empty)
+        : $"{Name}, {EnvBadge.Label(Environment)}, cluster {ClusterId}" + (IsActive ? ", active" : string.Empty);
 
     public string DeletePrompt => $"Delete {Name}?";
 
@@ -80,16 +86,18 @@ public sealed partial class ConnectionItemViewModel : ObservableObject
 public sealed partial class ConnectionsViewModel : ObservableObject
 {
     private readonly IConnectionStore _store;
+    private readonly ILocalPasswordStore? _localPasswords;
     private readonly HashSet<Guid> _deletedIds = [];
     private bool _loadFailed;
     private bool _saving;
     private IReadOnlyList<ConnectionProfile>? _pendingSave;
     private Task _saveLoop = Task.CompletedTask;
 
-    public ConnectionsViewModel(IConnectionStore store)
+    public ConnectionsViewModel(IConnectionStore store, ILocalPasswordStore? localPasswords = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         _store = store;
+        _localPasswords = localPasswords;
     }
 
     /// <summary>Raised when the user asks to edit a connection.</summary>
@@ -176,9 +184,27 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     public ConnectionItemViewModel? Find(string awsProfile, string region, string clusterId) =>
         Items.FirstOrDefault(i =>
-            i.Connection.AwsProfile == awsProfile
+            !i.Connection.IsLocalPostgres
+            && i.Connection.AwsProfile == awsProfile
             && string.Equals(i.Connection.Region, region, StringComparison.OrdinalIgnoreCase)
             && i.Connection.ClusterId == clusterId);
+
+    public ConnectionItemViewModel? FindLocal(string host, int port, string database, string username) =>
+        Items.FirstOrDefault(i =>
+            i.Connection.IsLocalPostgres
+            && HostsMatch(i.Connection.Host, host)
+            && i.Connection.EffectivePort == port
+            && string.Equals(i.Connection.EffectiveDatabase, database, StringComparison.Ordinal)
+            && string.Equals(i.Connection.DbUser, username, StringComparison.Ordinal));
+
+    private static bool HostsMatch(string a, string b) =>
+        string.Equals(a, b, StringComparison.OrdinalIgnoreCase)
+        || (IsLoopbackAlias(a) && IsLoopbackAlias(b));
+
+    private static bool IsLoopbackAlias(string host) =>
+        string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(host, "127.0.0.1", StringComparison.Ordinal)
+        || string.Equals(host, "::1", StringComparison.Ordinal);
 
     internal void RequestEdit(ConnectionItemViewModel item) => EditRequested?.Invoke(this, item.Connection);
 
@@ -195,6 +221,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         _deletedIds.Add(item.Connection.Id);
+        _localPasswords?.Remove(item.Connection.Id);
         RaiseCountChanged();
         await PersistAsync();
     }

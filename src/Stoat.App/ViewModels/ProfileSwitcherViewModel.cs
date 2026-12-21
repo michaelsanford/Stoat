@@ -6,6 +6,7 @@ using Stoat.App.Services;
 using Stoat.Core.Auth;
 using Stoat.Core.Aws;
 using Stoat.Core.Clusters;
+using Stoat.Core.Connections;
 using Stoat.Core.Settings;
 
 namespace Stoat.App.ViewModels;
@@ -38,9 +39,14 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
     private readonly IClusterCatalog _catalog;
     private readonly IUiDispatcher _dispatcher;
     private readonly SettingsService _settings;
+    private readonly IDockerPostgresDiscovery _docker;
     private HashSet<string> _hidden;
     private AwsConfigSnapshot _snapshot;
     private CancellationTokenSource? _clusterLoad;
+    private CancellationTokenSource? _dockerLoad;
+    private IReadOnlyList<DockerPostgresContainer> _dockerContainers = [];
+    private DockerDiscoveryStatus? _dockerStatus;
+    private bool _loadingDocker;
 
     // State of the expanded profile.
     private string? _expanded;
@@ -53,7 +59,12 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
     private string? _signingInProfile;
     private volatile bool _disposed;
 
-    public ProfileSwitcherViewModel(IAwsConfigSource source, IClusterCatalog catalog, IUiDispatcher dispatcher, SettingsService settings)
+    public ProfileSwitcherViewModel(
+        IAwsConfigSource source,
+        IClusterCatalog catalog,
+        IUiDispatcher dispatcher,
+        SettingsService settings,
+        IDockerPostgresDiscovery? docker = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -63,6 +74,7 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
         _catalog = catalog;
         _dispatcher = dispatcher;
         _settings = settings;
+        _docker = docker ?? NullDockerPostgresDiscovery.Instance;
         _snapshot = source.Current;
         _hidden = HiddenSet(settings.Current);
         _source.Changed += OnSourceChanged;
@@ -72,6 +84,21 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
 
     /// <summary>Raised when the user picks a cluster (click or Enter), not when one auto-selects.</summary>
     public event EventHandler<ClusterChoice>? ClusterChosen;
+
+    /// <summary>Raised when the user picks a discovered local Docker PostgreSQL container.</summary>
+    public event EventHandler<DockerPostgresContainer>? DockerContainerChosen;
+
+    /// <summary>Raised when the discovered Docker container list changes.</summary>
+    public event EventHandler? DockerContainersChanged;
+
+    /// <summary>The most recently discovered running local Docker PostgreSQL containers.</summary>
+    public IReadOnlyList<DockerPostgresContainer> DockerContainers => _dockerContainers;
+
+    /// <summary>Outcome of the most recent local Docker scan, or null before scanning.</summary>
+    public DockerDiscoveryStatus? DockerStatus => _dockerStatus;
+
+    /// <summary>The task of the Docker scan in progress, for tests and callers that need to wait.</summary>
+    public Task DockerLoadTask { get; private set; } = Task.CompletedTask;
 
     /// <summary>Raised by the "New connection" action.</summary>
     public event EventHandler? NewConnectionRequested;
@@ -214,6 +241,11 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
                 SetHighlight(c);
                 PickCluster(c.Cluster, raise: true);
                 break;
+            case DockerContainerRow d:
+                SetHighlight(d);
+                Close();
+                DockerContainerChosen?.Invoke(this, d.Container);
+                break;
             case ActionRow { Action: SwitcherAction.Reload }:
                 _ = ReloadAsync();
                 break;
@@ -314,12 +346,17 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
         StartClusterLoad(userInitiated: true);
     }
 
-    /// <summary>"Re-read ~/.aws files".</summary>
+    /// <summary>"Re-read ~/.aws files" and rescan local Docker containers.</summary>
     [RelayCommand]
     public async Task ReloadAsync()
     {
         IsReloading = true;
         ReloadError = null;
+
+        // Both scans run in parallel, but their results are applied one after the other on this
+        // flow so two continuations never rebuild Rows at the same time.
+        var dockerLoad = BeginDockerLoad();
+        var dockerTask = dockerLoad is null ? null : ScanDockerAsync(dockerLoad);
         try
         {
             var snapshot = await Task.Run(() => _source.ReloadAsync(CancellationToken.None));
@@ -337,6 +374,93 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
         {
             IsReloading = false;
         }
+
+        if (dockerTask is not null)
+        {
+            await CompleteDockerLoadAsync(dockerLoad!, dockerTask);
+        }
+    }
+
+    /// <summary>Scans running local Docker PostgreSQL containers in the background.</summary>
+    [RelayCommand]
+    public async Task ReloadDockerAsync()
+    {
+        if (BeginDockerLoad() is not { } cts)
+        {
+            return;
+        }
+
+        await CompleteDockerLoadAsync(cts, ScanDockerAsync(cts));
+    }
+
+    private CancellationTokenSource? BeginDockerLoad()
+    {
+        CancelDockerLoad();
+        if (_disposed)
+        {
+            return null;
+        }
+
+        var cts = new CancellationTokenSource();
+        _dockerLoad = cts;
+        _loadingDocker = true;
+        Rebuild();
+        return cts;
+    }
+
+    /// <summary>Runs discovery off the UI thread; null when cancelled. Never touches Rows.</summary>
+    private async Task<DockerDiscoveryResult?> ScanDockerAsync(CancellationTokenSource cts)
+    {
+        try
+        {
+            return await Task.Run(() => _docker.DiscoverAsync(cts.Token), cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            return null;
+        }
+#pragma warning disable CA1031 // Docker discovery failures are surfaced inline without disrupting AWS profiles.
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+#pragma warning restore CA1031
+        {
+            return new DockerDiscoveryResult(DockerDiscoveryStatus.Failed, [], Display.FailureMessage(ex));
+        }
+    }
+
+    private async Task CompleteDockerLoadAsync(CancellationTokenSource cts, Task<DockerDiscoveryResult?> scan)
+    {
+        try
+        {
+            if (await scan is not { } result
+                || cts.IsCancellationRequested || !ReferenceEquals(_dockerLoad, cts) || _disposed)
+            {
+                return;
+            }
+
+            _dockerLoad = null;
+            _loadingDocker = false;
+            _dockerStatus = result.Status;
+            _dockerContainers = result.Containers;
+            _dispatcher.Post(() =>
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                Rebuild();
+                DockerContainersChanged?.Invoke(this, EventArgs.Empty);
+            });
+        }
+        finally
+        {
+            if (ReferenceEquals(_dockerLoad, cts))
+            {
+                _dockerLoad = null;
+            }
+
+            cts.Dispose();
+        }
     }
 
     public void Dispose()
@@ -345,6 +469,7 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
         _source.Changed -= OnSourceChanged;
         _settings.Changed -= OnSettingsChanged;
         CancelClusterLoad();
+        CancelDockerLoad();
     }
 
     partial void OnFilterTextChanged(string value) => Rebuild();
@@ -488,6 +613,17 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
         _loading = false;
     }
 
+    private void CancelDockerLoad()
+    {
+        if (_dockerLoad is { } cts)
+        {
+            cts.Cancel();
+            _dockerLoad = null;
+        }
+
+        _loadingDocker = false;
+    }
+
     private void PickCluster(ClusterInfo cluster, bool raise)
     {
         if (_expanded is null || _region is null || _snapshot.Find(_expanded) is not { } profile)
@@ -525,6 +661,20 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
             || (p.Region?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
             || Display.AuthBadge(p.Auth).Contains(q, StringComparison.OrdinalIgnoreCase)
             || p.Auth.ToString().Contains(q, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool Matches(DockerPostgresContainer c)
+    {
+        var q = FilterText.Trim();
+        return q.Length == 0
+            || c.ContainerName.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || c.Image.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || c.Host.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || c.Port.ToString(System.Globalization.CultureInfo.InvariantCulture).Contains(q, StringComparison.OrdinalIgnoreCase)
+            || c.Database.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || c.Username.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || "local".Contains(q, StringComparison.OrdinalIgnoreCase)
+            || "docker".Contains(q, StringComparison.OrdinalIgnoreCase);
     }
 
     private bool IsSsoExpired => _clusterFailure is AuthException { Kind: AuthFailureKind.SsoExpired };
@@ -603,6 +753,45 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
                 : FilterText.Trim().Length == 0 ? "Every profile is hidden"
                 : $"No profile matches \"{FilterText.Trim()}\"",
                 indented: false));
+        }
+
+        var showLocalSection = _loadingDocker
+            || _dockerContainers.Count > 0
+            || _dockerStatus is DockerDiscoveryStatus.Available or DockerDiscoveryStatus.DaemonUnavailable;
+        if (showLocalSection)
+        {
+            var matchedDocker = _dockerContainers.Where(Matches).ToList();
+            rows.Add(new SeparatorRow("s:local"));
+            rows.Add(new SectionHeaderRow(
+                "local",
+                matchedDocker.Count > 0 ? $"Local PostgreSQL · {matchedDocker.Count}" : "Local PostgreSQL"));
+
+            if (_loadingDocker && _dockerContainers.Count == 0)
+            {
+                rows.Add(new MessageRow(SwitcherMessageKind.Loading, "Scanning local Docker containers…", indented: false));
+            }
+            else if (matchedDocker.Count > 0)
+            {
+                foreach (var container in matchedDocker)
+                {
+                    rows.Add(new DockerContainerRow(container));
+                }
+            }
+            else if (_dockerContainers.Count > 0)
+            {
+                rows.Add(new MessageRow(
+                    SwitcherMessageKind.NoMatch,
+                    $"No local container matches \"{FilterText.Trim()}\"",
+                    indented: false));
+            }
+            else if (_dockerStatus == DockerDiscoveryStatus.DaemonUnavailable)
+            {
+                rows.Add(new MessageRow(SwitcherMessageKind.Empty, "Docker daemon is not running", indented: false));
+            }
+            else
+            {
+                rows.Add(new MessageRow(SwitcherMessageKind.Empty, "No running local PostgreSQL containers", indented: false));
+            }
         }
 
         rows.Add(new SeparatorRow());

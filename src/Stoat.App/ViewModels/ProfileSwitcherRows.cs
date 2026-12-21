@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Stoat.App.Controls;
 using Stoat.Core.Aws;
 using Stoat.Core.Clusters;
+using Stoat.Core.Connections;
 
 namespace Stoat.App.ViewModels;
 
@@ -197,10 +198,45 @@ public sealed class ActionRow(SwitcherAction action, string label, string? keys)
     public override string Key => "a:" + Action;
 }
 
-/// <summary>The hairline between profiles and actions.</summary>
-public sealed class SeparatorRow : SwitcherRow
+/// <summary>The hairline between sections or profiles and actions.</summary>
+public sealed class SeparatorRow(string key = "s:") : SwitcherRow
 {
     public override bool IsSelectable => false;
 
-    public override string Key => "s:";
+    public override string Key => key;
+}
+
+/// <summary>A section caption inside the switcher list, e.g. "Local PostgreSQL".</summary>
+public sealed class SectionHeaderRow(string key, string title) : SwitcherRow
+{
+    public string Title { get; } = title;
+
+    public override bool IsSelectable => false;
+
+    public override string Key => "h:" + key;
+}
+
+/// <summary>A running local Docker PostgreSQL container discovered via the Docker CLI.</summary>
+public sealed class DockerContainerRow(DockerPostgresContainer container) : SwitcherRow
+{
+    public DockerPostgresContainer Container { get; } = container;
+
+    public string Name => Container.ContainerName;
+
+    public string Detail => $"{Container.Host}:{Container.Port} · {Container.Database}";
+
+    public string Image => Container.Image;
+
+    public bool TrustAuth => Container.TrustAuth;
+
+    public string ToolTip => TrustAuth ? $"{Image} · trust auth" : Image;
+
+    public static StatusDotKind Dot => StatusDotKind.Connected;
+
+    public string AutomationName =>
+        $"{Name}, local PostgreSQL, {Container.Host}:{Container.Port}, database {Container.Database}, user {Container.Username}";
+
+    public override string SpokenName => AutomationName;
+
+    public override string Key => "d:" + Container.ContainerId;
 }

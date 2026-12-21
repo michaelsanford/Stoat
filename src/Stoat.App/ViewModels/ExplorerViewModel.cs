@@ -47,6 +47,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     private readonly Dictionary<string, Exception> _errors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ExplorerRow> _byKey = new(StringComparer.Ordinal);
     private readonly List<ConnectionItemViewModel> _watchedItems = [];
+    private IReadOnlyList<DockerPostgresContainer> _discoveredDocker = [];
     private int _rebuildPosted;
     private CancellationTokenSource? _filterLoad;
     private bool _filterSearching;
@@ -74,6 +75,17 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
 
     /// <summary>Raised by Enter or a double-click on a table.</summary>
     public event EventHandler<TableOpenRequest>? OpenTableRequested;
+
+    /// <summary>Raised by Enter or a double-click on an unsaved discovered Docker PostgreSQL container.</summary>
+    public event EventHandler<DockerPostgresContainer>? DockerContainerRequested;
+
+    /// <summary>Updates the auto-discovered running local Docker PostgreSQL containers shown in the Local PostgreSQL section.</summary>
+    public void SetDiscoveredDocker(IReadOnlyList<DockerPostgresContainer> containers)
+    {
+        ArgumentNullException.ThrowIfNull(containers);
+        _discoveredDocker = containers;
+        Rebuild();
+    }
 
     /// <summary>The visible rows, top to bottom.</summary>
     public ResettableCollection<ExplorerRow> Rows { get; } = [];
@@ -171,6 +183,9 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         {
             case TableRow t when ConnectionOf(t) is { } connection:
                 OpenTableRequested?.Invoke(this, new TableOpenRequest(connection, t.Table));
+                break;
+            case DiscoveredDockerRow d:
+                DockerContainerRequested?.Invoke(this, d.Container);
                 break;
             case ExplorerErrorRow error:
                 Retry(error);
@@ -658,21 +673,78 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         return null;
     }
 
+    private static bool MatchesDocker(DockerPostgresContainer c, string filter) =>
+        filter.Length == 0
+        || c.ContainerName.Contains(filter, StringComparison.OrdinalIgnoreCase)
+        || c.Image.Contains(filter, StringComparison.OrdinalIgnoreCase)
+        || c.Host.Contains(filter, StringComparison.OrdinalIgnoreCase)
+        || c.Port.ToString(System.Globalization.CultureInfo.InvariantCulture).Contains(filter, StringComparison.OrdinalIgnoreCase)
+        || c.Database.Contains(filter, StringComparison.OrdinalIgnoreCase)
+        || c.Username.Contains(filter, StringComparison.OrdinalIgnoreCase)
+        || "local".Contains(filter, StringComparison.OrdinalIgnoreCase)
+        || "docker".Contains(filter, StringComparison.OrdinalIgnoreCase);
+
     private void Rebuild()
     {
         var selectedKey = Selected?.Key;
         var selectedIndex = Selected is { } sel ? Rows.IndexOf(sel) : -1;
         var rows = new List<ExplorerRow>();
         var filter = FilterText.Trim();
-        foreach (var item in _connections.Items)
+        var dsqlItems = _connections.Items.Where(i => !i.IsLocalPostgres).ToList();
+        var localItems = _connections.Items.Where(i => i.IsLocalPostgres).ToList();
+        var unsavedDocker = _discoveredDocker
+            .Where(c => _connections.FindLocal(c.Host, c.Port, c.Database, c.Username) is null && MatchesDocker(c, filter))
+            .ToList();
+        var showSections = localItems.Count > 0 || unsavedDocker.Count > 0;
+
+        if (!showSections)
         {
-            if (filter.Length > 0)
+            foreach (var item in _connections.Items)
             {
-                AddFiltered(rows, item, filter);
+                if (filter.Length > 0)
+                {
+                    AddFiltered(rows, item, filter);
+                }
+                else
+                {
+                    AddTree(rows, item);
+                }
             }
-            else
+        }
+        else
+        {
+            if (dsqlItems.Count > 0)
             {
-                AddTree(rows, item);
+                rows.Add(new ExplorerSectionHeaderRow("sec:dsql", "Aurora DSQL"));
+                foreach (var item in dsqlItems)
+                {
+                    if (filter.Length > 0)
+                    {
+                        AddFiltered(rows, item, filter);
+                    }
+                    else
+                    {
+                        AddTree(rows, item);
+                    }
+                }
+            }
+
+            rows.Add(new ExplorerSectionHeaderRow("sec:local", "Local PostgreSQL"));
+            foreach (var item in localItems)
+            {
+                if (filter.Length > 0)
+                {
+                    AddFiltered(rows, item, filter);
+                }
+                else
+                {
+                    AddTree(rows, item);
+                }
+            }
+
+            foreach (var container in unsavedDocker)
+            {
+                rows.Add(new DiscoveredDockerRow(container, filter.Length > 0 ? filter : null));
             }
         }
 

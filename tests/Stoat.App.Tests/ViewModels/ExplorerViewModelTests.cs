@@ -408,6 +408,33 @@ public sealed class ExplorerViewModelTests : IDisposable
         Assert.Equal($"SELECT *\nFROM {expected}\nLIMIT 100;\n", sql);
     }
 
+    [Fact]
+    public async Task Local_connections_and_discovered_containers_appear_in_a_separate_section()
+    {
+        await StartAsync(activate: false);
+
+        // Pure DSQL: no section headers.
+        Assert.Empty(Explorer.Rows.OfType<ExplorerSectionHeaderRow>());
+
+        var discovered = new DockerPostgresContainer("c1", "local-pg", "postgres:16", "localhost", 5433, "appdb", "postgres", TrustAuth: false);
+        Explorer.SetDiscoveredDocker([discovered]);
+
+        Assert.Equal(["Aurora DSQL", "Local PostgreSQL"], Explorer.Rows.OfType<ExplorerSectionHeaderRow>().Select(h => h.Title));
+        var row = Assert.Single(Explorer.Rows.OfType<DiscoveredDockerRow>());
+        Assert.Equal("local-pg", row.Name);
+
+        DockerPostgresContainer? requested = null;
+        Explorer.DockerContainerRequested += (_, c) => requested = c;
+        Explorer.Activate(row);
+        Assert.Equal(discovered, requested);
+
+        // Once saved, the container appears as a ConnectionRow and the unsaved discovered row disappears.
+        await _h.Main.Connections.SaveAsync(ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, "localhost", 5433, "appdb", "postgres", "local-pg"));
+        Assert.Empty(Explorer.Rows.OfType<DiscoveredDockerRow>());
+        Assert.Contains(Explorer.Rows.OfType<ConnectionRow>(), c => c.Name == "local-pg" && c.Item.IsLocalPostgres);
+        Assert.Equal(["Aurora DSQL", "Local PostgreSQL"], Explorer.Rows.OfType<ExplorerSectionHeaderRow>().Select(h => h.Title));
+    }
+
     private static string? Name(ExplorerRow? row) => row switch
     {
         NamedExplorerRow n => n.Name,

@@ -57,6 +57,9 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
     /// <summary>Raised on the UI thread with the profile name after an SSO sign-in succeeds.</summary>
     public event EventHandler<string>? SignedIn;
 
+    /// <summary>Raised on the UI thread after the user submits a password for a local PostgreSQL connection.</summary>
+    public event EventHandler? PasswordProvided;
+
     /// <summary>Device code and verification URL while SSO sign-in runs.</summary>
     public SsoSignInPromptViewModel Prompt { get; }
 
@@ -68,27 +71,43 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
 
     public bool HasConnection => Connection is not null;
 
-    public string ProfileText => Connection?.AwsProfile ?? "No profile";
+    public bool IsLocalConnection => Connection?.IsLocalPostgres == true;
 
-    public string RegionText => Connection?.Region ?? "No region";
+    public string ProfileText => IsLocalConnection
+        ? $"{Connection!.Host}:{Connection.EffectivePort}"
+        : Connection?.AwsProfile ?? "No profile";
 
-    public string ClusterText => Connection?.ClusterId ?? "Not connected";
+    public string RegionText => IsLocalConnection
+        ? Connection!.EffectiveDatabase
+        : Connection?.Region ?? "No region";
+
+    public string ClusterText => IsLocalConnection
+        ? Connection!.Name
+        : Connection?.ClusterId ?? "Not connected";
 
     public EnvironmentKind? Environment => Connection?.Environment;
 
-    public string? RoleText => Connection is { } c ? "role " + c.DbUser : null;
+    public string? RoleText => Connection is null ? null
+        : IsLocalConnection ? "user " + Connection.DbUser
+        : "role " + Connection.DbUser;
 
-    /// <summary>The status bar's connection segment as one spoken line, e.g. "Profile acme-dev, region ca-central-1, cluster ..., PROD, role admin".</summary>
-    public string StatusAutomationName =>
-        $"Profile {ProfileText}, region {RegionText}, cluster {ClusterText}"
-        + (Environment switch
+    /// <summary>The status bar's connection segment as one spoken line.</summary>
+    public string StatusAutomationName
+    {
+        get
         {
-            EnvironmentKind.Prod => ", production",
-            EnvironmentKind.Staging => ", staging",
-            EnvironmentKind.Dev => ", development",
-            _ => string.Empty,
-        })
-        + (RoleText is { } role ? ", " + role : string.Empty);
+            var env = Environment switch
+            {
+                EnvironmentKind.Prod => ", production",
+                EnvironmentKind.Staging => ", staging",
+                EnvironmentKind.Dev => ", development",
+                _ => string.Empty,
+            };
+            return IsLocalConnection
+                ? $"Local PostgreSQL {ProfileText}, database {RegionText}, {ClusterText}{env}" + (RoleText is { } localRole ? ", " + localRole : string.Empty)
+                : $"Profile {ProfileText}, region {RegionText}, cluster {ClusterText}{env}" + (RoleText is { } role ? ", " + role : string.Empty);
+        }
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasToken), nameof(TokenTone), nameof(IsRefreshing), nameof(IsTokenBusy), nameof(IsBannerBusy), nameof(IsTokenWarning), nameof(IsTokenError), nameof(TokenAutomationName))]
@@ -109,7 +128,9 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(TokenAutomationName))]
     public partial string TokenText { get; private set; } = string.Empty;
 
-    public bool HasToken => State != TokenState.None || (IsSigningIn && HasConnection);
+    public bool HasToken => IsLocalConnection
+        ? State == TokenState.PasswordRequired
+        : State != TokenState.None || (IsSigningIn && HasConnection);
 
     public bool IsRefreshing => State == TokenState.Refreshing;
 
@@ -117,7 +138,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
 
     public bool IsTokenWarning => !IsSigningIn && State == TokenState.Expiring;
 
-    public bool IsTokenError => !IsSigningIn && State is TokenState.Expired or TokenState.SsoExpired;
+    public bool IsTokenError => !IsSigningIn && State is TokenState.Expired or TokenState.SsoExpired or TokenState.PasswordRequired;
 
     /// <summary>Colour of the token segment: muted when valid, else the status colour, always with a word.</summary>
     public StatusDotKind TokenTone =>
@@ -127,7 +148,7 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
             {
                 TokenState.Expiring => StatusDotKind.Warning,
                 TokenState.Refreshing => StatusDotKind.Info,
-                TokenState.Expired or TokenState.SsoExpired => StatusDotKind.Error,
+                TokenState.Expired or TokenState.SsoExpired or TokenState.PasswordRequired => StatusDotKind.Error,
                 TokenState.Valid => StatusDotKind.Connected,
                 _ => StatusDotKind.Idle,
             };
@@ -176,6 +197,21 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     public partial bool ShowSignIn { get; private set; }
+
+    [ObservableProperty]
+    public partial bool ShowPasswordPrompt { get; private set; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SubmitPasswordCommand))]
+    public partial string PendingPassword { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RevealPendingPasswordLabel))]
+    public partial bool RevealPendingPassword { get; set; }
+
+    public string RevealPendingPasswordLabel => RevealPendingPassword ? "Hide password" : "Show password";
+
+    public bool CanSubmitPassword => ShowPasswordPrompt && !string.IsNullOrEmpty(PendingPassword);
 
     /// <summary>
     /// The profile "Sign in with AWS SSO" signs in: the active connection's once its SSO session expired, otherwise the
@@ -262,10 +298,13 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         }
 
         _dismissed = null;
+        PendingPassword = string.Empty;
+        RevealPendingPassword = false;
         _session = session;
         OnPropertyChanged(nameof(Session));
         OnPropertyChanged(nameof(Connection));
         OnPropertyChanged(nameof(HasConnection));
+        OnPropertyChanged(nameof(IsLocalConnection));
         OnPropertyChanged(nameof(ProfileText));
         OnPropertyChanged(nameof(RegionText));
         OnPropertyChanged(nameof(ClusterText));
@@ -489,6 +528,27 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         });
     }
 
+    [RelayCommand]
+    public void ToggleRevealPendingPassword() => RevealPendingPassword = !RevealPendingPassword;
+
+    /// <summary>Stores the entered password in memory for the active local PostgreSQL session and triggers reconnect.</summary>
+    [RelayCommand(CanExecute = nameof(CanSubmitPassword))]
+    public void SubmitPassword()
+    {
+        if (_session is not ILocalPasswordSession local || string.IsNullOrEmpty(PendingPassword))
+        {
+            return;
+        }
+
+        var password = PendingPassword;
+        PendingPassword = string.Empty;
+        RevealPendingPassword = false;
+        ActionError = null;
+        local.ProvidePassword(password);
+        Announcement = "Connecting with provided password";
+        PasswordProvided?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>Hides the banner until the token state changes.</summary>
     [RelayCommand]
     public void Dismiss()
@@ -558,6 +618,9 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
             case TokenState.SsoExpired:
                 Announce("SSO session expired. Sign in with AWS SSO to continue");
                 break;
+            case TokenState.PasswordRequired:
+                Announce("Password required for local PostgreSQL connection");
+                break;
             default:
                 break;
         }
@@ -587,14 +650,16 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
         Remaining = ExpiresAt is { } at ? Display.Countdown(at - _time.GetUtcNow()) : string.Empty;
         TokenText = IsSigningIn && HasConnection
             ? "Signing in"
-            : State switch
-            {
-                TokenState.Valid or TokenState.Expiring => Remaining.Length > 0 ? "Token " + Remaining : "Token",
-                TokenState.Refreshing => "Refreshing",
-                TokenState.Expired => "Token expired",
-                TokenState.SsoExpired => "SSO session expired",
-                _ => string.Empty,
-            };
+            : IsLocalConnection
+                ? State == TokenState.PasswordRequired ? "Password required" : string.Empty
+                : State switch
+                {
+                    TokenState.Valid or TokenState.Expiring => Remaining.Length > 0 ? "Token " + Remaining : "Token",
+                    TokenState.Refreshing => "Refreshing",
+                    TokenState.Expired => "Token expired",
+                    TokenState.SsoExpired => "SSO session expired",
+                    _ => string.Empty,
+                };
 
         if (IsSigningIn)
         {
@@ -606,6 +671,33 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
             RefreshLabel = "Refresh now";
             ShowDismiss = false;
             ShowSignIn = true;
+            ShowPasswordPrompt = false;
+        }
+        else if (IsLocalConnection && State == TokenState.PasswordRequired)
+        {
+            (Banner, BannerLead, BannerDetail) = (
+                BannerKind.Error,
+                "Password required",
+                LastError?.Message ?? $"Enter the password for user '{Connection?.DbUser}' on {Connection?.Host}:{Connection?.EffectivePort}.");
+            if (_dismissed is { } d && d == State)
+            {
+                Banner = BannerKind.None;
+            }
+
+            ShowRefreshNow = false;
+            RefreshLabel = "Refresh now";
+            ShowDismiss = true;
+            ShowSignIn = false;
+            ShowPasswordPrompt = Banner != BannerKind.None;
+        }
+        else if (IsLocalConnection)
+        {
+            (Banner, BannerLead, BannerDetail) = (BannerKind.None, string.Empty, string.Empty);
+            ShowRefreshNow = false;
+            RefreshLabel = "Refresh now";
+            ShowDismiss = false;
+            ShowSignIn = false;
+            ShowPasswordPrompt = false;
         }
         else
         {
@@ -639,9 +731,12 @@ public sealed partial class AuthStatusViewModel : ObservableObject, IDisposable
             RefreshLabel = State == TokenState.Expired ? "Reconnect" : "Refresh now";
             ShowDismiss = !profileSignIn && State == TokenState.Expiring;
             ShowSignIn = State == TokenState.SsoExpired || profileSignIn;
+            ShowPasswordPrompt = false;
         }
 
         OnPropertyChanged(nameof(CanStartSignIn));
+        OnPropertyChanged(nameof(CanSubmitPassword));
+        SubmitPasswordCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(SignInProfileName));
         OnPropertyChanged(nameof(CliCommand));
         OnPropertyChanged(nameof(IsBannerBusy));
