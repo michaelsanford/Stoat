@@ -71,7 +71,7 @@ jobs:
   # Build jobs run restore, MSBuild and tool code, so they get no OIDC or attestation permissions: only the sign job,
   # which runs no build code, can mint a signing identity.
   package:
-    name: Package (${{ matrix.rid }})
+    name: Package (${{ matrix.name }})
     needs: guard
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
@@ -81,21 +81,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - rid: win-x64
+          - name: win-x64
+            rids: win-x64
             runner: windows-latest
-          - rid: win-arm64
+          - name: win-arm64
+            rids: win-arm64
             runner: windows-11-arm
-          - rid: osx-arm64
-            runner: macos-latest
-          # Intel macOS runners are being retired; a self-contained, non-AOT publish cross-builds from Apple silicon.
-          - rid: osx-x64
-            runner: macos-latest
-          - rid: linux-x64
+          # Pack both macOS architectures on one macos-15 runner to halve macOS queue waits;
+          # a self-contained, non-AOT osx-x64 publish cross-builds from Apple silicon.
+          - name: osx-all
+            rids: osx-arm64 osx-x64
+            runner: macos-15
+          - name: linux-x64
+            rids: linux-x64
             runner: ubuntu-latest
-          - rid: linux-arm64
+          - name: linux-arm64
+            rids: linux-arm64
             runner: ubuntu-24.04-arm
     env:
-      RID: ${{ matrix.rid }}
+      RIDS: ${{ matrix.rids }}
       VERSION: ${{ needs.guard.outputs.version }}
       LABEL: ${{ needs.guard.outputs.label }}
     defaults:
@@ -119,32 +123,36 @@ jobs:
           dotnet tool restore
 
       - name: Publish
-        run: >-
-          dotnet publish src/Stoat.App
-          -c Release
-          -r "$RID"
-          --self-contained
-          --no-restore
-          -p:Version="$VERSION"
-          -o "publish/$RID"
+        run: |
+          for RID in $RIDS; do
+            dotnet publish src/Stoat.App \
+              -c Release \
+              -r "$RID" \
+              --self-contained \
+              --no-restore \
+              -p:Version="$VERSION" \
+              -o "publish/$RID"
+          done
 
       # Velopack builds the installer for each platform: Setup.exe and a portable zip on Windows,
       # a .pkg and a portable .app zip on macOS, an AppImage on Linux. Code signing is not configured;
       # releases are signed with cosign below instead.
       - name: Package (Windows)
         if: runner.os == 'Windows'
-        run: >-
-          dotnet vpk pack
-          --packId Stoat
-          --packVersion "$VERSION"
-          --packTitle Stoat
-          --packAuthors "Michael Sanford"
-          --packDir "publish/$RID"
-          --mainExe Stoat.App.exe
-          --icon assets/logo/icons/stoat.ico
-          --channel "$RID"
-          --runtime "$RID"
-          --outputDir "releases/$RID"
+        run: |
+          for RID in $RIDS; do
+            dotnet vpk pack \
+              --packId Stoat \
+              --packVersion "$VERSION" \
+              --packTitle Stoat \
+              --packAuthors "Michael Sanford" \
+              --packDir "publish/$RID" \
+              --mainExe Stoat.App.exe \
+              --icon assets/logo/icons/stoat.ico \
+              --channel "$RID" \
+              --runtime "$RID" \
+              --outputDir "releases/$RID"
+          done
 
       - name: Package (macOS)
         if: runner.os == 'macOS'
@@ -153,35 +161,38 @@ jobs:
           plist="${plist//'${VERSION}'/${VERSION%%-*}}"
           plist="${plist//'${BUILD}'/${GITHUB_RUN_NUMBER}}"
           printf '%s\n' "$plist" > Info.plist
-          dotnet vpk pack \
-            --packId Stoat \
-            --packVersion "$VERSION" \
-            --packTitle Stoat \
-            --packAuthors "Michael Sanford" \
-            --packDir "publish/$RID" \
-            --mainExe Stoat.App \
-            --icon assets/logo/icons/stoat.icns \
-            --bundleId io.github.michaelsanford.stoat \
-            --plist Info.plist \
-            --channel "$RID" \
-            --runtime "$RID" \
-            --outputDir "releases/$RID"
+          for RID in $RIDS; do
+            dotnet vpk pack \
+              --packId Stoat \
+              --packVersion "$VERSION" \
+              --packTitle Stoat \
+              --packAuthors "Michael Sanford" \
+              --packDir "publish/$RID" \
+              --mainExe Stoat.App \
+              --icon assets/logo/icons/stoat.icns \
+              --plist Info.plist \
+              --channel "$RID" \
+              --runtime "$RID" \
+              --outputDir "releases/$RID"
+          done
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
-        run: >-
-          dotnet vpk pack
-          --packId Stoat
-          --packVersion "$VERSION"
-          --packTitle Stoat
-          --packAuthors "Michael Sanford"
-          --packDir "publish/$RID"
-          --mainExe Stoat.App
-          --icon packaging/linux/icons/hicolor/512x512/apps/stoat.png
-          --categories "Development;Database"
-          --channel "$RID"
-          --runtime "$RID"
-          --outputDir "releases/$RID"
+        run: |
+          for RID in $RIDS; do
+            dotnet vpk pack \
+              --packId Stoat \
+              --packVersion "$VERSION" \
+              --packTitle Stoat \
+              --packAuthors "Michael Sanford" \
+              --packDir "publish/$RID" \
+              --mainExe Stoat.App \
+              --icon packaging/linux/icons/hicolor/512x512/apps/stoat.png \
+              --categories "Development;Database" \
+              --channel "$RID" \
+              --runtime "$RID" \
+              --outputDir "releases/$RID"
+          done
 
       # Every file Velopack wrote is renamed to carry the version and runtime (stoat-v1.2.3-win-x64-Setup.exe),
       # except the update feed files, which Velopack looks up by name.
@@ -189,23 +200,25 @@ jobs:
         run: |
           mkdir -p out
           shopt -s nullglob
-          for f in "releases/$RID"/*; do
-            name="$(basename "$f")"
-            case "$name" in
-              *-Setup.exe|*-Setup.pkg|*-Portable.zip|*.AppImage)
-                ext="${name#Stoat-${RID}}"
-                ext="${ext#Stoat}"
-                cp "$f" "out/stoat-${LABEL}-${RID}${ext}" ;;
-              *)
-                cp "$f" "out/$name" ;;
-            esac
+          for RID in $RIDS; do
+            for f in "releases/$RID"/*; do
+              name="$(basename "$f")"
+              case "$name" in
+                *-Setup.exe|*-Setup.pkg|*-Portable.zip|*.AppImage)
+                  ext="${name#Stoat-${RID}}"
+                  ext="${ext#Stoat}"
+                  cp "$f" "out/stoat-${LABEL}-${RID}${ext}" ;;
+                *)
+                  cp "$f" "out/$name" ;;
+              esac
+            done
           done
           ls -l out
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: unsigned-${{ matrix.rid }}
+          name: unsigned-${{ matrix.name }}
           path: out/*
           if-no-files-found: error
           retention-days: 1
@@ -342,7 +355,7 @@ jobs:
       # Covers every asset, including the Velopack update feed files that carry no signature of their own.
       - name: Write SHA256SUMS
         working-directory: assets
-        run: LC_ALL=C sha256sum -- * > SHA256SUMS
+        run: LC_ALL=C sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS ./SHA256SUMS
 
       - name: Attest SHA256SUMS
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

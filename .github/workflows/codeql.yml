@@ -160,3 +160,27 @@ jobs:
         with:
           sarif_file: ../results/csharp.sarif
           category: /language:csharp
+
+  codeql:
+    name: CodeQL check
+    needs: [changes, analyze]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check job results
+        shell: bash
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          ANALYZE: ${{ needs.analyze.result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for name in CHANGES ANALYZE; do
+            result="${!name}"
+            echo "$name=$result"
+            if [[ "$result" != "success" && "$result" != "skipped" ]]; then
+              failed=1
+            fi
+          done
+          exit "$failed"
