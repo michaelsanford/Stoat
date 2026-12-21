@@ -251,12 +251,25 @@ public sealed class AwsCredentialResolverTests
         _ = await resolver.ResolveAsync("dev", Ct);
         Assert.Equal(1, calls);
 
-        AWSCredentials chain = new BasicAWSCredentials("k", "s");
-        for (var i = 0; i < 10; i++)
+        var roles = new List<AssumeRoleAWSCredentials>(10);
+        try
         {
-            chain = new AssumeRoleAWSCredentials(chain, $"arn:aws:iam::111122223333:role/R{i}", $"s{i}");
-        }
+            AWSCredentials chain = new BasicAWSCredentials("k", "s");
+            for (var i = 0; i < 10; i++)
+            {
+                var role = new AssumeRoleAWSCredentials(chain, $"arn:aws:iam::111122223333:role/R{i}", $"s{i}");
+                roles.Add(role);
+                chain = role;
+            }
 
-        Assert.Null(AwsCredentialsHelper.FindSsoCredentials(chain));
+            Assert.Null(AwsCredentialsHelper.FindSsoCredentials(chain));
+        }
+        finally
+        {
+            foreach (var role in roles)
+            {
+                role.Dispose();
+            }
+        }
     }
 }

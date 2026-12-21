@@ -119,9 +119,9 @@ public sealed class DockerCliDiscovery : IDockerPostgresDiscovery
     internal static List<string> ParsePsCandidates(string output)
     {
         var ids = new List<string>();
-        foreach (var rawLine in output.Split('\n'))
+        using var reader = new StringReader(output);
+        while (reader.ReadLine() is { } line)
         {
-            var line = rawLine.TrimEnd('\r');
             if (string.IsNullOrWhiteSpace(line))
             {
                 continue;
@@ -148,9 +148,9 @@ public sealed class DockerCliDiscovery : IDockerPostgresDiscovery
     internal static List<DockerPostgresContainer> ParseInspectOutput(string output)
     {
         var containers = new List<DockerPostgresContainer>();
-        foreach (var rawLine in output.Split('\n'))
+        using var reader = new StringReader(output);
+        while (reader.ReadLine() is { } line)
         {
-            var line = rawLine.TrimEnd('\r');
             if (string.IsNullOrWhiteSpace(line))
             {
                 continue;
@@ -463,25 +463,11 @@ public sealed class DockerCliDiscovery : IDockerPostgresDiscovery
 
             // GUI apps on macOS/Linux often miss /usr/local/bin or /opt/homebrew/bin on PATH.
             var pathVar = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-            foreach (var dir in pathVar.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-            {
-                var candidate = Path.Join(dir, "docker");
-                if (File.Exists(candidate))
-                {
-                    return candidate;
-                }
-            }
-
             string[] fallbacks = ["/usr/local/bin/docker", "/opt/homebrew/bin/docker", "/usr/bin/docker"];
-            foreach (var fallback in fallbacks)
-            {
-                if (File.Exists(fallback))
-                {
-                    return fallback;
-                }
-            }
-
-            return null;
+            return pathVar.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                .Select(static dir => Path.Join(dir, "docker"))
+                .Concat(fallbacks)
+                .FirstOrDefault(File.Exists);
         }
 
         private static void TryKill(Process process)

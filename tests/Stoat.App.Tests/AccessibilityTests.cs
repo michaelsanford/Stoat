@@ -276,9 +276,8 @@ public sealed class AccessibilityTests
     /// <summary>Every underscore mnemonic in the window, as (key, label without the underscore).</summary>
     internal static IEnumerable<(char Key, string Text)> AccessKeys(Window window)
     {
-        foreach (var access in window.GetVisualDescendants().OfType<AccessText>())
+        foreach (var text in window.GetVisualDescendants().OfType<AccessText>().Select(static a => a.Text ?? string.Empty))
         {
-            var text = access.Text ?? string.Empty;
             var at = text.IndexOf('_', StringComparison.Ordinal);
             if (at >= 0 && at < text.Length - 1)
             {

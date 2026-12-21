@@ -172,8 +172,8 @@ public sealed partial class DsqlSchemaIntrospectorTests
         await using var introspector = new DsqlSchemaIntrospector(source, NullLogger.Instance);
 
         var detail = await introspector.GetSchemaDetailAsync("public", TestContext.Current.CancellationToken);
-        Assert.True(detail.Tables.ContainsKey("orders"));
-        Assert.All(detail.Tables["orders"].Columns, c => Assert.Null(c.ForeignKey));
+        Assert.True(detail.Tables.TryGetValue("orders", out var orders));
+        Assert.All(orders.Columns, c => Assert.Null(c.ForeignKey));
 
         source.OnQuery = (sql, _) =>
         {

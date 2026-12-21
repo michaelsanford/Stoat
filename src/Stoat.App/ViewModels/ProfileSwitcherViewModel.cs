@@ -429,37 +429,38 @@ public sealed partial class ProfileSwitcherViewModel : ObservableObject, IDispos
 
     private async Task CompleteDockerLoadAsync(CancellationTokenSource cts, Task<DockerDiscoveryResult?> scan)
     {
-        try
+        using (cts)
         {
-            if (await scan is not { } result
-                || cts.IsCancellationRequested || !ReferenceEquals(_dockerLoad, cts) || _disposed)
+            try
             {
-                return;
-            }
-
-            _dockerLoad = null;
-            _loadingDocker = false;
-            _dockerStatus = result.Status;
-            _dockerContainers = result.Containers;
-            _dispatcher.Post(() =>
-            {
-                if (_disposed)
+                if (await scan is not { } result
+                    || cts.IsCancellationRequested || !ReferenceEquals(_dockerLoad, cts) || _disposed)
                 {
                     return;
                 }
 
-                Rebuild();
-                DockerContainersChanged?.Invoke(this, EventArgs.Empty);
-            });
-        }
-        finally
-        {
-            if (ReferenceEquals(_dockerLoad, cts))
-            {
                 _dockerLoad = null;
-            }
+                _loadingDocker = false;
+                _dockerStatus = result.Status;
+                _dockerContainers = result.Containers;
+                _dispatcher.Post(() =>
+                {
+                    if (_disposed)
+                    {
+                        return;
+                    }
 
-            cts.Dispose();
+                    Rebuild();
+                    DockerContainersChanged?.Invoke(this, EventArgs.Empty);
+                });
+            }
+            finally
+            {
+                if (ReferenceEquals(_dockerLoad, cts))
+                {
+                    _dockerLoad = null;
+                }
+            }
         }
     }
 

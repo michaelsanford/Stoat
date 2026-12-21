@@ -324,7 +324,7 @@ public sealed class DsqlClusterCatalogTests
             return new GetClusterResponse { Identifier = r.Identifier };
         };
 
-        var catalog = Catalog(client);
+        using var catalog = Catalog(client);
         var inflight = catalog.ListAsync("dev", Region, Ct);
         await started.Task;
 

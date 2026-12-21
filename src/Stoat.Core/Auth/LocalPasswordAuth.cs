@@ -98,9 +98,9 @@ public sealed class PgPassResolver
         }
 
         var portText = port.ToString(CultureInfo.InvariantCulture);
-        foreach (var rawLine in content.Split('\n'))
+        using var reader = new StringReader(content);
+        while (reader.ReadLine() is { } line)
         {
-            var line = rawLine.TrimEnd('\r');
             if (line.Length == 0 || line[0] == '#')
             {
                 continue;

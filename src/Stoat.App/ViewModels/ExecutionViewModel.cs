@@ -260,8 +260,10 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
     public bool IsTelemetryOk => Current is { State: RunState.Succeeded, IsTruncated: false };
 
     /// <summary>Cancelled, a conflict, or a success that did not read every row.</summary>
-    public bool IsTelemetryWarning => Current is { } c
-        && (c.IsCancelled || (c.HasFailed && c.IsConflict) || (c.State == RunState.Succeeded && c.IsTruncated));
+    public bool IsTelemetryWarning => Current is
+    { IsCancelled: true }
+        or { HasFailed: true, IsConflict: true }
+        or { State: RunState.Succeeded, IsTruncated: true };
 
     public bool IsTelemetryError => Current is { HasFailed: true, IsConflict: false };
 

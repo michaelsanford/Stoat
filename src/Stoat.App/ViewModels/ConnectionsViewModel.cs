@@ -285,12 +285,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void KeepSaved(IReadOnlyList<ConnectionProfile> saved)
     {
         var known = Items.Select(i => i.Connection.Id).ToHashSet();
-        foreach (var connection in saved)
+        foreach (var connection in saved.Where(c => !known.Contains(c.Id) && !_deletedIds.Contains(c.Id)))
         {
-            if (!known.Contains(connection.Id) && !_deletedIds.Contains(connection.Id))
-            {
-                Items.Add(new ConnectionItemViewModel(this, connection));
-            }
+            Items.Add(new ConnectionItemViewModel(this, connection));
         }
 
         RaiseCountChanged();

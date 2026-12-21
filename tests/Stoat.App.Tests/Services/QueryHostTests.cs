@@ -17,8 +17,8 @@ public sealed class QueryHostTests
         var executor = new SpyExecutor(Profile);
         var host = new QueryHost(session, executor);
 
-        var lease1 = host.Acquire()!;
-        var lease2 = host.Acquire()!;
+        using var lease1 = host.Acquire()!;
+        using var lease2 = host.Acquire()!;
         Assert.Equal(2, host.Leases);
         Assert.Same(executor, lease1.Executor);
 
@@ -76,10 +76,10 @@ public sealed class QueryHostTests
         var session = new FakeTokenSession(Profile);
         var executor = new SpyExecutor(Profile) { Failure = new InvalidOperationException("secret SQL text") };
         var host = new QueryHost(session, executor);
-        var lease = host.Acquire()!;
-        await host.RetireAsync();
-
-        lease.Dispose(); // Release disposes unobserved.
+        using (host.Acquire()!)
+        {
+            await host.RetireAsync();
+        } // Release disposes unobserved.
 
         await trace.Warning.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.Contains("InvalidOperationException", trace.Messages.Single());
