@@ -7,6 +7,7 @@ on:
     branches: [main]
   schedule:
     - cron: "23 6 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,8 +23,80 @@ env:
   AVALONIA_TELEMETRY_OPTOUT: "1"
 
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.filter.outputs.matrix }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify changed files
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          csharp=false
+          javascript=false
+          actions=false
+
+          diff_range=""
+          if [[ "$EVENT_NAME" == "pull_request" && -n "$BASE_SHA" ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            diff_range="${BASE_SHA}...HEAD"
+          elif [[ "$EVENT_NAME" == "push" && -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            diff_range="${BEFORE_SHA}..HEAD"
+          fi
+
+          if [[ "$EVENT_NAME" == "schedule" || "$EVENT_NAME" == "workflow_dispatch" || -z "$diff_range" ]]; then
+            csharp=true
+            javascript=true
+            actions=true
+          else
+            mapfile -t files < <(git diff --name-only "$diff_range")
+            for f in "${files[@]}"; do
+              case "$f" in
+                src/*|tests/*|tools/*|*.cs|*.csproj|*.axaml|*.slnx|Directory.*.props|global.json|packages.lock.json|.editorconfig)
+                  csharp=true
+                  ;;
+              esac
+              case "$f" in
+                *.js|*.mjs|*.cjs|*.ts|*.tsx|*.jsx)
+                  javascript=true
+                  ;;
+              esac
+              case "$f" in
+                .github/workflows/*|.github/actions/*|.github/codeql/*)
+                  actions=true
+                  ;;
+              esac
+            done
+          fi
+
+          matrix=$(jq -cn \
+            --argjson cs "$csharp" \
+            --argjson js "$javascript" \
+            --argjson act "$actions" \
+            '[
+              (if $cs then {language: "csharp", "build-mode": "manual"} else empty end),
+              (if $js then {language: "javascript-typescript", "build-mode": "none"} else empty end),
+              (if $act then {language: "actions", "build-mode": "none"} else empty end)
+            ]')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "CodeQL matrix: $matrix"
+
   analyze:
     name: Analyse (${{ matrix.language }})
+    needs: changes
+    if: needs.changes.outputs.matrix != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -33,13 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - language: csharp
-            build-mode: manual
-          - language: javascript-typescript
-            build-mode: none
-          - language: actions
-            build-mode: none
+        include: ${{ fromJSON(needs.changes.outputs.matrix) }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

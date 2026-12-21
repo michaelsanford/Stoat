@@ -23,8 +23,72 @@ env:
   AVALONIA_TELEMETRY_OPTOUT: "1"
 
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      site: ${{ steps.filter.outputs.site }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify changed files
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          code=false
+          site=false
+
+          diff_range=""
+          if [[ "$EVENT_NAME" == "pull_request" && -n "$BASE_SHA" ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            diff_range="${BASE_SHA}...HEAD"
+          elif [[ "$EVENT_NAME" == "push" && -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            diff_range="${BEFORE_SHA}..HEAD"
+          fi
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" || -z "$diff_range" ]]; then
+            code=true
+            site=true
+          else
+            mapfile -t files < <(git diff --name-only "$diff_range")
+            for f in "${files[@]}"; do
+              case "$f" in
+                docs/DEPENDENCIES.md)
+                  ;;
+                docs/*)
+                  site=true
+                  ;;
+                tests/Stoat.Site.Tests/*)
+                  site=true
+                  code=true
+                  ;;
+                *.md|LICENSE|licenses/*|.github/workflows/pages.yml|.github/workflows/codeql.yml|.github/workflows/release.yml|.github/dependabot.yml|.github/codeql/*)
+                  ;;
+                *)
+                  code=true
+                  ;;
+              esac
+            done
+          fi
+
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "site=$site" >> "$GITHUB_OUTPUT"
+          echo "Detected changes: code=$code site=$site"
+
   build-test:
     name: Build and test (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -78,6 +142,8 @@ jobs:
 
   format:
     name: Format
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -101,7 +167,8 @@ jobs:
 
   publish:
     name: Publish (${{ matrix.rid }})
-    needs: build-test
+    needs: [changes, build-test]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -171,3 +238,58 @@ jobs:
           path: publish/${{ matrix.rid }}
           if-no-files-found: error
           retention-days: 14
+
+  site-test:
+    name: Site tests
+    needs: changes
+    if: needs.changes.outputs.site == 'true' && needs.changes.outputs.code != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: "**/packages.lock.json"
+
+      - name: Restore
+        run: dotnet restore tests/Stoat.Site.Tests --locked-mode
+
+      - name: Build
+        run: dotnet build tests/Stoat.Site.Tests -c Release --no-restore
+
+      - name: Test
+        run: dotnet test --project tests/Stoat.Site.Tests -c Release --no-build
+
+  ci:
+    name: CI
+    needs: [changes, build-test, format, publish, site-test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check job results
+        shell: bash
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          BUILD_TEST: ${{ needs.build-test.result }}
+          FORMAT: ${{ needs.format.result }}
+          PUBLISH: ${{ needs.publish.result }}
+          SITE_TEST: ${{ needs.site-test.result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for name in CHANGES BUILD_TEST FORMAT PUBLISH SITE_TEST; do
+            result="${!name}"
+            echo "$name=$result"
+            if [[ "$result" != "success" && "$result" != "skipped" ]]; then
+              failed=1
+            fi
+          done
+          exit "$failed"
