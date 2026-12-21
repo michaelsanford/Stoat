@@ -46,6 +46,9 @@ public enum AuthFailureKind
     /// <summary>A credential_process or assume-role step failed.</summary>
     CredentialSource,
 
+    /// <summary>A local PostgreSQL server requires a password that was not supplied or was rejected.</summary>
+    PasswordRequired,
+
     Unknown,
 }
 
@@ -126,6 +129,9 @@ public enum TokenState
 
     /// <summary>SSO session expired: pause new queries, offer sign-in, keep tabs and results.</summary>
     SsoExpired,
+
+    /// <summary>Local PostgreSQL requires a password before opening connections.</summary>
+    PasswordRequired,
 }
 
 /// <summary>Snapshot of a connection's token state for the UI. Never carries the token value.</summary>
@@ -150,6 +156,35 @@ public interface ITokenSession : IAsyncDisposable
 
     /// <summary>"Refresh now": regenerates immediately.</summary>
     Task RefreshNowAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>Session-only, in-memory password storage for local PostgreSQL connections. Never writes to disk.</summary>
+public interface ILocalPasswordStore
+{
+    string? GetPassword(Guid connectionId);
+
+    void SetPassword(Guid connectionId, string? password);
+
+    void Remove(Guid connectionId);
+}
+
+/// <summary>
+/// Credential session for a local PostgreSQL connection. Uses in-memory session passwords and <c>PGPASSWORD</c>/<c>.pgpass</c>
+/// fallback without timers or AWS tokens.
+/// </summary>
+public interface ILocalPasswordSession : ITokenSession
+{
+    /// <summary>Returns the in-memory session password if set, otherwise checks <c>PGPASSWORD</c>/<c>.pgpass</c>.</summary>
+    string? ResolvePassword();
+
+    /// <summary>Records that the server refused login or demanded a password.</summary>
+    void ReportPasswordRequired(AuthException failure);
+
+    /// <summary>Records that a connection succeeded.</summary>
+    void ReportConnected();
+
+    /// <summary>Stores a new session password in memory and clears any pending password-required state.</summary>
+    void ProvidePassword(string password);
 }
 
 /// <summary>Creates token sessions; one per active connection.</summary>

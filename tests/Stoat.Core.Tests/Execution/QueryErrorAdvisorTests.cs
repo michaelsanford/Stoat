@@ -30,6 +30,35 @@ public sealed class QueryErrorAdvisorTests
         Assert.Equal(1, advice.CaretLength);
     }
 
+    [Fact]
+    public void Local_postgres_advice_avoids_dsql_specific_wording()
+    {
+        var local = Stoat.Core.Connections.ConnectionKind.LocalPostgres;
+
+        var conflict = QueryErrorAdvisor.Advise(Error(QueryErrorKind.Conflict, "40001", "could not serialize access"), "UPDATE t SET a = 1", null, local);
+        Assert.True(conflict.IsWarning);
+        Assert.DoesNotContain("DSQL", conflict.Hint, StringComparison.OrdinalIgnoreCase);
+
+        var unsupported = QueryErrorAdvisor.Advise(Error(QueryErrorKind.Unsupported, "0A000", "not supported"), "CREATE INDEX idx ON t (a)", null, local);
+        Assert.DoesNotContain("ASYNC", unsupported.Hint, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DSQL", unsupported.Hint, StringComparison.OrdinalIgnoreCase);
+
+        var limit = QueryErrorAdvisor.Advise(Error(QueryErrorKind.Limit, "54000", "program limit exceeded"), "SELECT 1", null, local);
+        Assert.DoesNotContain("DSQL", limit.Hint, StringComparison.OrdinalIgnoreCase);
+
+        var passwordRequired = QueryErrorAdvisor.Advise(
+            Error(QueryErrorKind.Auth, null, "Password required") with { AuthFailure = AuthFailureKind.PasswordRequired },
+            "SELECT 1",
+            null,
+            local);
+        Assert.Contains("password", passwordRequired.Hint, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(FixKind.Retry, passwordRequired.Fixes[0].Kind);
+
+        var loginRefused = QueryErrorAdvisor.Advise(Error(QueryErrorKind.Other, "28P01", "password authentication failed"), "SELECT 1", null, local);
+        Assert.Contains("password", loginRefused.Hint, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(FixKind.EditConnection, loginRefused.Fixes[0].Kind);
+    }
+
     [Theory]
     [InlineData("SELECT * FORM sales.orders", "FORM", "FROM")]
     [InlineData("select * form sales.orders", "form", "from")]

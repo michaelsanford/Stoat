@@ -47,6 +47,25 @@ public sealed class SchemaCatalogsTests : IDisposable
         Assert.False(old.CanLoad);
     }
 
+    [Theory]
+    [InlineData("port")]
+    [InlineData("database")]
+    [InlineData("user")]
+    public void A_local_connection_with_different_port_database_or_user_gets_a_fresh_catalog(string change)
+    {
+        var local = ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, "localhost", 5432, "appdb", "postgres", "Local");
+        var old = _catalogs.Get(local);
+        var edited = change switch
+        {
+            "port" => local with { Port = 5433 },
+            "database" => local with { Database = "otherdb" },
+            _ => local with { Username = "reader" },
+        };
+
+        var fresh = _catalogs.Get(edited);
+        Assert.NotSame(old, fresh);
+    }
+
     [Fact]
     public void Peeking_with_a_stale_copy_never_replaces_the_live_catalog()
     {

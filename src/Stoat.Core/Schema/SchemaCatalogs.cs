@@ -119,10 +119,13 @@ public sealed class SchemaCatalogs : IAsyncDisposable, IDisposable
 
     /// <summary>Whether two versions of a connection read the same catalogue as the same database role.</summary>
     public static bool SameTarget(ConnectionProfile a, ConnectionProfile b) =>
-        a.AwsProfile == b.AwsProfile
+        a.Kind == b.Kind
+        && a.AwsProfile == b.AwsProfile
         && a.Region == b.Region
         && a.ClusterId == b.ClusterId
         && a.Host == b.Host
+        && a.EffectivePort == b.EffectivePort
+        && a.EffectiveDatabase == b.EffectiveDatabase
         && a.DbUser == b.DbUser;
 
     private void Retire(SchemaCatalog? catalog, bool notify = true)
