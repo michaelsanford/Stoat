@@ -5,7 +5,6 @@ using Stoat.Core.Auth;
 using Stoat.Core.Connections;
 using Stoat.Core.Logging;
 using Stoat.Core.Schema;
-using Stoat.Data.Connections;
 
 namespace Stoat.Data.Schema;
 
@@ -74,10 +73,13 @@ internal static class CatalogErrors
 
         if (chain.OfType<SocketException>().FirstOrDefault() is { } socket)
         {
+            var port = connection.EffectivePort;
             return new IntrospectionException(
                 null,
-                $"Could not reach {connection.Host}:{DsqlDataSourceFactory.Port} ({socket.SocketErrorCode}).",
-                "Check your network, VPN, proxy or firewall for outbound port 5432.",
+                $"Could not reach {connection.Host}:{port} ({socket.SocketErrorCode}).",
+                connection.IsLocalPostgres
+                    ? $"Check that PostgreSQL is running on {connection.Host}:{port} and the port is published."
+                    : "Check your network, VPN, proxy or firewall for outbound port 5432.",
                 exception);
         }
 
@@ -86,13 +88,21 @@ internal static class CatalogErrors
             return new IntrospectionException(
                 null,
                 $"The TLS certificate for {connection.Host} could not be verified.",
-                "Make sure your system trusts Amazon Root CA 1 and that no proxy intercepts TLS.",
+                connection.IsLocalPostgres
+                    ? "Check the local PostgreSQL server's TLS configuration."
+                    : "Make sure your system trusts Amazon Root CA 1 and that no proxy intercepts TLS.",
                 exception);
         }
 
         if (chain.Any(e => e is TimeoutException or OperationCanceledException))
         {
-            return new IntrospectionException(null, "The catalogue query timed out.", "The cluster may be busy or unreachable; try again.", exception);
+            return new IntrospectionException(
+                null,
+                "The catalogue query timed out.",
+                connection.IsLocalPostgres
+                    ? "The server may be busy or unreachable; try again."
+                    : "The cluster may be busy or unreachable; try again.",
+                exception);
         }
 
         if (chain.OfType<NpgsqlException>().FirstOrDefault() is { } npgsql)
