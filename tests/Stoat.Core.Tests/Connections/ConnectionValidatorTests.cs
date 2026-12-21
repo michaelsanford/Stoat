@@ -229,6 +229,75 @@ public sealed class ConnectionValidatorTests
         Assert.Contains(errors, e => e.Field == field);
     }
 
+    [Theory]
+    [InlineData("localhost")]
+    [InlineData("LOCALHOST")]
+    [InlineData("app.localhost")]
+    [InlineData("host.docker.internal")]
+    [InlineData("gateway.docker.internal")]
+    [InlineData("db.local")]
+    [InlineData("127.0.0.1")]
+    [InlineData("127.0.0.42")]
+    [InlineData("10.0.0.5")]
+    [InlineData("172.16.0.2")]
+    [InlineData("172.31.255.254")]
+    [InlineData("192.168.1.10")]
+    [InlineData("::1")]
+    [InlineData("fd00::1")]
+    [InlineData("fc00::abcd")]
+    [InlineData("::ffff:127.0.0.1")]
+    public void Local_or_private_hosts_are_accepted(string host)
+    {
+        var local = ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, host, 5432, "appdb", "postgres", "Local PG");
+        Assert.True(ConnectionValidator.IsLocalOrPrivateHost(host));
+        Assert.Empty(ConnectionValidator.Validate(local, []));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("example.com")]
+    [InlineData("db.rds.amazonaws.com")]
+    [InlineData("abc.dsql.us-east-1.on.aws")]
+    [InlineData("0.0.0.0")]
+    [InlineData("169.254.169.254")]
+    [InlineData("8.8.8.8")]
+    [InlineData("172.15.255.255")]
+    [InlineData("172.32.0.1")]
+    [InlineData("::")]
+    [InlineData("fe80::1")]
+    [InlineData("2001:db8::1")]
+    [InlineData("localhost:5432")]
+    [InlineData("http://localhost")]
+    [InlineData("127.1")]
+    [InlineData("2130706433")]
+    [InlineData("[::1]")]
+    [InlineData("fe80::1%eth0")]
+    [InlineData("localhost\n")]
+    public void Non_local_or_unsafe_hosts_are_rejected_for_local_postgres(string host)
+    {
+        var local = ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, host, 5432, "appdb", "postgres", "Local PG");
+        Assert.False(ConnectionValidator.IsLocalOrPrivateHost(host));
+        Assert.Contains(ConnectionValidator.Validate(local, []), e => e.Field == nameof(ConnectionProfile.Endpoint));
+    }
+
+    [Fact]
+    public void Local_postgres_validates_port_database_and_username()
+    {
+        var invalid = ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, "localhost", 0, "", "", "Local");
+        var fields = ConnectionValidator.Validate(invalid, []).Select(e => e.Field).ToList();
+        Assert.Equal([nameof(ConnectionProfile.Port), nameof(ConnectionProfile.Database), nameof(ConnectionProfile.Username)], fields);
+
+        var highPort = ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, "localhost", 65536, "appdb", "postgres", "Local");
+        AssertSingle(highPort, nameof(ConnectionProfile.Port), "Port must be between 1 and 65535");
+
+        var longDb = ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, "localhost", 5432, new string('d', 64), "postgres", "Local");
+        AssertSingle(longDb, nameof(ConnectionProfile.Database), "Database must be at most 63 bytes with no control characters");
+
+        var longUser = ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, "localhost", 5432, "appdb", new string('u', 64), "Local");
+        AssertSingle(longUser, nameof(ConnectionProfile.Username), "Username must be at most 63 bytes with no control characters");
+    }
+
     private static void AssertSingle(ConnectionProfile connection, string field, string message) =>
         Assert.Equal([new FieldError(field, message)], ConnectionValidator.Validate(connection, []));
 }

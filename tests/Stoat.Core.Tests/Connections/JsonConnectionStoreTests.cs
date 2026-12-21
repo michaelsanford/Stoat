@@ -25,6 +25,7 @@ public sealed partial class JsonConnectionStoreTests : IDisposable
         Id = Guid.Parse("8d3c1a4e-2f6b-4c55-9a77-0b1e2d3f4a5b"),
         Name = "Orders PROD",
         Environment = EnvironmentKind.Prod,
+        Kind = ConnectionKind.Dsql,
         AwsProfile = "prod-sso",
         Region = "eu-west-2",
         ClusterId = "abcdefghijklmnopqrstuvwxyz",
@@ -35,6 +36,21 @@ public sealed partial class JsonConnectionStoreTests : IDisposable
         ReadOnly = true,
         ConfirmWrites = true,
         AutoSsoSignIn = true,
+    };
+
+    private static ConnectionProfile FullySetLocal => new()
+    {
+        Id = Guid.Parse("2d3c1a4e-2f6b-4c55-9a77-0b1e2d3f4a5b"),
+        Name = "Local Docker PG",
+        Environment = EnvironmentKind.Dev,
+        Kind = ConnectionKind.LocalPostgres,
+        Endpoint = "localhost",
+        Port = 5433,
+        Database = "appdb",
+        Username = "appuser",
+        ReadOnly = true,
+        ConfirmWrites = true,
+        AutoSsoSignIn = false,
     };
 
     public void Dispose()
@@ -54,12 +70,18 @@ public sealed partial class JsonConnectionStoreTests : IDisposable
     public void Sample_sets_every_property_to_a_non_default_value()
     {
         var sample = FullySet;
-        foreach (var property in WritableProperties())
+        string[] localOnly = [nameof(ConnectionProfile.Kind), nameof(ConnectionProfile.Port), nameof(ConnectionProfile.Database), nameof(ConnectionProfile.Username)];
+        foreach (var property in WritableProperties().Where(p => !localOnly.Contains(p.Name)))
         {
             var value = property.GetValue(sample);
             var defaultValue = property.PropertyType.IsValueType ? Activator.CreateInstance(property.PropertyType) : null;
             Assert.False(Equals(value, defaultValue), $"{property.Name} is not set in the sample; add it and to the stored form.");
         }
+
+        Assert.Equal(ConnectionKind.LocalPostgres, FullySetLocal.Kind);
+        Assert.NotEqual(ConnectionProfile.DefaultPort, FullySetLocal.Port);
+        Assert.NotEqual(ConnectionProfile.DefaultDatabase, FullySetLocal.Database);
+        Assert.False(string.IsNullOrEmpty(FullySetLocal.Username));
     }
 
     [Fact]
@@ -67,32 +89,38 @@ public sealed partial class JsonConnectionStoreTests : IDisposable
     {
         var second = ConnectionProfile.CreateDefault(EnvironmentKind.Dev, "dev", "us-east-1", "zyxwvutsrqponmlkjihgfedcba", "Dev");
 
-        await _store.SaveAsync([FullySet, second], Ct);
+        await _store.SaveAsync([FullySet, second, FullySetLocal], Ct);
         var loaded = await new JsonConnectionStore(_dir.Path).LoadAsync(Ct);
 
-        Assert.Equal([FullySet, second], loaded);
+        Assert.Equal([FullySet, second, FullySetLocal], loaded);
     }
 
     [Fact]
     public async Task File_has_schema_version_camel_case_and_string_enums()
     {
-        await _store.SaveAsync([FullySet], Ct);
+        await _store.SaveAsync([FullySet, FullySetLocal], Ct);
 
         using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(_store.FilePath, Ct));
         var root = doc.RootElement;
-        Assert.Equal(1, root.GetProperty("schemaVersion").GetInt32());
-        var connection = Assert.Single(root.GetProperty("connections").EnumerateArray());
-        Assert.Equal("Prod", connection.GetProperty("environment").GetString());
-        Assert.Equal("Custom", connection.GetProperty("roleKind").GetString());
-        Assert.False(connection.TryGetProperty("host", out _));
-        Assert.False(connection.TryGetProperty("dbUser", out _));
+        Assert.Equal(2, root.GetProperty("schemaVersion").GetInt32());
+        var connections = root.GetProperty("connections").EnumerateArray().ToList();
+        Assert.Equal(2, connections.Count);
+        Assert.Equal("Dsql", connections[0].GetProperty("kind").GetString());
+        Assert.Equal("Prod", connections[0].GetProperty("environment").GetString());
+        Assert.Equal("Custom", connections[0].GetProperty("roleKind").GetString());
+        Assert.False(connections[0].TryGetProperty("host", out _));
+        Assert.False(connections[0].TryGetProperty("dbUser", out _));
+        Assert.Equal("LocalPostgres", connections[1].GetProperty("kind").GetString());
+        Assert.Equal(5433, connections[1].GetProperty("port").GetInt32());
+        Assert.Equal("appdb", connections[1].GetProperty("database").GetString());
+        Assert.Equal("appuser", connections[1].GetProperty("username").GetString());
         Assert.Equal([_store.FilePath], Directory.GetFiles(_dir.Path));
     }
 
     [Fact]
     public async Task Serialised_form_has_no_secret_like_field()
     {
-        await _store.SaveAsync([FullySet], Ct);
+        await _store.SaveAsync([FullySet, FullySetLocal], Ct);
 
         using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(_store.FilePath, Ct));
         var names = new List<string>();
@@ -100,6 +128,22 @@ public sealed partial class JsonConnectionStoreTests : IDisposable
 
         Assert.NotEmpty(names);
         Assert.All(names, name => Assert.False(SecretName().IsMatch(name), $"Field '{name}' looks like a secret."));
+    }
+
+    [Fact]
+    public async Task V1_file_without_kind_loads_as_dsql()
+    {
+        Directory.CreateDirectory(_dir.Path);
+        const string content = """
+            {"schemaVersion":1,"connections":[
+              {"id":"1d3c1a4e-2f6b-4c55-9a77-0b1e2d3f4a5b","name":"legacy","environment":"Dev","awsProfile":"p","region":"us-east-1","clusterId":"c"}
+            ]}
+            """;
+        await File.WriteAllTextAsync(_store.FilePath, content, Ct);
+
+        var loaded = Assert.Single(await _store.LoadAsync(Ct));
+        Assert.Equal(ConnectionKind.Dsql, loaded.Kind);
+        Assert.Equal("legacy", loaded.Name);
     }
 
     [Fact]
@@ -155,7 +199,7 @@ public sealed partial class JsonConnectionStoreTests : IDisposable
     {
         Directory.CreateDirectory(_dir.Path);
         const string content = """
-            {"schemaVersion":2,"connections":[
+            {"schemaVersion":3,"connections":[
               {"id":"1d3c1a4e-2f6b-4c55-9a77-0b1e2d3f4a5b","name":"kept","environment":"Dev","awsProfile":"p","region":"us-east-1","clusterId":"c","future":1}
             ]}
             """;
@@ -164,7 +208,7 @@ public sealed partial class JsonConnectionStoreTests : IDisposable
         var loaded = Assert.Single(await _store.LoadAsync(Ct));
         var refused = await Assert.ThrowsAsync<NewerConnectionsFileException>(() => _store.SaveAsync([loaded], Ct));
 
-        Assert.Equal(2, refused.SchemaVersion);
+        Assert.Equal(3, refused.SchemaVersion);
         Assert.Equal(content, await File.ReadAllTextAsync(_store.FilePath, Ct));
     }
 
@@ -189,7 +233,7 @@ public sealed partial class JsonConnectionStoreTests : IDisposable
             """
             {
               // written by a newer Stoat
-              "schemaVersion": 2,
+              "schemaVersion": 3,
               "futureField": true,
               "connections": [
                 { "id": "8d3c1a4e-2f6b-4c55-9a77-0b1e2d3f4a5b", "name": "x", "environment": "Staging", "awsProfile": "p",
@@ -250,16 +294,28 @@ public sealed partial class JsonConnectionStoreTests : IDisposable
             _store.FilePath,
             """
             {
-              "schemaVersion": 1,
+              "schemaVersion": 2,
               "connections": [
                 { "id": "8d3c1a4e-2f6b-4c55-9a77-0b1e2d3f4a5b", "name": "x", "environment": "Prod", "awsProfile": "p",
-                  "region": "us-east-1", "clusterId": "c", "endpoint": "bad.host:5432" }
+                  "region": "us-east-1", "clusterId": "c", "endpoint": "bad.host:5432" },
+                { "id": "9d3c1a4e-2f6b-4c55-9a77-0b1e2d3f4a5b", "kind": "LocalPostgres", "name": "bad-local",
+                  "environment": "Dev", "endpoint": "localhost:5432", "port": 5432, "database": "postgres", "username": "postgres" }
               ]
             }
             """,
             Ct);
 
         Assert.Empty(await _store.LoadAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Local_ipv6_loopback_endpoint_round_trips()
+    {
+        var ipv6 = FullySetLocal with { Endpoint = "::1" };
+        await _store.SaveAsync([ipv6], Ct);
+        var loaded = Assert.Single(await new JsonConnectionStore(_dir.Path).LoadAsync(Ct));
+        Assert.Equal("::1", loaded.Endpoint);
+        Assert.Equal("::1", loaded.Host);
     }
 
     private static IEnumerable<PropertyInfo> WritableProperties() =>

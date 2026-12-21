@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Stoat.Core.Connections;
@@ -17,6 +20,9 @@ public static partial class ConnectionValidator
 
     /// <summary>Longest connection or AWS profile name accepted by the form.</summary>
     public const int MaxNameLength = 200;
+
+    /// <summary>Highest valid TCP port.</summary>
+    public const int MaxPort = 65535;
 
     /// <summary>Validates a connection being created or edited.</summary>
     /// <param name="connection">The connection from the form.</param>
@@ -44,6 +50,12 @@ public static partial class ConnectionValidator
         else if (existing.Any(c => c.Id != connection.Id && string.Equals(c.Name?.Trim(), name, StringComparison.OrdinalIgnoreCase)))
         {
             errors.Add(new(nameof(ConnectionProfile.Name), "Name is already used by another connection"));
+        }
+
+        if (connection.IsLocalPostgres)
+        {
+            ValidateLocalPostgres(connection, errors);
+            return errors;
         }
 
         if (string.IsNullOrWhiteSpace(connection.AwsProfile))
@@ -108,6 +120,41 @@ public static partial class ConnectionValidator
         return errors;
     }
 
+    private static void ValidateLocalPostgres(ConnectionProfile connection, List<FieldError> errors)
+    {
+        if (string.IsNullOrWhiteSpace(connection.Endpoint))
+        {
+            errors.Add(new(nameof(ConnectionProfile.Endpoint), "Host is required"));
+        }
+        else if (!IsLocalOrPrivateHost(connection.Endpoint))
+        {
+            errors.Add(new(nameof(ConnectionProfile.Endpoint), "Host must be localhost, a Docker/local hostname (.localhost, .local, .internal) or a private IP address"));
+        }
+
+        if (connection.Port is < 1 or > MaxPort)
+        {
+            errors.Add(new(nameof(ConnectionProfile.Port), "Port must be between 1 and 65535"));
+        }
+
+        if (string.IsNullOrWhiteSpace(connection.Database))
+        {
+            errors.Add(new(nameof(ConnectionProfile.Database), "Database is required"));
+        }
+        else if (HasControlChars(connection.Database) || Encoding.UTF8.GetByteCount(connection.Database) > MaxIdentifierLength)
+        {
+            errors.Add(new(nameof(ConnectionProfile.Database), "Database must be at most 63 bytes with no control characters"));
+        }
+
+        if (string.IsNullOrWhiteSpace(connection.Username))
+        {
+            errors.Add(new(nameof(ConnectionProfile.Username), "Username is required"));
+        }
+        else if (HasControlChars(connection.Username) || Encoding.UTF8.GetByteCount(connection.Username) > MaxIdentifierLength)
+        {
+            errors.Add(new(nameof(ConnectionProfile.Username), "Username must be at most 63 bytes with no control characters"));
+        }
+    }
+
     /// <summary>
     /// True when <paramref name="host"/> is an Aurora DSQL endpoint in <paramref name="region"/>: a public endpoint
     /// (<c>{id}.dsql.{region}.on.aws</c>, or another <c>dsql*</c> label under <c>{region}.on.aws</c>) or a PrivateLink
@@ -139,6 +186,78 @@ public static partial class ConnectionValidator
 
         var labels = lower[..^suffix.Length].Split('.');
         return labels.Length >= 2 && labels.Skip(1).Any(l => l.StartsWith("dsql", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// True when <paramref name="host"/> is a loopback, Docker/local hostname or private network IP address:
+    /// <c>localhost</c>, <c>*.localhost</c>, <c>*.local</c>, <c>*.internal</c> (such as <c>host.docker.internal</c>),
+    /// loopback (<c>127.0.0.0/8</c>, <c>::1</c>), RFC 1918 private IPv4 (<c>10.0.0.0/8</c>, <c>172.16.0.0/12</c>,
+    /// <c>192.168.0.0/16</c>), or IPv6 ULA (<c>fc00::/7</c>). Public addresses, <c>0.0.0.0</c>, <c>::</c>, and
+    /// link-local <c>169.254.0.0/16</c> (cloud metadata) are rejected.
+    /// </summary>
+    public static bool IsLocalOrPrivateHost(string? host)
+    {
+        if (string.IsNullOrWhiteSpace(host) || host.Length > 253)
+        {
+            return false;
+        }
+
+        foreach (var ch in host)
+        {
+            if (char.IsControl(ch) || char.IsWhiteSpace(ch) || ch is ',' or '/' or '\\' or '[' or ']' or '%')
+            {
+                return false;
+            }
+        }
+
+        if (IPAddress.TryParse(host, out var ip))
+        {
+            if (ip.AddressFamily == AddressFamily.InterNetwork && !IPv4Pattern().IsMatch(host))
+            {
+                return false;
+            }
+
+            if (ip.IsIPv4MappedToIPv6)
+            {
+                ip = ip.MapToIPv4();
+            }
+
+            var bytes = ip.GetAddressBytes();
+            if (ip.AddressFamily == AddressFamily.InterNetwork)
+            {
+                return bytes[0] == 127
+                    || bytes[0] == 10
+                    || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
+                    || (bytes[0] == 192 && bytes[1] == 168);
+            }
+
+            if (ip.AddressFamily == AddressFamily.InterNetworkV6)
+            {
+                return IPAddress.IsLoopback(ip) || (bytes[0] & 0xFE) == 0xFC;
+            }
+
+            return false;
+        }
+
+        if (host.Contains(':', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var lower = host.ToLowerInvariant();
+        if (string.Equals(lower, "localhost", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (!HostPattern().IsMatch(lower) || IPv4Pattern().IsMatch(lower))
+        {
+            return false;
+        }
+
+        return lower.EndsWith(".localhost", StringComparison.Ordinal)
+            || lower.EndsWith(".local", StringComparison.Ordinal)
+            || lower.EndsWith(".internal", StringComparison.Ordinal);
     }
 
     private static string? ValidateRole(string? role)

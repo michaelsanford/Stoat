@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Stoat.Core.Auth;
+using Stoat.Core.Connections;
 using Stoat.Core.Schema;
 using Stoat.Core.Sql;
 
@@ -82,10 +83,15 @@ public static partial class QueryErrorAdvisor
     /// <param name="error">The failure.</param>
     /// <param name="statementText">The failing statement as the user wrote it (positions refer to it).</param>
     /// <param name="catalogue">The connection's catalogue so far, for name suggestions; null when not available.</param>
-    public static ErrorAdvice Advise(QueryError error, string statementText, ISchemaSnapshot? catalogue)
+    /// <param name="connectionKind">Whether the connection is Aurora DSQL or local PostgreSQL.</param>
+    public static ErrorAdvice Advise(
+        QueryError error,
+        string statementText,
+        ISchemaSnapshot? catalogue,
+        ConnectionKind connectionKind = ConnectionKind.Dsql)
     {
         ArgumentNullException.ThrowIfNull(error);
-        var context = new Context(error, statementText ?? string.Empty, catalogue);
+        var context = new Context(error, statementText ?? string.Empty, catalogue, connectionKind);
         var (hint, fixes, warning) = Rule(context);
         if (fixes.Count == 0)
         {
@@ -106,11 +112,14 @@ public static partial class QueryErrorAdvisor
         var e = c.Error;
         var state = e.SqlState ?? string.Empty;
         var message = e.Message ?? string.Empty;
+        var isLocal = c.ConnectionKind == ConnectionKind.LocalPostgres;
 
-        if (e.Kind == QueryErrorKind.Conflict || state == "40001")
+        if (e.Kind == QueryErrorKind.Conflict || state is "40001" or "40P01")
         {
             return (
-                "Aurora DSQL uses optimistic concurrency: another transaction changed the same rows first. Nothing from this transaction was applied. Safe to retry when the statement is idempotent.",
+                isLocal
+                    ? "Serialization or deadlock conflict: another transaction changed the same rows first. Safe to retry when the statement is idempotent."
+                    : "Aurora DSQL uses optimistic concurrency: another transaction changed the same rows first. Nothing from this transaction was applied. Safe to retry when the statement is idempotent.",
                 [new ErrorFix(FixKind.Retry, "Retry")],
                 true);
         }
@@ -148,17 +157,21 @@ public static partial class QueryErrorAdvisor
         }
 
         // The mapper files 53xxx (insufficient resources) under Limit too; those get their own class hint below.
-        if ((e.Kind == QueryErrorKind.Limit && !state.StartsWith("53", StringComparison.Ordinal)) || LooksLikeRowLimit(message))
+        if ((e.Kind == QueryErrorKind.Limit && !state.StartsWith("53", StringComparison.Ordinal)) || (!isLocal && LooksLikeRowLimit(message)))
         {
-            return (
-                "Aurora DSQL limits how many rows one transaction may modify. Split the work into batches, for example by primary key range.",
-                [new ErrorFix(FixKind.Docs, "Docs: quotas", Target: QuotasUrl)],
-                false);
+            return isLocal
+                ? ("PostgreSQL reported a size or resource limit.", c.GoToOrNone(), false)
+                : (
+                    "Aurora DSQL limits how many rows one transaction may modify. Split the work into batches, for example by primary key range.",
+                    [new ErrorFix(FixKind.Docs, "Docs: quotas", Target: QuotasUrl)],
+                    false);
         }
 
         if (e.Kind == QueryErrorKind.Unsupported || state == "0A000")
         {
-            return Unsupported(c);
+            return isLocal
+                ? ("PostgreSQL does not support this feature.", c.GoToOrNone(), false)
+                : Unsupported(c);
         }
 
         if (e.Kind == QueryErrorKind.Timeout || state == "57014")
@@ -178,7 +191,12 @@ public static partial class QueryErrorAdvisor
 
         if (e.Kind == QueryErrorKind.Connection)
         {
-            return ("The connection failed. Check the network and the cluster's status, then retry.", [new ErrorFix(FixKind.Retry, "Retry")], false);
+            return (
+                isLocal
+                    ? "The connection failed. Check that the local PostgreSQL server is running, then retry."
+                    : "The connection failed. Check the network and the cluster's status, then retry.",
+                [new ErrorFix(FixKind.Retry, "Retry")],
+                false);
         }
 
         var fallback = string.IsNullOrWhiteSpace(e.Hint) ? "See the server's message above." : e.Hint;
@@ -187,6 +205,10 @@ public static partial class QueryErrorAdvisor
 
     private static (string, List<ErrorFix>, bool) Auth(QueryError e) => e.AuthFailure switch
     {
+        AuthFailureKind.PasswordRequired => (
+            "Password authentication is required for this connection. Enter the password in the banner below, then retry.",
+            [new ErrorFix(FixKind.Retry, "Retry")],
+            false),
         AuthFailureKind.SsoExpired => (
             "The AWS SSO session for this connection's profile has expired. Sign in, then run again. Open tabs and results are kept.",
             [new ErrorFix(FixKind.SignIn, "Sign in with AWS SSO")],
@@ -212,6 +234,7 @@ public static partial class QueryErrorAdvisor
     private static (string, List<ErrorFix>, bool)? ByClass(Context c, string state)
     {
         var serverHint = string.IsNullOrWhiteSpace(c.Error.Hint) ? null : c.Error.Hint;
+        var isLocal = c.ConnectionKind == ConnectionKind.LocalPostgres;
         (string, List<ErrorFix>, bool) Hint(string hint, List<ErrorFix> fixes) => (serverHint ?? hint, fixes, false);
         return state[..2] switch
         {
@@ -235,11 +258,17 @@ public static partial class QueryErrorAdvisor
                     _ => "The change breaks an integrity constraint. The server's detail names it.",
                 },
                 c.GoToOrNone()),
-            "28" => Hint(
-                "The server refused the login. The auth token may have expired, or the database role may not exist or not be allowed to connect. Refresh the token, or check the connection's role.",
-                [new ErrorFix(FixKind.RefreshToken, "Refresh token"), new ErrorFix(FixKind.EditConnection, "Edit connection")]),
+            "28" => isLocal
+                ? Hint(
+                    "The server refused the login. Check the username and password in the connection settings.",
+                    [new ErrorFix(FixKind.EditConnection, "Edit connection")])
+                : Hint(
+                    "The server refused the login. The auth token may have expired, or the database role may not exist or not be allowed to connect. Refresh the token, or check the connection's role.",
+                    [new ErrorFix(FixKind.RefreshToken, "Refresh token"), new ErrorFix(FixKind.EditConnection, "Edit connection")]),
             "08" => Hint(
-                "The connection to the cluster broke. Check the network and the cluster's status, then retry. A write that was running may or may not have committed: check before running it again.",
+                isLocal
+                    ? "The connection to the server broke. Check that the server is running, then retry. A write that was running may or may not have committed: check before running it again."
+                    : "The connection to the cluster broke. Check the network and the cluster's status, then retry. A write that was running may or may not have committed: check before running it again.",
                 [new ErrorFix(FixKind.Retry, "Retry")]),
             "53" => Hint(
                 "The server ran short of a resource, such as memory or connections. Retry in a moment, or ask for less: add a LIMIT, narrow the WHERE clause or split the work.",
@@ -591,11 +620,12 @@ public static partial class QueryErrorAdvisor
     /// <summary>The statement, its tokens and the error's position, worked out once.</summary>
     private sealed class Context
     {
-        public Context(QueryError error, string text, ISchemaSnapshot? catalogue)
+        public Context(QueryError error, string text, ISchemaSnapshot? catalogue, ConnectionKind connectionKind)
         {
             Error = error;
             Text = text;
             Catalogue = catalogue;
+            ConnectionKind = connectionKind;
             Tokens = SqlTokenizer.Tokenize(text);
             if (error.Position is { } position)
             {
@@ -613,6 +643,8 @@ public static partial class QueryErrorAdvisor
         public string Text { get; }
 
         public ISchemaSnapshot? Catalogue { get; }
+
+        public ConnectionKind ConnectionKind { get; }
 
         public IReadOnlyList<SqlToken> Tokens { get; }
 
