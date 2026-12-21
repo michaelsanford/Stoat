@@ -251,25 +251,22 @@ public sealed class AwsCredentialResolverTests
         _ = await resolver.ResolveAsync("dev", Ct);
         Assert.Equal(1, calls);
 
-        var roles = new List<AssumeRoleAWSCredentials>(10);
-        try
+        static void AssertDeepChainHasNoSso(AWSCredentials current, int remaining)
         {
-            AWSCredentials chain = new BasicAWSCredentials("k", "s");
-            for (var i = 0; i < 10; i++)
+            if (remaining == 0)
             {
-                var role = new AssumeRoleAWSCredentials(chain, $"arn:aws:iam::111122223333:role/R{i}", $"s{i}");
-                roles.Add(role);
-                chain = role;
+                Assert.Null(AwsCredentialsHelper.FindSsoCredentials(current));
+                return;
             }
 
-            Assert.Null(AwsCredentialsHelper.FindSsoCredentials(chain));
+            var index = 10 - remaining;
+            using var next = new AssumeRoleAWSCredentials(
+                current,
+                $"arn:aws:iam::111122223333:role/R{index}",
+                $"s{index}");
+            AssertDeepChainHasNoSso(next, remaining - 1);
         }
-        finally
-        {
-            foreach (var role in roles)
-            {
-                role.Dispose();
-            }
-        }
+
+        AssertDeepChainHasNoSso(new BasicAWSCredentials("k", "s"), 10);
     }
 }
