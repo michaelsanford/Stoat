@@ -11,8 +11,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-i18n="meta.title">Stoat: native desktop client for AWS Aurora DSQL</title>
-<meta data-i18n-attr="content:meta.description" name="description" content="Stoat is a native, open-source desktop client for AWS Aurora DSQL on Windows, macOS and Linux. It reads your AWS profiles, generates IAM auth tokens, and runs SQL with schema-aware completion.">
+<title data-i18n="meta.title">Stoat: native desktop client for AWS Aurora DSQL and local PostgreSQL</title>
+<meta data-i18n-attr="content:meta.description" name="description" content="Stoat is a native, open-source desktop client for AWS Aurora DSQL and local PostgreSQL on Windows, macOS and Linux. It reads your AWS profiles, discovers local Docker containers, handles IAM tokens, and runs SQL with schema-aware completion.">
 <meta name="color-scheme" content="dark light">
 <link rel="canonical" href="https://www.michaelsanford.com/Stoat/">
 <link rel="alternate" hreflang="en-CA" href="https://www.michaelsanford.com/Stoat/">
@@ -20,8 +20,8 @@
 <link rel="alternate" hreflang="de" href="https://www.michaelsanford.com/Stoat/?lang=de">
 <link rel="alternate" hreflang="sv" href="https://www.michaelsanford.com/Stoat/?lang=sv">
 <link rel="alternate" hreflang="x-default" href="https://www.michaelsanford.com/Stoat/">
-<meta property="og:title" content="Stoat: a desktop SQL client for AWS Aurora DSQL">
-<meta property="og:description" content="Native, open-source Aurora DSQL client for Windows, macOS and Linux. Reads ~/.aws, handles IAM tokens and SSO, autocompletes from your schema.">
+<meta property="og:title" content="Stoat: a desktop SQL client for AWS Aurora DSQL and local PostgreSQL">
+<meta property="og:description" content="Native, open-source Aurora DSQL and local PostgreSQL client for Windows, macOS and Linux. Reads ~/.aws, discovers local Docker containers, handles IAM tokens and SSO, autocompletes from your schema.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://www.michaelsanford.com/Stoat/">
 <meta property="og:image" content="https://www.michaelsanford.com/Stoat/stoat-app-icon-512.png">
@@ -77,14 +77,14 @@
 <div class="hero" id="top">
   <div class="wrap">
     <h1 class="hero-title"><svg class="hero-mark" viewBox="4 14 58 41" aria-hidden="true"><use href="#mark" x="-4" y="6" width="74" height="57"/></svg>Stoat</h1>
-    <p data-i18n="hero.lede" class="lede">A native desktop client for AWS Aurora DSQL on Windows, macOS and Linux. Written because I wanted a faster, more ergonomic database client. Open source, MIT licence.</p>
+    <p data-i18n="hero.lede" class="lede">A native desktop client for AWS Aurora DSQL and local Docker PostgreSQL on Windows, macOS and Linux. Written because I wanted a faster, more ergonomic database client. Open source, MIT licence.</p>
     <p class="ui-note" data-i18n="hero.englishUi">Stoat itself is in English; this page is translated.</p>
     <div class="cta">
       <a class="btn primary" id="dl-btn" href="https://github.com/michaelsanford/Stoat/releases/latest"><svg aria-hidden="true"><use href="#i-dl"/></svg><span data-i18n="hero.download">Download</span> <span id="latest-version" class="ver-tag"></span></a>
       <a data-i18n="hero.source" class="btn" href="https://github.com/michaelsanford/Stoat"><svg aria-hidden="true"><use href="#i-gh"/></svg>Source on GitHub</a>
     </div>
     <div class="shot">
-      <div data-i18n-attr="aria-label:hero.window" class="win" role="img" aria-label="The Stoat window: an explorer tree of schemas and tables on the left, a SQL editor with an autocomplete list open, and a results grid below with the query's rows.">
+      <div data-i18n-attr="aria-label:hero.window" class="win" role="img" aria-label="The Stoat window: an explorer tree of AWS Aurora DSQL and local PostgreSQL connections with schemas and tables on the left, a SQL editor with an autocomplete list open, and a results grid below with the query's rows.">
         <div class="win-body" aria-hidden="true">
           <aside class="ex">
             <div class="ex-prof"><span class="dot"></span><b>orders-prod</b><span class="badge b-prod">PROD</span><small>data-admin · ca-central-1</small></div>
@@ -105,6 +105,8 @@
               <li class="d1"><span class="chev">▸</span><svg class="ico fd"><use href="#i-fd"/></svg><span class="n">inventory</span><span class="m">2</span></li>
               <li><span class="chev">▸</span><svg class="ico db"><use href="#i-db"/></svg><span class="n">orders-staging</span><span class="badge b-stg">STG</span><span class="dot warn"></span></li>
               <li><span class="chev">▸</span><svg class="ico db"><use href="#i-db"/></svg><span class="n">sandbox</span><span class="badge b-dev">DEV</span><span class="dot off"></span></li>
+              <li class="sec-h">LOCAL POSTGRESQL</li>
+              <li><span class="chev">▸</span><svg class="ico db"><use href="#i-db"/></svg><span class="n">folio-db</span><span class="badge b-local">LOCAL</span><span class="badge b-dev">DEV</span><span class="dot"></span></li>
             </ul>
           </aside>
           <div class="main">
@@ -195,8 +197,8 @@ dotnet run --project src/Stoat.App</pre>
   <div class="wrap">
     <h2 data-i18n="dx.h2">Developer experience</h2>
     <div class="cards">
-      <div class="card"><h3 data-i18n="dx.c1h">No setup</h3><p data-i18n="dx.c1">Reads profiles from <code>~/.aws/config</code> and <code>~/.aws/credentials</code> (SSO, assume-role, <code>credential_process</code>, static keys) and lists the DSQL clusters each can reach. Pasting a cluster ARN fills in region and cluster.</p></div>
-      <div class="card"><h3 data-i18n="dx.c2h">IAM tokens and SSO</h3><p data-i18n="dx.c2">DSQL auth tokens are generated per connection and refreshed before expiry. An expired SSO session starts device sign-in in the app.</p></div>
+      <div class="card"><h3 data-i18n="dx.c1h">No setup</h3><p data-i18n="dx.c1">Reads profiles from <code>~/.aws/config</code> and <code>~/.aws/credentials</code> (SSO, assume-role, <code>credential_process</code>, static keys), lists reachable DSQL clusters, and auto-discovers running local Docker PostgreSQL containers. Pasting a cluster ARN fills in region and cluster.</p></div>
+      <div class="card"><h3 data-i18n="dx.c2h">IAM tokens, SSO and local auth</h3><p data-i18n="dx.c2">DSQL auth tokens are generated per connection and refreshed before expiry, with in-app SSO device sign-in. Local PostgreSQL reads Docker container environment variables, <code>PGPASSWORD</code> or <code>.pgpass</code>, or prompts inline in memory.</p></div>
       <div class="card"><h3 data-i18n="dx.c3h">Completion</h3><p data-i18n="dx.c3">Tables after <code>FROM</code>, <code>JOIN</code>, <code>UPDATE</code>, <code>INTO</code>; columns after <code>alias.</code>; then columns in scope, functions and keywords.</p></div>
       <div class="card"><h3 data-i18n="dx.c4h">Explorer</h3><p data-i18n="dx.c4">Schema, table, columns, indexes. Types, PK/FK/UQ, nullability, row estimates, <code>CREATE INDEX ASYNC</code> progress. The filter searches the whole catalogue.</p></div>
       <div class="card"><h3 data-i18n="dx.c5h">Results</h3><p data-i18n="dx.c5">Typed cells, sort, keyboard navigation, JSON inspector, up to 10,000 rows per result, 25 to 500 per page.</p></div>
@@ -252,6 +254,52 @@ sso_role_name  = <span class="st">DataAdmin</span></pre>
           </div>
         </div>
         <figcaption data-i18n="dx.cap2" class="fig-cap"><kbd>Ctrl+K</kbd> palette with <code>@</code> catalogue search. Errors point at the line and offer the fix.</figcaption>
+      </figure>
+    </div>
+
+    <div class="split mocks">
+      <figure>
+        <div data-i18n-attr="aria-label:dx.localSwitcherLabel" class="panel switcher" role="img" aria-label="Connection switcher showing AWS profiles data-admin and sandbox above a Local PostgreSQL section with two discovered Docker containers, folio-postgres on 127.0.0.1:5433 and analytics-dev on 127.0.0.1:5432, both tagged LOCAL.">
+          <div aria-hidden="true">
+            <div class="sw-in">Filter profiles, regions, local</div>
+            <div class="sw-cap">AWS PROFILES</div>
+            <div class="sw-row"><span>data-admin</span><span class="badge">SSO</span><span class="sw-meta">ca-central-1</span></div>
+            <div class="sw-row"><span>sandbox</span><span class="badge b-stg">KEYS</span><span class="sw-meta">us-east-1</span></div>
+            <div class="sw-sep"></div>
+            <div class="sw-cap">LOCAL POSTGRESQL · 2</div>
+            <div class="sw-row on"><span class="dot"></span><b>folio-postgres</b><span class="badge b-local">LOCAL</span><span class="sw-meta">127.0.0.1:5433 · folio</span></div>
+            <div class="sw-row"><span class="dot"></span><span>analytics-dev</span><span class="badge b-local">LOCAL</span><span class="sw-meta">127.0.0.1:5432 · postgres</span></div>
+            <div class="sw-foot"><span>New connection</span><kbd>Ctrl+N</kbd></div>
+          </div>
+        </div>
+        <figcaption data-i18n="dx.cap3" class="fig-cap">Running local Docker PostgreSQL containers appear in their own section, tagged <code>LOCAL</code>, with host, port, database, user and session password prefilled from container environment variables.</figcaption>
+      </figure>
+      <figure>
+        <div data-i18n-attr="aria-label:dx.localFormLabel" class="panel form-mock" role="img" aria-label="Add connection form switched to Local PostgreSQL for folio-local on 127.0.0.1 port 5433, database folio, user folio, with a session-only password field and a successful PostgreSQL 16.4 connection test.">
+          <div aria-hidden="true">
+            <div class="fm-head"><b>Add connection</b><div class="fm-seg"><span>Aurora DSQL</span><span class="on">Local PostgreSQL</span></div></div>
+            <div class="fm-grid">
+              <div class="fm-field"><span class="fm-lbl">Host</span><span class="fm-in">127.0.0.1</span></div>
+              <div class="fm-field"><span class="fm-lbl">Port</span><span class="fm-in">5433</span></div>
+            </div>
+            <div class="fm-row2">
+              <div class="fm-field"><span class="fm-lbl">Database</span><span class="fm-in">folio</span></div>
+              <div class="fm-field"><span class="fm-lbl">User</span><span class="fm-in">folio</span></div>
+            </div>
+            <div class="fm-field">
+              <span class="fm-lbl">Password</span>
+              <span class="fm-in">••••••••••••</span>
+              <span class="fm-hint">Session only; never saved to disk.</span>
+            </div>
+            <div class="fm-foot"><span class="mini">Test connection</span><span class="fm-ok">● Connected (PostgreSQL 16.4)</span><span class="mini p push">Save</span></div>
+          </div>
+        </div>
+        <div data-i18n-attr="aria-label:dx.localPwLabel" class="panel banner info" role="img" aria-label="Inline banner prompting for a session-only password for local PostgreSQL server 127.0.0.1:5433, user folio, with Connect and Dismiss buttons.">
+          <span class="dot info dot-top" aria-hidden="true"></span>
+          <div aria-hidden="true"><span class="em">Password required</span> <code>127.0.0.1:5433</code> (<code>folio</code>). Kept in memory for this session only.</div>
+          <div class="pw-row" aria-hidden="true"><span class="pw-in">••••••••••••</span><span class="mini p">Connect</span><span class="mini">Dismiss</span></div>
+        </div>
+        <figcaption data-i18n="dx.cap4" class="fig-cap">Manual local connections are limited to loopback and private networks. When a server needs a password not found in Docker env, <code>PGPASSWORD</code> or <code>.pgpass</code>, Stoat prompts inline above the status bar.</figcaption>
       </figure>
     </div>
   </div>
@@ -329,9 +377,9 @@ Harbour Analytics,265,64118.72,2026-12-04T22:17:40-05:00</pre>
     <h2 data-i18n="sec.h2">Security</h2>
     <div class="split">
       <ul class="feat flush">
-        <li data-i18n="sec.l1"><b data-i18n="sec.l1B">No stored credentials.</b> Authentication goes through the AWS SDK default credential chain and your existing profiles. SSO tokens stay in the AWS CLI's own cache, <code>~/.aws/sso/cache</code>.</li>
-        <li data-i18n="sec.l2"><b data-i18n="sec.l2B">Auth tokens in memory.</b> DSQL tokens are generated per connection (15 minutes by default, up to one week) and never written to disk, logs or crash reports.</li>
-        <li data-i18n="sec.l3"><b data-i18n="sec.l3B">TLS always verified.</b> Every connection uses <code>sslmode=verify-full</code> with certificate revocation checking, with no option to turn it off.</li>
+        <li data-i18n="sec.l1"><b data-i18n="sec.l1B">No stored credentials.</b> AWS authentication uses the SDK default credential chain and your existing profiles, keeping SSO tokens in <code>~/.aws/sso/cache</code>. Local PostgreSQL passwords come from Docker env, <code>PGPASSWORD</code>, <code>.pgpass</code> or a session prompt and are never saved by Stoat.</li>
+        <li data-i18n="sec.l2"><b data-i18n="sec.l2B">Tokens and passwords in memory.</b> DSQL auth tokens (15 minutes by default, up to one week) and local PostgreSQL session passwords stay in memory only and are never written to disk, logs or crash reports.</li>
+        <li data-i18n="sec.l3"><b data-i18n="sec.l3B">TLS and network boundaries.</b> Every Aurora DSQL connection uses <code>sslmode=verify-full</code> with certificate revocation checking and no option to turn it off. Local PostgreSQL connections are restricted to loopback and private networks (blocking public hosts and cloud metadata addresses) and use <code>sslmode=prefer</code>.</li>
         <li data-i18n="sec.l4"><b data-i18n="sec.l4B">Read-only enforced twice.</b> On a read-only connection, writes and escapes such as <code>SET SESSION CHARACTERISTICS</code>, <code>RESET ALL</code> or <code>set_config(…transaction_read_only…)</code> are refused before anything is sent, and every batch runs inside a read-only transaction that the server enforces.</li>
       </ul>
       <ul class="feat flush">
@@ -346,11 +394,11 @@ Harbour Analytics,265,64118.72,2026-12-04T22:17:40-05:00</pre>
     <table class="plat disk">
       <thead><tr><th data-i18n="sec.thData">Data</th><th data-i18n="sec.thContents">Contents</th><th data-i18n="sec.thLocation">Location</th></tr></thead>
       <tbody>
-        <tr><td data-i18n="sec.r1h">Settings</td><td data-i18n="sec.r1">Connection metadata (name, environment, profile, region, cluster, role, token lifetime, read-only) and preferences.</td><td><div class="loc"><span>Windows</span><code>%APPDATA%\Stoat</code><span>macOS</span><code>~/Library/Application Support/Stoat</code><span>Linux</span><code>$XDG_CONFIG_HOME/stoat</code></div></td></tr>
+        <tr><td data-i18n="sec.r1h">Settings</td><td data-i18n="sec.r1">Connection metadata (name, kind, environment; DSQL profile, region, cluster, role and token lifetime; or local host, port, database and username; read-only) and preferences.</td><td><div class="loc"><span>Windows</span><code>%APPDATA%\Stoat</code><span>macOS</span><code>~/Library/Application Support/Stoat</code><span>Linux</span><code>$XDG_CONFIG_HOME/stoat</code></div></td></tr>
         <tr><td data-i18n="sec.r2h">History</td><td data-i18n="sec.r2">Last 500 runs per connection: statement text with credential-like values masked, outcome, time, row count. No result data. Clearable, and it can be turned off. PROD history is not saved by default.</td><td><div class="loc"><span>Windows</span><code>%LOCALAPPDATA%\Stoat\History</code><span>macOS</span><code>~/Library/Application Support/Stoat/History</code><span>Linux</span><code>$XDG_DATA_HOME/stoat/history</code></div></td></tr>
         <tr><td data-i18n="sec.r3h">Logs</td><td data-i18n="sec.r3">Structured JSON lines. No SQL text or result data at info level; credential-like values redacted.</td><td><div class="loc"><span>Windows</span><code>%LOCALAPPDATA%\Stoat\Logs</code><span>macOS</span><code>~/Library/Logs/Stoat</code><span>Linux</span><code>$XDG_STATE_HOME/stoat/logs</code></div></td></tr>
         <tr><td data-i18n="sec.r4h">Crash reports</td><td data-i18n="sec.r4">Version, OS, exception types, error codes (SQLSTATE, AWS) and stack frames. No SQL, results, credentials, host names, profile names or account ids. Newest 10 kept; never sent automatically.</td><td data-i18n="sec.r4loc"><code>crashes</code> inside the log folder</td></tr>
-        <tr><td data-i18n="sec.r5h">Never</td><td data-i18n="sec.r5">Access keys, session tokens, DSQL auth tokens, query results (other than files you export).</td><td></td></tr>
+        <tr><td data-i18n="sec.r5h">Never</td><td data-i18n="sec.r5">Access keys, session tokens, DSQL auth tokens, local PostgreSQL passwords, query results (other than files you export).</td><td></td></tr>
       </tbody>
     </table>
 
