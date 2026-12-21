@@ -260,11 +260,11 @@ public sealed class ShellViewModelTests : IDisposable
     [Fact]
     public async Task Startup_discovery_seeds_in_memory_password_for_matching_saved_local_connection()
     {
-        var saved = ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, "127.0.0.1", 5433, "folio", "folio", "folio-local");
+        var saved = ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, "127.0.0.1", 5433, "orders", "orders", "orders-local");
         _h.Store.Saved.Add(saved);
         _h.Docker.Result = new DockerDiscoveryResult(
             DockerDiscoveryStatus.Available,
-            [new DockerPostgresContainer("c1", "folio-pg", "postgres:16", "localhost", 5433, "folio", "folio", TrustAuth: false, Password: "docker-env-password")]);
+            [new DockerPostgresContainer("c1", "orders-pg", "postgres:16", "localhost", 5433, "orders", "orders", TrustAuth: false, Password: "docker-env-password")]);
 
         await _h.Main.InitializeAsync(TestContext.Current.CancellationToken);
         _ui.Drain();

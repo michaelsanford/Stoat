@@ -80,7 +80,10 @@
     <p data-i18n="hero.lede" class="lede">A native desktop client for AWS Aurora DSQL and local Docker PostgreSQL on Windows, macOS and Linux. Written because I wanted a faster, more ergonomic database client. Open source, MIT licence.</p>
     <p class="ui-note" data-i18n="hero.englishUi">Stoat itself is in English; this page is translated.</p>
     <div class="cta">
-      <a class="btn primary" id="dl-btn" href="https://github.com/michaelsanford/Stoat/releases/latest"><svg aria-hidden="true"><use href="#i-dl"/></svg><span data-i18n="hero.download">Download</span> <span id="latest-version" class="ver-tag"></span></a>
+      <div class="dl-wrap">
+        <a class="btn primary" id="dl-btn" href="https://github.com/michaelsanford/Stoat/releases/latest"><svg aria-hidden="true"><use href="#i-dl"/></svg><span data-i18n="hero.download">Download</span> <span id="latest-version" class="ver-tag"></span></a>
+        <p class="dl-date" id="latest-date-wrap" data-i18n="hero.released" hidden>Released <time id="latest-date"></time></p>
+      </div>
       <a data-i18n="hero.source" class="btn" href="https://github.com/michaelsanford/Stoat"><svg aria-hidden="true"><use href="#i-gh"/></svg>Source on GitHub</a>
     </div>
     <div class="shot">
@@ -106,7 +109,7 @@
               <li><span class="chev">▸</span><svg class="ico db"><use href="#i-db"/></svg><span class="n">orders-staging</span><span class="badge b-stg">STG</span><span class="dot warn"></span></li>
               <li><span class="chev">▸</span><svg class="ico db"><use href="#i-db"/></svg><span class="n">sandbox</span><span class="badge b-dev">DEV</span><span class="dot off"></span></li>
               <li class="sec-h">LOCAL POSTGRESQL</li>
-              <li><span class="chev">▸</span><svg class="ico db"><use href="#i-db"/></svg><span class="n">folio-db</span><span class="badge b-local">LOCAL</span><span class="badge b-dev">DEV</span><span class="dot"></span></li>
+              <li><span class="chev">▸</span><svg class="ico db"><use href="#i-db"/></svg><span class="n">orders-db</span><span class="badge b-local">LOCAL</span><span class="badge b-dev">DEV</span><span class="dot"></span></li>
             </ul>
           </aside>
           <div class="main">
@@ -259,7 +262,7 @@ sso_role_name  = <span class="st">DataAdmin</span></pre>
 
     <div class="split mocks">
       <figure>
-        <div data-i18n-attr="aria-label:dx.localSwitcherLabel" class="panel switcher" role="img" aria-label="Connection switcher showing AWS profiles data-admin and sandbox above a Local PostgreSQL section with two discovered Docker containers, folio-postgres on 127.0.0.1:5433 and analytics-dev on 127.0.0.1:5432, both tagged LOCAL.">
+        <div data-i18n-attr="aria-label:dx.localSwitcherLabel" class="panel switcher" role="img" aria-label="Connection switcher showing AWS profiles data-admin and sandbox above a Local PostgreSQL section with two discovered Docker containers, orders-postgres on 127.0.0.1:5433 and analytics-dev on 127.0.0.1:5432, both tagged LOCAL.">
           <div aria-hidden="true">
             <div class="sw-in">Filter profiles, regions, local</div>
             <div class="sw-cap">AWS PROFILES</div>
@@ -267,7 +270,7 @@ sso_role_name  = <span class="st">DataAdmin</span></pre>
             <div class="sw-row"><span>sandbox</span><span class="badge b-stg">KEYS</span><span class="sw-meta">us-east-1</span></div>
             <div class="sw-sep"></div>
             <div class="sw-cap">LOCAL POSTGRESQL · 2</div>
-            <div class="sw-row on"><span class="dot"></span><b>folio-postgres</b><span class="badge b-local">LOCAL</span><span class="sw-meta">127.0.0.1:5433 · folio</span></div>
+            <div class="sw-row on"><span class="dot"></span><b>orders-postgres</b><span class="badge b-local">LOCAL</span><span class="sw-meta">127.0.0.1:5433 · orders</span></div>
             <div class="sw-row"><span class="dot"></span><span>analytics-dev</span><span class="badge b-local">LOCAL</span><span class="sw-meta">127.0.0.1:5432 · postgres</span></div>
             <div class="sw-foot"><span>New connection</span><kbd>Ctrl+N</kbd></div>
           </div>
@@ -275,7 +278,7 @@ sso_role_name  = <span class="st">DataAdmin</span></pre>
         <figcaption data-i18n="dx.cap3" class="fig-cap">Running local Docker PostgreSQL containers appear in their own section, tagged <code>LOCAL</code>, with host, port, database, user and session password prefilled from container environment variables.</figcaption>
       </figure>
       <figure>
-        <div data-i18n-attr="aria-label:dx.localFormLabel" class="panel form-mock" role="img" aria-label="Add connection form switched to Local PostgreSQL for folio-local on 127.0.0.1 port 5433, database folio, user folio, with a session-only password field and a successful PostgreSQL 16.4 connection test.">
+        <div data-i18n-attr="aria-label:dx.localFormLabel" class="panel form-mock" role="img" aria-label="Add connection form switched to Local PostgreSQL for orders-local on 127.0.0.1 port 5433, database orders, user orders, with a session-only password field and a successful PostgreSQL 16.4 connection test.">
           <div aria-hidden="true">
             <div class="fm-head"><b>Add connection</b><div class="fm-seg"><span>Aurora DSQL</span><span class="on">Local PostgreSQL</span></div></div>
             <div class="fm-grid">
@@ -283,8 +286,8 @@ sso_role_name  = <span class="st">DataAdmin</span></pre>
               <div class="fm-field"><span class="fm-lbl">Port</span><span class="fm-in">5433</span></div>
             </div>
             <div class="fm-row2">
-              <div class="fm-field"><span class="fm-lbl">Database</span><span class="fm-in">folio</span></div>
-              <div class="fm-field"><span class="fm-lbl">User</span><span class="fm-in">folio</span></div>
+              <div class="fm-field"><span class="fm-lbl">Database</span><span class="fm-in">orders</span></div>
+              <div class="fm-field"><span class="fm-lbl">User</span><span class="fm-in">orders</span></div>
             </div>
             <div class="fm-field">
               <span class="fm-lbl">Password</span>
@@ -294,9 +297,9 @@ sso_role_name  = <span class="st">DataAdmin</span></pre>
             <div class="fm-foot"><span class="mini">Test connection</span><span class="fm-ok">● Connected (PostgreSQL 16.4)</span><span class="mini p push">Save</span></div>
           </div>
         </div>
-        <div data-i18n-attr="aria-label:dx.localPwLabel" class="panel banner info" role="img" aria-label="Inline banner prompting for a session-only password for local PostgreSQL server 127.0.0.1:5433, user folio, with Connect and Dismiss buttons.">
+        <div data-i18n-attr="aria-label:dx.localPwLabel" class="panel banner info" role="img" aria-label="Inline banner prompting for a session-only password for local PostgreSQL server 127.0.0.1:5433, user orders, with Connect and Dismiss buttons.">
           <span class="dot info dot-top" aria-hidden="true"></span>
-          <div aria-hidden="true"><span class="em">Password required</span> <code>127.0.0.1:5433</code> (<code>folio</code>). Kept in memory for this session only.</div>
+          <div aria-hidden="true"><span class="em">Password required</span> <code>127.0.0.1:5433</code> (<code>orders</code>). Kept in memory for this session only.</div>
           <div class="pw-row" aria-hidden="true"><span class="pw-in">••••••••••••</span><span class="mini p">Connect</span><span class="mini">Dismiss</span></div>
         </div>
         <figcaption data-i18n="dx.cap4" class="fig-cap">Manual local connections are limited to loopback and private networks. When a server needs a password not found in Docker env, <code>PGPASSWORD</code> or <code>.pgpass</code>, Stoat prompts inline above the status bar.</figcaption>

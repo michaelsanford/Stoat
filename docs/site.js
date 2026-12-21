@@ -52,32 +52,59 @@
   // offline) leaves the page's defaults.
   var RELEASE_KEY = "stoat-release";
   var RELEASE_TTL = 3600000;
-  function showRelease(tag) {
+  function parseReleaseDate(raw) {
+    if (typeof raw !== "string") return null;
+    var m = /^(\d{4}-\d{2}-\d{2})/.exec(raw);
+    return m ? m[1] : null;
+  }
+  function showRelease(tag, date) {
     if (typeof tag !== "string" || !/^v\d+\.\d+\.\d+$/.test(tag)) return;
     var v = document.getElementById("latest-version");
     if (v) v.textContent = tag;
     var dl = document.getElementById("dl-btn");
     if (dl) dl.href = "https://github.com/michaelsanford/Stoat/releases/tag/" + encodeURIComponent(tag);
     document.querySelectorAll(".ver").forEach(function (n) { n.textContent = tag; });
+    var d = parseReleaseDate(date);
+    var dateEl = document.getElementById("latest-date");
+    var dateWrap = document.getElementById("latest-date-wrap");
+    if (d && dateEl && dateWrap) {
+      dateEl.textContent = d;
+      dateEl.setAttribute("datetime", d);
+      dateWrap.hidden = false;
+    }
   }
   var cached = null;
   try { cached = JSON.parse(sessionStorage.getItem(RELEASE_KEY) || "null"); } catch (e) {}
-  var age = cached && typeof cached.at === "number" ? Date.now() - cached.at : -1;
+  var age = cached && typeof cached.at === "number" && Object.hasOwn(cached, "date") ? Date.now() - cached.at : -1;
   if (age >= 0 && age < RELEASE_TTL) {
-    showRelease(cached.tag);
+    showRelease(cached.tag, cached.date);
   } else if (window.fetch) {
     fetch("https://api.github.com/repos/michaelsanford/Stoat/releases/latest", { headers: { "Accept": "application/vnd.github+json" } })
       .then(function (r) {
-        if (r.ok) return r.json().then(function (rel) { return { cacheable: true, tag: rel && rel.tag_name }; });
-        if (r.status === 404) return { cacheable: true, tag: null };
+        if (r.ok) {
+          return r.json().then(function (rel) {
+            return {
+              cacheable: true,
+              tag: rel && rel.tag_name,
+              date: parseReleaseDate(rel && (rel.published_at || rel.created_at))
+            };
+          });
+        }
+        if (r.status === 404) return { cacheable: true, tag: null, date: null };
         return null;
       })
       .then(function (res) {
         if (!res) return;
         if (res.cacheable) {
-          try { sessionStorage.setItem(RELEASE_KEY, JSON.stringify({ tag: typeof res.tag === "string" ? res.tag : null, at: Date.now() })); } catch (e) {}
+          try {
+            sessionStorage.setItem(RELEASE_KEY, JSON.stringify({
+              tag: typeof res.tag === "string" ? res.tag : null,
+              date: typeof res.date === "string" ? res.date : null,
+              at: Date.now()
+            }));
+          } catch (e) {}
         }
-        showRelease(res.tag);
+        showRelease(res.tag, res.date);
       })
       .catch(function () {});
   }

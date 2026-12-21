@@ -110,6 +110,32 @@ public sealed partial class TranslationTests
         Assert.Contains("--link: var(--accent);", css, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void DownloadButtonHasVersionAndHiddenReleaseDate()
+    {
+        Assert.NotNull(Site.Page.QuerySelector("#dl-btn"));
+        Assert.NotNull(Site.Page.QuerySelector("#latest-version"));
+        var dateWrap = Site.Page.QuerySelector("#latest-date-wrap");
+        Assert.NotNull(dateWrap);
+        Assert.True(dateWrap.HasAttribute("hidden"));
+        var dateEl = dateWrap.QuerySelector("time#latest-date");
+        Assert.NotNull(dateEl);
+
+        var site = Site.Read("site.js");
+        Assert.Contains("published_at", site, StringComparison.Ordinal);
+        Assert.Contains("latest-date", site, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DocsContainNoFolioReferences()
+    {
+        Assert.DoesNotContain("folio", Site.Read("index.html"), StringComparison.OrdinalIgnoreCase);
+        foreach (var locale in Site.Locales)
+        {
+            Assert.DoesNotContain("folio", Site.Read(Path.Join("i18n", locale + ".json")), StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     [GeneratedRegex(@"\{(\d+)\}")]
     private static partial Regex Placeholder();
 }
