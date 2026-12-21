@@ -196,6 +196,36 @@ public sealed class DsqlDataSourceTests
         Assert.Equal(ReadOnlyEnforcement.PerTransaction, dataSource.ReadOnlyEnforcement);
     }
 
+    [Fact]
+    public void LocalPostgresSettingsUsePreferTlsCustomPortAndDatabaseAndNeverStorePassword()
+    {
+        var rw = ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, "localhost", 5433, "appdb", "appuser", "Local RW");
+        var rwSettings = DsqlDataSourceFactory.CreateSettings(rw, pooling: true);
+        Assert.Equal(SslMode.Prefer, rwSettings.SslMode);
+        Assert.Equal("localhost", rwSettings.Host);
+        Assert.Equal(5433, rwSettings.Port);
+        Assert.Equal("appdb", rwSettings.Database);
+        Assert.Equal("appuser", rwSettings.Username);
+        Assert.False(rwSettings.NoResetOnClose);
+        Assert.True(string.IsNullOrEmpty(rwSettings.Password));
+
+        var ro = rw with { ReadOnly = true };
+        var roSettings = DsqlDataSourceFactory.CreateSettings(ro, pooling: true);
+        Assert.True(roSettings.NoResetOnClose);
+        Assert.Equal(SslMode.Prefer, roSettings.SslMode);
+    }
+
+    [Theory]
+    [InlineData("example.com")]
+    [InlineData("169.254.169.254")]
+    [InlineData("0.0.0.0")]
+    [InlineData("8.8.8.8")]
+    public void LocalPostgresRejectsNonLocalOrMetadataHosts(string host)
+    {
+        var local = ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, host, 5432, "postgres", "postgres", "Bad Local");
+        Assert.Throws<ArgumentException>(() => DsqlDataSourceFactory.CreateSettings(local, pooling: true));
+    }
+
     private sealed class FailingTokenSession(ConnectionProfile connection, Exception failure) : ITokenSession
     {
         public ConnectionProfile Connection { get; } = connection;

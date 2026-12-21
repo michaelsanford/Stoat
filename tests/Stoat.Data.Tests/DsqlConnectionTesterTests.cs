@@ -53,6 +53,20 @@ public sealed class DsqlConnectionTesterTests
             progress?.Report(ConnectionTestStage.Querying);
             return Task.FromResult(new ProbeResult(TimeSpan.FromMilliseconds(12), "16.9", connection.ReadOnly ? ReadOnly : null));
         }
+
+        public string? LocalPassword { get; private set; }
+
+        public Task<ProbeResult> RunLocalAsync(ConnectionProfile connection, string? password, IProgress<ConnectionTestStage>? progress, CancellationToken cancellationToken)
+        {
+            LocalPassword = password;
+            if (Error is not null)
+            {
+                return Task.FromException<ProbeResult>(Error);
+            }
+
+            progress?.Report(ConnectionTestStage.Querying);
+            return Task.FromResult(new ProbeResult(TimeSpan.FromMilliseconds(4), "16.6", connection.ReadOnly ? ReadOnly : null));
+        }
     }
 
     private sealed class SyncProgress : IProgress<ConnectionTestStage>
@@ -260,5 +274,47 @@ public sealed class DsqlConnectionTesterTests
 
         var generic = DsqlConnectionTester.MapFailure(new InvalidOperationException("unexpected"), profile);
         Assert.Equal(AuthCodes.Unknown, generic.Code);
+    }
+
+    [Fact]
+    public async Task LocalPostgresReportsTwoStagesAndUsesExplicitPasswordOrPgPass()
+    {
+        var local = ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, "localhost", 5433, "appdb", "postgres", "Local");
+        var pgPass = new PgPassResolver(getEnv: k => k == "PGPASSWORD" ? "env-pw" : null, fileExists: _ => false);
+        var tester = new DsqlConnectionTester(_resolver, _tokens, _logger, _probe, pgPass);
+        var progress = new SyncProgress();
+
+        var explicitResult = await tester.TestAsync(local, "typed-pw", progress, Ct);
+        Assert.True(explicitResult.Success);
+        Assert.Equal([ConnectionTestStage.Connecting, ConnectionTestStage.Querying], progress.Stages);
+        Assert.Equal("typed-pw", _probe.LocalPassword);
+        Assert.Equal(0, _tokens.Calls);
+
+        var envResult = await tester.TestAsync(local, null, null, Ct);
+        Assert.True(envResult.Success);
+        Assert.Equal("env-pw", _probe.LocalPassword);
+    }
+
+    [Fact]
+    public async Task LocalPostgresFailureHintsAreSpecificToLocalPostgres()
+    {
+        var local = ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, "localhost", 5433, "appdb", "appuser", "Local");
+        _probe.Error = new PostgresException("password authentication failed", "FATAL", "FATAL", "28P01");
+        var authResult = await Tester().TestAsync(local, "wrong", null, Ct);
+        Assert.False(authResult.Success);
+        Assert.Contains("PGPASSWORD", authResult.Hint, StringComparison.Ordinal);
+        Assert.DoesNotContain("dsql", authResult.Hint, StringComparison.OrdinalIgnoreCase);
+
+        var socket = DsqlConnectionTester.MapFailure(new NpgsqlException("refused", new SocketException((int)SocketError.ConnectionRefused)), local);
+        Assert.Contains("localhost:5433", socket.Hint, StringComparison.Ordinal);
+
+        var dbMissing = DsqlConnectionTester.MapFailure(new PostgresException("no db", "FATAL", "FATAL", "3D000"), local);
+        Assert.Contains("appdb", dbMissing.Hint, StringComparison.Ordinal);
+
+        var missingPw = DsqlConnectionTester.MapFailure(
+            new NpgsqlException("No password has been provided but the backend requires one (in SASL/SCRAM-SHA-256)"),
+            local);
+        Assert.Equal(DsqlConnectionTester.CodePasswordRequired, missingPw.Code);
+        Assert.Contains("PGPASSWORD", missingPw.Hint, StringComparison.Ordinal);
     }
 }

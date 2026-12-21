@@ -82,6 +82,12 @@ internal static partial class Log
     [LoggerMessage(1405, LogLevel.Information, "Connection test failed for {ConnectionId} at {Stage}: {Code}")]
     public static partial void TestFailed(ILogger logger, Guid connectionId, ConnectionTestStage stage, string? code);
 
+    [LoggerMessage(1406, LogLevel.Debug, "Docker discovery finished with status {Status}: {Count} containers")]
+    public static partial void DockerDiscoveryCompleted(ILogger logger, DockerDiscoveryStatus status, int count);
+
+    [LoggerMessage(1407, LogLevel.Information, "Local PostgreSQL connection {ConnectionId} requires password authentication ({Code})")]
+    public static partial void LocalPasswordRequired(ILogger logger, Guid connectionId, string code);
+
     // Schema introspection. Schema names, counts, durations and SQLSTATEs only: never SQL text or row data.
     [LoggerMessage(1501, LogLevel.Information, "Listed {Count} schemas for connection {ConnectionId} in {ElapsedMs} ms")]
     public static partial void SchemasListed(ILogger logger, int count, Guid connectionId, long elapsedMs);

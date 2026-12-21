@@ -51,13 +51,19 @@ public sealed class DsqlDataSourceFactory
     }
 
     /// <summary>
-    /// The connection settings for a DSQL connection. Never contains a password. <see cref="SslMode.VerifyFull"/> is set
-    /// unconditionally, after everything else.
+    /// The connection settings for a DSQL or local PostgreSQL connection. Never contains a password.
+    /// DSQL always uses <see cref="SslMode.VerifyFull"/> with certificate revocation checking; local PostgreSQL
+    /// uses <see cref="SslMode.Prefer"/> and only allows loopback or private/Docker hosts.
     /// </summary>
-    /// <exception cref="ArgumentException">A custom role has no role name, or host/region is invalid.</exception>
+    /// <exception cref="ArgumentException">Required metadata is missing, or host/region/port is invalid.</exception>
     internal static NpgsqlConnectionStringBuilder CreateSettings(ConnectionProfile connection, bool pooling)
     {
         ArgumentNullException.ThrowIfNull(connection);
+        if (connection.IsLocalPostgres)
+        {
+            return CreateLocalSettings(connection, pooling);
+        }
+
         if (string.IsNullOrWhiteSpace(connection.DbUser))
         {
             throw new ArgumentException("A custom database role needs a role name.", nameof(connection));
@@ -97,6 +103,66 @@ public sealed class DsqlDataSourceFactory
         settings.SslMode = SslMode.VerifyFull;
         settings.CheckCertificateRevocation = true;
         return settings;
+    }
+
+    private static NpgsqlConnectionStringBuilder CreateLocalSettings(ConnectionProfile connection, bool pooling)
+    {
+        if (string.IsNullOrWhiteSpace(connection.DbUser))
+        {
+            throw new ArgumentException("A local PostgreSQL connection needs a username.", nameof(connection));
+        }
+
+        if (string.IsNullOrWhiteSpace(connection.EffectiveDatabase))
+        {
+            throw new ArgumentException("A local PostgreSQL connection needs a database name.", nameof(connection));
+        }
+
+        if (connection.EffectivePort is < 1 or > ConnectionValidator.MaxPort)
+        {
+            throw new ArgumentException("Port must be between 1 and 65535.", nameof(connection));
+        }
+
+        ValidateLocalHost(connection.Host);
+        NpgsqlSwitches.EnsureSqlRewritingDisabled();
+
+        var settings = new NpgsqlConnectionStringBuilder
+        {
+            Host = connection.Host,
+            Port = connection.EffectivePort,
+            Database = connection.EffectiveDatabase,
+            Username = connection.DbUser,
+            ApplicationName = ApplicationName,
+            Timeout = (int)ConnectTimeout.TotalSeconds,
+            CommandTimeout = (int)DefaultCommandTimeout.TotalSeconds,
+            KeepAlive = (int)KeepAlive.TotalSeconds,
+            Pooling = pooling,
+            // Keep session-level read-only intact when pooling; allow DISCARD ALL on writable local servers.
+            NoResetOnClose = connection.ReadOnly,
+            IncludeErrorDetail = false,
+            LogParameters = false,
+            PersistSecurityInfo = false,
+            Enlist = false,
+        };
+
+        if (pooling)
+        {
+            settings.MinPoolSize = 0;
+            settings.MaxPoolSize = MaxPoolSize;
+            settings.ConnectionLifetime = (int)MaxConnectionLifetime.TotalSeconds;
+            settings.ConnectionIdleLifetime = (int)IdleLifetime.TotalSeconds;
+        }
+
+        // Last, so nothing above can override it.
+        settings.SslMode = SslMode.Prefer;
+        return settings;
+    }
+
+    internal static void ValidateLocalHost(string host)
+    {
+        if (!ConnectionValidator.IsLocalOrPrivateHost(host))
+        {
+            throw new ArgumentException("Local PostgreSQL host must be localhost, a Docker/local hostname (.localhost, .local, .internal) or a private IP address.", nameof(host));
+        }
     }
 
     internal static void ValidateHostAndRegion(string host, string region)

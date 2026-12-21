@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using Stoat.Core.Auth;
@@ -111,11 +112,48 @@ public sealed class DsqlDataSource : IAsyncDisposable, IDisposable
     /// </summary>
     public bool RequiresReadOnlyTransactionWrapper => Connection.ReadOnly && SessionReadOnlySupported != true;
 
-    /// <summary>Opens a pooled connection. A new physical connection fetches a token and, when read-only, sets up the session.</summary>
-    /// <exception cref="AuthException">The token could not be generated.</exception>
+    /// <summary>Opens a pooled connection. A new physical connection fetches a token (or local password) and, when read-only, sets up the session.</summary>
+    /// <exception cref="AuthException">The token could not be generated, or local PostgreSQL requires a password.</exception>
     /// <exception cref="NpgsqlException">Connecting failed.</exception>
     public async ValueTask<NpgsqlConnection> OpenConnectionAsync(CancellationToken cancellationToken)
     {
+        if (_tokenSession is ILocalPasswordSession local)
+        {
+            try
+            {
+                var connection = await _inner.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+                local.ReportConnected();
+                return connection;
+            }
+            catch (PostgresException pg) when (pg.SqlState is PostgresErrorCodes.InvalidPassword or PostgresErrorCodes.InvalidAuthorizationSpecification)
+            {
+                var error = new AuthException(
+                    AuthFailureKind.PasswordRequired,
+                    pg.SqlState,
+                    $"Password authentication failed for user '{Connection.DbUser}' on {Connection.Host}:{Connection.EffectivePort}.",
+                    pg);
+                local.ReportPasswordRequired(error);
+                Log.LocalPasswordRequired(_logger, Connection.Id, pg.SqlState);
+                throw error;
+            }
+            catch (NpgsqlException ex) when (DsqlConnectionTester.IsMissingPasswordException(ex))
+            {
+                var error = new AuthException(
+                    AuthFailureKind.PasswordRequired,
+                    DsqlConnectionTester.CodePasswordRequired,
+                    $"Server {Connection.Host}:{Connection.EffectivePort} requires a password for user '{Connection.DbUser}'.",
+                    ex);
+                local.ReportPasswordRequired(error);
+                Log.LocalPasswordRequired(_logger, Connection.Id, error.Code);
+                throw error;
+            }
+            catch (NpgsqlException ex) when (ExceptionChain.Flatten(ex).OfType<AuthException>().FirstOrDefault() is { } auth)
+            {
+                ExceptionDispatchInfo.Throw(auth);
+                throw;
+            }
+        }
+
         // Acquire or validate the token before entering Npgsql so auth failures propagate directly
         // through Stoat code instead of crossing Npgsql's external-code password callback.
         _ = await _tokenSession.GetTokenAsync(cancellationToken).ConfigureAwait(false);
@@ -131,6 +169,13 @@ public sealed class DsqlDataSource : IAsyncDisposable, IDisposable
 
     private async ValueTask<string> GetPasswordAsync(NpgsqlConnectionStringBuilder settings, CancellationToken cancellationToken)
     {
+        if (_tokenSession is ILocalPasswordSession local)
+        {
+            // Never throw AuthException from inside Npgsql's callback (breaks Just My Code debugging);
+            // return empty string so OpenConnectionAsync catches and maps the missing-password or 28P01 failure.
+            return local.ResolvePassword() ?? string.Empty;
+        }
+
         var token = await _tokenSession.GetTokenAsync(cancellationToken).ConfigureAwait(false);
         return token.Value;
     }
