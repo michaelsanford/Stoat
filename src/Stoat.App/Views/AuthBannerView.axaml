@@ -55,6 +55,25 @@
         </WrapPanel>
       </DockPanel>
 
+      <!-- Local PostgreSQL: inline session-only password prompt. -->
+      <StackPanel x:Name="PasswordPromptRow" Orientation="Horizontal" Spacing="{StaticResource Space2}" Margin="20,0,0,0"
+                  IsVisible="{Binding ShowPasswordPrompt}">
+        <TextBox x:Name="BannerPasswordBox" Classes="st mono" Width="260" PasswordChar="•"
+                 RevealPassword="{Binding RevealPendingPassword}"
+                 Text="{Binding PendingPassword}"
+                 PlaceholderText="Database password"
+                 AutomationProperties.Name="Database password" />
+        <Button x:Name="BannerRevealButton" Classes="st icon" Command="{Binding ToggleRevealPendingPasswordCommand}"
+                AutomationProperties.Name="{Binding RevealPendingPasswordLabel}" ToolTip.Tip="{Binding RevealPendingPasswordLabel}">
+          <Panel>
+            <ctl:Icon Width="14" Height="14" Data="{StaticResource IconEye}" IsVisible="{Binding !RevealPendingPassword}" />
+            <ctl:Icon Width="14" Height="14" Data="{StaticResource IconEyeOff}" IsVisible="{Binding RevealPendingPassword}" />
+          </Panel>
+        </Button>
+        <Button x:Name="BannerConnectButton" Classes="st primary" Command="{Binding SubmitPasswordCommand}"
+                AutomationProperties.Name="Connect" Content="Connect" />
+      </StackPanel>
+
       <!-- SSO: the equivalent CLI command with a copy button. -->
       <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space2}" Margin="20,0,0,0"
                   IsVisible="{Binding CanStartSignIn}">

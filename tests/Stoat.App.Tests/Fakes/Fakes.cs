@@ -294,10 +294,19 @@ internal sealed class FakeConnectionTester : IConnectionTester
 
     public ConnectionProfile? LastTested { get; private set; }
 
-    public async Task<ConnectionTestResult> TestAsync(ConnectionProfile connection, IProgress<ConnectionTestStage>? progress, CancellationToken cancellationToken)
+    public string? LastPassword { get; private set; }
+
+    public Task<ConnectionTestResult> TestAsync(ConnectionProfile connection, IProgress<ConnectionTestStage>? progress, CancellationToken cancellationToken) =>
+        TestAsync(connection, password: null, progress, cancellationToken);
+
+    public async Task<ConnectionTestResult> TestAsync(ConnectionProfile connection, string? password, IProgress<ConnectionTestStage>? progress, CancellationToken cancellationToken)
     {
         LastTested = connection;
-        foreach (var stage in Stages)
+        LastPassword = password;
+        var stages = connection.IsLocalPostgres
+            ? new[] { ConnectionTestStage.Connecting, ConnectionTestStage.Querying }
+            : Stages;
+        foreach (var stage in stages)
         {
             if (BeforeStage is { } before)
             {
@@ -314,6 +323,65 @@ internal sealed class FakeConnectionTester : IConnectionTester
 
         return Throw is { } ex ? throw ex : Result;
     }
+}
+
+/// <summary>Configurable Docker discovery fake for view-model and UI tests.</summary>
+internal sealed class FakeDockerPostgresDiscovery : IDockerPostgresDiscovery
+{
+    public DockerDiscoveryResult Result { get; set; } = new(DockerDiscoveryStatus.NotInstalled, []);
+
+    public Exception? Throw { get; set; }
+
+    public int Calls { get; private set; }
+
+    public Task<DockerDiscoveryResult> DiscoverAsync(CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Throw is { } ex ? Task.FromException<DockerDiscoveryResult>(ex) : Task.FromResult(Result);
+    }
+}
+
+/// <summary>Controllable local PostgreSQL session fake for auth banner and status bar tests.</summary>
+internal sealed class FakeLocalPasswordSession(ConnectionProfile connection, ILocalPasswordStore store) : ILocalPasswordSession
+{
+    public ConnectionProfile Connection { get; } = connection;
+
+    public TokenStatus Status { get; private set; } = new(TokenState.None, null, null);
+
+    public string? ProvidedPassword { get; private set; }
+
+    public int ProvideCount { get; private set; }
+
+    public event EventHandler<TokenStatus>? StatusChanged;
+
+    public void Set(TokenStatus status)
+    {
+        Status = status;
+        StatusChanged?.Invoke(this, status);
+    }
+
+    public string? ResolvePassword() => store.GetPassword(Connection.Id);
+
+    public void ReportPasswordRequired(AuthException failure) => Set(new TokenStatus(TokenState.PasswordRequired, null, failure));
+
+    public void ReportConnected() => Set(new TokenStatus(TokenState.Valid, null, null));
+
+    public void ProvidePassword(string password)
+    {
+        ProvidedPassword = password;
+        ProvideCount++;
+        store.SetPassword(Connection.Id, password);
+        Set(new TokenStatus(TokenState.None, null, null));
+    }
+
+    public Task<AuthToken> GetTokenAsync(CancellationToken cancellationToken) =>
+        ResolvePassword() is { Length: > 0 } pw
+            ? Task.FromResult(new AuthToken(pw, DateTimeOffset.UtcNow, DateTimeOffset.MaxValue))
+            : Task.FromException<AuthToken>(new AuthException(AuthFailureKind.PasswordRequired, "PasswordRequired", "Password required."));
+
+    public Task RefreshNowAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
 internal sealed class FakeTokenSession(ConnectionProfile connection) : ITokenSession

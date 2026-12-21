@@ -206,10 +206,13 @@ public sealed class AccessibilityTests
                 missing.AddRange(Unnamed(Find<Border>(window, "PaletteScrim")));
                 harness.Main.Palette.Close();
 
-                // The connection form.
+                // The connection form (DSQL and Local PostgreSQL).
                 harness.Main.NewConnectionCommand.Execute(null);
                 PumpUntil(() => harness.Main.IsDialogOpen);
                 PumpUntil(() => true);
+                missing.AddRange(Unnamed(Find<Border>(window, "DialogScrim")));
+                harness.Main.Dialog!.IsLocalPostgres = true;
+                PumpUntil(() => harness.Main.Dialog.IsLocalPostgres);
                 missing.AddRange(Unnamed(Find<Border>(window, "DialogScrim")));
                 harness.Main.Dialog!.Cancel();
                 PumpUntil(() => !harness.Main.IsDialogOpen);

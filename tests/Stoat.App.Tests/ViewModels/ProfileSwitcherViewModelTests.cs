@@ -258,6 +258,58 @@ public sealed class ProfileSwitcherViewModelTests : IDisposable
         Assert.Contains(vm.Rows.OfType<MessageRow>(), m => m.Text.StartsWith("No profiles found", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Reload_discovers_local_docker_containers_in_a_separate_section()
+    {
+        _h.Docker.Result = new Stoat.Core.Connections.DockerDiscoveryResult(
+            Stoat.Core.Connections.DockerDiscoveryStatus.Available,
+            [new Stoat.Core.Connections.DockerPostgresContainer("c1", "orders-pg", "postgres:16", "localhost", 5433, "appdb", "postgres", TrustAuth: false)]);
+
+        var vm = Vm;
+        await vm.ReloadAsync();
+
+        var header = Assert.Single(vm.Rows.OfType<SectionHeaderRow>());
+        Assert.Equal("Local PostgreSQL · 1", header.Title);
+        var row = Assert.Single(vm.Rows.OfType<DockerContainerRow>());
+        Assert.Equal("orders-pg", row.Name);
+        Assert.Equal("localhost:5433 · appdb", row.Detail);
+
+        // Filtering matches local containers by name, port, database or "local".
+        vm.FilterText = "5433";
+        Assert.Single(vm.Rows.OfType<DockerContainerRow>());
+        vm.FilterText = "local";
+        Assert.Single(vm.Rows.OfType<DockerContainerRow>());
+        vm.FilterText = "nomatch";
+        Assert.Empty(vm.Rows.OfType<DockerContainerRow>());
+        Assert.Contains(vm.Rows.OfType<MessageRow>(), m => m.Text.Contains("No local container matches", StringComparison.Ordinal));
+
+        // Activating a discovered container raises DockerContainerChosen and closes the switcher.
+        vm.FilterText = string.Empty;
+        Stoat.Core.Connections.DockerPostgresContainer? chosen = null;
+        vm.DockerContainerChosen += (_, c) => chosen = c;
+        vm.Open();
+        vm.Activate(vm.Rows.OfType<DockerContainerRow>().Single());
+        Assert.Equal("orders-pg", chosen?.ContainerName);
+        Assert.False(vm.IsOpen);
+    }
+
+    [Fact]
+    public async Task Daemon_unavailable_shows_inline_message_without_breaking_navigation()
+    {
+        _h.Docker.Result = new Stoat.Core.Connections.DockerDiscoveryResult(
+            Stoat.Core.Connections.DockerDiscoveryStatus.DaemonUnavailable,
+            []);
+
+        var vm = Vm;
+        await vm.ReloadAsync();
+
+        Assert.Single(vm.Rows.OfType<SectionHeaderRow>());
+        Assert.Contains(vm.Rows.OfType<MessageRow>(), m => m.Text == "Docker daemon is not running");
+        vm.Open();
+        vm.MoveHighlight(-1);
+        Assert.Equal(SwitcherAction.Reload, Assert.IsType<ActionRow>(vm.Highlighted).Action);
+    }
+
     private static void PumpUntilDone(Func<bool> done)
     {
         var until = DateTime.UtcNow.AddSeconds(5);

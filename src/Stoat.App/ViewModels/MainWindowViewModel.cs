@@ -30,6 +30,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private readonly IQueryExecutorFactory _executors;
     private readonly SettingsService _settings;
     private readonly CodeFontService _fonts;
+    private readonly ILocalPasswordStore? _localPasswords;
     private ITokenSession? _session;
     private QueryHost? _host;
     private SchemaCatalog? _attached;
@@ -52,7 +53,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         IUiDispatcher dispatcher,
         CrashNoticeViewModel crash,
         SettingsService settings,
-        CodeFontService fonts)
+        CodeFontService fonts,
+        ILocalPasswordStore? localPasswords = null)
     {
         ArgumentNullException.ThrowIfNull(themes);
         ArgumentNullException.ThrowIfNull(profiles);
@@ -88,9 +90,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Crash = crash;
         _settings = settings;
         _fonts = fonts;
+        _localPasswords = localPasswords;
 
         Themes.PropertyChanged += OnThemesChanged;
         Profiles.ClusterChosen += OnClusterChosen;
+        Profiles.DockerContainerChosen += OnDockerContainerChosen;
+        Profiles.DockerContainersChanged += OnDockerContainersChanged;
         Profiles.NewConnectionRequested += (_, _) => NewConnection();
         Profiles.PropertyChanged += OnContextSourceChanged;
         Profiles.SignInNeeded += (_, e) => Auth.RequestSignIn(e.ProfileName, start: e.UserInitiated);
@@ -102,7 +107,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Profiles.RetryClusters();
             Explorer.RetryFailed();
         };
+        Auth.PasswordProvided += (_, _) =>
+        {
+            if (Connections.Active is { } active)
+            {
+                StartSession(active.Connection);
+            }
+        };
         Explorer.OpenTableRequested += (_, e) => Queries.OpenTable(e.Connection, e.Table);
+        Explorer.DockerContainerRequested += OnDockerContainerChosen;
         Queries.PropertyChanged += OnQueriesChanged;
         Execution.ChooseConnectionRequested += (_, _) => ChooseConnection();
         Execution.ResultsTabRequested += (_, tab) => ResultsTabIndex = (int)tab;
@@ -292,6 +305,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public EnvironmentKind? ContextEnvironment => Connections.Active?.Environment;
 
+    public bool IsContextLocal => Connections.Active?.IsLocalPostgres == true;
+
     public StatusDotKind ContextDot => Connections.Active?.Status ?? StatusDotKind.Idle;
 
     public string ContextAutomationName => $"AWS context: {ContextTitle}, {ContextDetail}. Choose a profile and cluster";
@@ -337,6 +352,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         // The AWS files are read once here; after that the config source's watcher keeps the list current.
         await Task.WhenAll(Connections.LoadAsync(cancellationToken), Profiles.ReloadAsync());
+        SeedDiscoveredDockerPasswords();
         RaiseContextChanged();
     }
 
@@ -352,6 +368,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Profiles.Close();
         var seed = Profiles.SelectedCluster is { } s ? new ConnectionFormSeed(s.Profile.Name, s.Region, s.Cluster) : null;
         DialogTask = OpenFormAsync(null, seed);
+    }
+
+    /// <summary>Opens the new-connection dialog in Local PostgreSQL mode.</summary>
+    [RelayCommand]
+    public void NewLocalConnection()
+    {
+        if (IsDialogOpen)
+        {
+            return;
+        }
+
+        Profiles.Close();
+        DialogTask = OpenFormAsync(null, new ConnectionFormSeed(null, null, null, Kind: ConnectionKind.LocalPostgres));
     }
 
     /// <summary>Ctrl+, / Cmd+, and the palette's Settings command. Changes apply as they are made.</summary>
@@ -486,11 +515,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
             new(CommandGroup.Query, "Format SQL", FormatKeys, "IconFormat", Format, HasTab),
             new(CommandGroup.Query, "Save", SaveKeys, "IconCheck", () => _ = Queries.SaveAsync(), HasTab),
             new(CommandGroup.Connection, "New connection", NewConnectionKeys, "IconPlus", NewConnection),
+            new(CommandGroup.Connection, "New local PostgreSQL connection", string.Empty, "IconTerminal", NewLocalConnection),
             new(CommandGroup.Connection, "Switch AWS profile or cluster", string.Empty, "IconUser", ToggleSwitcher),
             new(CommandGroup.Connection, "Edit connection", string.Empty, "IconEdit", () => Connections.RequestEdit(Connections.Active!), HasActive),
             new(CommandGroup.Connection, "Refresh schema", string.Empty, "IconRefresh", Explorer.Refresh, HasActive),
             new(CommandGroup.Connection, "Delete connection", string.Empty, "IconTrash", DeleteActiveConnection, HasActive),
             new(CommandGroup.Connection, "Re-read AWS files", string.Empty, "IconRefresh", () => _ = Profiles.ReloadAsync(), () => !Profiles.IsReloading),
+            new(CommandGroup.Connection, "Rescan local Docker containers", string.Empty, "IconRefresh", () => _ = Profiles.ReloadDockerAsync()),
             new(CommandGroup.Connection, "Sign in with AWS SSO", string.Empty, "IconUser", () => Auth.SignInCommand.Execute(null), () => Auth.CanStartSignIn),
             new(CommandGroup.Connection, "Refresh token", string.Empty, "IconRefresh", () => _ = Auth.RefreshNow(), () => Auth.ShowRefreshNow),
             new(CommandGroup.View, "Settings", SettingsKeys, "IconGear", OpenSettings),
@@ -622,10 +653,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
         Themes.PropertyChanged -= OnThemesChanged;
         Profiles.ClusterChosen -= OnClusterChosen;
+        Profiles.DockerContainerChosen -= OnDockerContainerChosen;
+        Profiles.DockerContainersChanged -= OnDockerContainersChanged;
         Profiles.PropertyChanged -= OnContextSourceChanged;
         Connections.PropertyChanged -= OnConnectionsChanged;
         Auth.PropertyChanged -= OnAuthChanged;
         Queries.PropertyChanged -= OnQueriesChanged;
+        Explorer.DockerContainerRequested -= OnDockerContainerChosen;
 
         if (Dialog is { } dialog)
         {
@@ -703,6 +737,51 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    private void OnDockerContainerChosen(object? sender, DockerPostgresContainer container)
+    {
+        if (Connections.FindLocal(container.Host, container.Port, container.Database, container.Username) is { } saved)
+        {
+            Connections.Activate(saved);
+        }
+        else
+        {
+            DialogTask = OpenFormAsync(null, new ConnectionFormSeed(null, null, null, Kind: ConnectionKind.LocalPostgres, DockerContainer: container));
+        }
+    }
+
+    private void OnDockerContainersChanged(object? sender, EventArgs e)
+    {
+        Explorer.SetDiscoveredDocker(Profiles.DockerContainers);
+        SeedDiscoveredDockerPasswords();
+    }
+
+    private void SeedDiscoveredDockerPasswords()
+    {
+        if (_localPasswords is null)
+        {
+            return;
+        }
+
+        foreach (var container in Profiles.DockerContainers)
+        {
+            if (string.IsNullOrEmpty(container.Password))
+            {
+                continue;
+            }
+
+            if (Connections.FindLocal(container.Host, container.Port, container.Database, container.Username) is { } saved
+                && _localPasswords.GetPassword(saved.Connection.Id) is null)
+            {
+                _localPasswords.SetPassword(saved.Connection.Id, container.Password);
+                if (Connections.Active?.Connection.Id == saved.Connection.Id
+                    && _session?.Status.State == TokenState.PasswordRequired)
+                {
+                    StartSession(saved.Connection);
+                }
+            }
+        }
+    }
+
     private void OnConnectionsChanged(object? sender, PropertyChangedEventArgs e)
     {
         switch (e.PropertyName)
@@ -768,7 +847,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 TokenState.Valid => StatusDotKind.Connected,
                 TokenState.Expiring => StatusDotKind.Warning,
                 TokenState.Refreshing => StatusDotKind.Info,
-                TokenState.SsoExpired => StatusDotKind.Error,
+                TokenState.SsoExpired or TokenState.PasswordRequired => StatusDotKind.Error,
                 _ => StatusDotKind.Idle,
             };
         OnPropertyChanged(nameof(ContextDot));
@@ -819,6 +898,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private async Task WarmUpAsync(ITokenSession session)
     {
+        if (session.Connection.IsLocalPostgres)
+        {
+            return;
+        }
+
         try
         {
             await Task.Run(() => session.GetTokenAsync(CancellationToken.None));
@@ -857,6 +941,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(ContextTitle));
         OnPropertyChanged(nameof(ContextDetail));
         OnPropertyChanged(nameof(ContextEnvironment));
+        OnPropertyChanged(nameof(IsContextLocal));
         OnPropertyChanged(nameof(ContextDot));
         OnPropertyChanged(nameof(ContextAutomationName));
         OnPropertyChanged(nameof(ShowZeroConfig));

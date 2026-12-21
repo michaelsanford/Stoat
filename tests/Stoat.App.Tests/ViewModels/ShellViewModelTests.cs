@@ -223,6 +223,61 @@ public sealed class ShellViewModelTests : IDisposable
         Assert.Null(vm.SettingsDialog);
     }
 
+    [Fact]
+    public async Task Choosing_a_discovered_docker_container_opens_prefilled_form_or_activates_saved_connection()
+    {
+        var container = new DockerPostgresContainer("c1", "dev-pg", "postgres:16", "localhost", 5433, "appdb", "appuser", TrustAuth: false);
+        _h.Docker.Result = new DockerDiscoveryResult(DockerDiscoveryStatus.Available, [container]);
+        var vm = _h.Main;
+        await vm.InitializeAsync(TestContext.Current.CancellationToken);
+        await WaitFor(() => vm.Explorer.Rows.OfType<DiscoveredDockerRow>().Any());
+
+        var discoveredRow = Assert.Single(vm.Explorer.Rows.OfType<DiscoveredDockerRow>());
+        vm.Explorer.Activate(discoveredRow);
+
+        var form = Assert.IsType<ConnectionFormViewModel>(vm.Dialog);
+        Assert.True(form.IsLocalPostgres);
+        Assert.Equal("dev-pg", form.Name);
+        Assert.Equal("localhost", form.LocalHost);
+        Assert.Equal("5433", form.LocalPortText);
+        Assert.Equal("appdb", form.LocalDatabase);
+        Assert.Equal("appuser", form.LocalUsername);
+
+        form.Save();
+        await WaitFor(() => vm.Connections.Active is not null);
+        Assert.True(vm.IsContextLocal);
+        Assert.Empty(vm.Explorer.Rows.OfType<DiscoveredDockerRow>());
+
+        // Choosing the same container again activates the saved connection instead of opening the dialog.
+        vm.Connections.Activate(null);
+        vm.Profiles.Open();
+        vm.Profiles.Activate(vm.Profiles.Rows.OfType<DockerContainerRow>().Single());
+        Assert.Null(vm.Dialog);
+        Assert.Equal("dev-pg", vm.Connections.Active?.Name);
+        Assert.True(vm.IsContextLocal);
+    }
+
+    [Fact]
+    public async Task Startup_discovery_seeds_in_memory_password_for_matching_saved_local_connection()
+    {
+        var saved = ConnectionProfile.CreateLocalPostgres(EnvironmentKind.Dev, "127.0.0.1", 5433, "folio", "folio", "folio-local");
+        _h.Store.Saved.Add(saved);
+        _h.Docker.Result = new DockerDiscoveryResult(
+            DockerDiscoveryStatus.Available,
+            [new DockerPostgresContainer("c1", "folio-pg", "postgres:16", "localhost", 5433, "folio", "folio", TrustAuth: false, Password: "docker-env-password")]);
+
+        await _h.Main.InitializeAsync(TestContext.Current.CancellationToken);
+        _ui.Drain();
+
+        Assert.Equal("docker-env-password", _h.LocalPasswords.GetPassword(saved.Id));
+
+        // Existing session password must not be overwritten.
+        _h.LocalPasswords.SetPassword(saved.Id, "user-override");
+        await _h.Main.Profiles.ReloadDockerAsync();
+        _ui.Drain();
+        Assert.Equal("user-override", _h.LocalPasswords.GetPassword(saved.Id));
+    }
+
     /// <summary>Runs queued UI work until <paramref name="condition"/> holds.</summary>
     private Task WaitFor(Func<bool> condition) => _ui.UntilAsync(condition);
 }

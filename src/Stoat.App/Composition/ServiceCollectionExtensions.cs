@@ -35,6 +35,8 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<ITextClipboard, AvaloniaTextClipboard>();
         services.TryAddSingleton<IBrowserLauncher, AvaloniaBrowserLauncher>();
         services.TryAddSingleton<IFolderLauncher, AvaloniaFolderLauncher>();
+        services.TryAddSingleton<ILocalPasswordStore, InMemoryLocalPasswordStore>();
+        services.TryAddSingleton(PgPassResolver.Default);
 
         // The desktop registers the real store first; the designer and headless runs never see a report.
         services.TryAddSingleton<ICrashReportStore>(NullCrashReportStore.Instance);
@@ -85,7 +87,8 @@ public static class ServiceCollectionExtensions
         Func<IServiceProvider, ISsoSignIn> ssoSignIn,
         Func<IServiceProvider, ISchemaIntrospectorFactory> schemaIntrospectors,
         Func<IServiceProvider, IQueryExecutorFactory> queryExecutors,
-        Func<IServiceProvider, IQueryHistoryStore> queryHistory)
+        Func<IServiceProvider, IQueryHistoryStore> queryHistory,
+        Func<IServiceProvider, IDockerPostgresDiscovery>? dockerDiscovery = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(awsConfig);
@@ -108,6 +111,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(schemaIntrospectors);
         services.AddSingleton(queryExecutors);
         services.AddSingleton(queryHistory);
+        services.AddSingleton(dockerDiscovery ?? (_ => NullDockerPostgresDiscovery.Instance));
         return services;
     }
 }

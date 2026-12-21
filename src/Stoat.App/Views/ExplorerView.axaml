@@ -135,7 +135,12 @@
                        TextTrimming="CharacterEllipsis">
               <Run Text="{Binding NameBefore}" /><Run Classes="match" Text="{Binding NameMatch}" /><Run Text="{Binding NameAfter}" />
             </TextBlock>
-            <ctl:EnvBadge Grid.Column="3" HorizontalAlignment="Left" Environment="{Binding Item.Environment}" />
+            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" HorizontalAlignment="Left">
+              <ctl:EnvBadge Environment="{Binding Item.Environment}" />
+              <Border Classes="badge local" IsVisible="{Binding Item.IsLocalPostgres}">
+                <TextBlock Text="LOCAL" />
+              </Border>
+            </StackPanel>
             <Button Grid.Column="4" Classes="st icon ghost small row-action" Margin="0,-4"
                     Command="{Binding Item.EditCommand}"
                     AutomationProperties.Name="{Binding Item.EditName}" ToolTip.Tip="Edit">
@@ -159,6 +164,27 @@
                       AutomationProperties.Name="Cancel delete" Content="Cancel" />
             </WrapPanel>
           </Border>
+        </DataTemplate>
+
+        <DataTemplate DataType="vm:ExplorerSectionHeaderRow">
+          <TextBlock Classes="caption" Margin="10,6,8,2" IsHitTestVisible="False"
+                     Text="{Binding Title, Converter={x:Static ctl:Converters.Upper}}" />
+        </DataTemplate>
+
+        <DataTemplate DataType="vm:DiscoveredDockerRow">
+          <Grid Margin="{Binding Indent}" ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="5"
+                AutomationProperties.Name="{Binding AutomationName}"
+                ToolTip.Tip="{Binding ToolTip}">
+            <ctl:Icon Grid.Column="0" Foreground="{DynamicResource StatusConnectedBrush}" Data="{StaticResource IconTerminal}" />
+            <TextBlock Grid.Column="1" Classes="ui-dense" TextTrimming="CharacterEllipsis">
+              <Run Text="{Binding NameBefore}" /><Run Classes="match" Text="{Binding NameMatch}" /><Run Text="{Binding NameAfter}" />
+            </TextBlock>
+            <Border Grid.Column="2" Classes="badge local">
+              <TextBlock Text="LOCAL" />
+            </Border>
+            <TextBlock Grid.Column="3" Classes="code-meta muted" Text="{Binding Detail}"
+                       TextTrimming="CharacterEllipsis" HorizontalAlignment="Right" />
+          </Grid>
         </DataTemplate>
 
         <DataTemplate DataType="vm:SchemaRow">

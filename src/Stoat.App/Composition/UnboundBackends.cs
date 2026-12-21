@@ -92,6 +92,31 @@ public static partial class UnboundBackends
                 errors.Add(new(ConnectionFields.Name, "A connection with this name exists"));
             }
 
+            if (candidate.IsLocalPostgres)
+            {
+                if (!ConnectionValidator.IsLocalOrPrivateHost(candidate.Endpoint))
+                {
+                    errors.Add(new(ConnectionFields.Endpoint, "Host must be localhost, a Docker/local hostname (.localhost, .local, .internal) or a private IP address"));
+                }
+
+                if (candidate.Port is < 1 or > ConnectionValidator.MaxPort)
+                {
+                    errors.Add(new(ConnectionFields.Port, "Port must be between 1 and 65535"));
+                }
+
+                if (string.IsNullOrWhiteSpace(candidate.Database))
+                {
+                    errors.Add(new(ConnectionFields.Database, "Database is required"));
+                }
+
+                if (string.IsNullOrWhiteSpace(candidate.Username))
+                {
+                    errors.Add(new(ConnectionFields.Username, "Username is required"));
+                }
+
+                return errors;
+            }
+
             if (string.IsNullOrWhiteSpace(candidate.AwsProfile))
             {
                 errors.Add(new(ConnectionFields.AwsProfile, "Choose an AWS profile"));

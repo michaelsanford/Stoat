@@ -61,12 +61,39 @@ public sealed record LifetimeOption(TimeSpan Value, string Label)
     public override string ToString() => Label;
 }
 
+/// <summary>A discovered Docker PostgreSQL container, or the manual entry option when <see cref="Container"/> is null.</summary>
+public sealed record DockerContainerOption(DockerPostgresContainer? Container, string Label)
+{
+    public const string ManualLabel = "Enter connection details manually";
+
+    public static DockerContainerOption Manual { get; } = new(null, ManualLabel);
+
+    public bool IsManual => Container is null;
+
+    public static DockerContainerOption For(DockerPostgresContainer container)
+    {
+        ArgumentNullException.ThrowIfNull(container);
+        var auth = container.TrustAuth ? " · trust" : string.Empty;
+        return new DockerContainerOption(container, $"{container.ContainerName} ({container.Host}:{container.Port} · {container.Database}{auth})");
+    }
+
+    public override string ToString() => Label;
+}
+
 /// <summary>Values to start a new connection from, e.g. the cluster picked in the profile switcher.</summary>
 /// <param name="AwsProfile">The profile to select; with <paramref name="Arn"/>, chosen over the account match.</param>
 /// <param name="Region">The region; ignored with <paramref name="Arn"/>, which carries its own.</param>
 /// <param name="Cluster">The cluster to select.</param>
 /// <param name="Arn">A pasted cluster ARN: fills region and cluster, and lists profiles in its account first.</param>
-public sealed record ConnectionFormSeed(string? AwsProfile, string? Region, ClusterInfo? Cluster, ClusterArn? Arn = null);
+/// <param name="Kind">Initial connection kind for a new connection.</param>
+/// <param name="DockerContainer">A discovered Docker PostgreSQL container to pre-fill the form from.</param>
+public sealed record ConnectionFormSeed(
+    string? AwsProfile,
+    string? Region,
+    ClusterInfo? Cluster,
+    ClusterArn? Arn = null,
+    ConnectionKind Kind = ConnectionKind.Dsql,
+    DockerPostgresContainer? DockerContainer = null);
 
 /// <summary>Where "Test connection" is.</summary>
 public enum ConnectionTestState
@@ -125,13 +152,18 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
     private readonly IConnectionValidator _validator;
     private readonly IConnectionTester _tester;
     private readonly IUiDispatcher _dispatcher;
+    private readonly IDockerPostgresDiscovery _docker;
+    private readonly ILocalPasswordStore _localPasswords;
     private readonly IReadOnlyList<ConnectionProfile> _others;
     private readonly ConnectionProfile? _existing;
     private readonly Guid _id;
     private readonly TaskCompletionSource<ConnectionProfile?> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private CancellationTokenSource? _clusterLoad;
+    private CancellationTokenSource? _dockerLoad;
     private CancellationTokenSource? _test;
     private string? _wantedClusterId;
+    private string? _wantedDockerContainerId;
+    private string? _autoFilledName;
     private readonly bool _initialising = true;
 
     /// <summary>Set while <see cref="ApplyArn"/> fills several fields: it starts the one cluster listing itself.</summary>
@@ -147,7 +179,9 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
         IUiDispatcher dispatcher,
         IReadOnlyList<ConnectionProfile> others,
         ConnectionProfile? existing = null,
-        ConnectionFormSeed? seed = null)
+        ConnectionFormSeed? seed = null,
+        IDockerPostgresDiscovery? docker = null,
+        ILocalPasswordStore? localPasswords = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -159,6 +193,8 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
         _validator = validator;
         _tester = tester;
         _dispatcher = dispatcher;
+        _docker = docker ?? NullDockerPostgresDiscovery.Instance;
+        _localPasswords = localPasswords ?? new InMemoryLocalPasswordStore();
         _existing = existing;
         _others = existing is null ? others : others.Where(o => o.Id != existing.Id).ToList();
         _id = existing?.Id ?? Guid.NewGuid();
@@ -167,54 +203,73 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
         Profiles = snapshot.Profiles.Select(p => new ProfileOption(p)).ToList();
         RoleOptions = [new(DbRoleKind.Admin, "admin (DbConnectAdmin)"), new(DbRoleKind.Custom, "Custom role (DbConnect)")];
         var lifetimes = LifetimeChoices.Select(t => new LifetimeOption(t, LifetimeLabel(t))).ToList();
-        if (existing is not null && lifetimes.All(l => l.Value != existing.TokenLifetime))
+        if (existing is not null && !existing.IsLocalPostgres && lifetimes.All(l => l.Value != existing.TokenLifetime))
         {
             lifetimes.Add(new LifetimeOption(existing.TokenLifetime, Display.Lifetime(existing.TokenLifetime)));
         }
 
         LifetimeOptions = lifetimes;
-        Stages =
-        [
-            new(ConnectionTestStage.ResolvingCredentials, "Resolve credentials"),
-            new(ConnectionTestStage.GeneratingToken, "Generate auth token"),
-            new(ConnectionTestStage.Connecting, "Connect with TLS (verify-full)"),
-            new(ConnectionTestStage.Querying, "Run SELECT 1"),
-        ];
 
         if (existing is not null)
         {
             Title = "Edit connection";
+            Kind = existing.Kind;
             Name = existing.Name;
             Environment = existing.Environment;
-            SelectedProfile = Profiles.FirstOrDefault(p => p.Name == existing.AwsProfile);
-            Region = existing.Region;
-            _wantedClusterId = existing.ClusterId;
-            SelectedRole = RoleOptions.First(r => r.Kind == existing.RoleKind);
-            CustomRole = existing.CustomRole ?? string.Empty;
-            SelectedLifetime = LifetimeOptions.First(l => l.Value == existing.TokenLifetime);
             ReadOnly = existing.ReadOnly;
             ConfirmWrites = existing.ConfirmWrites;
-            AutoSsoSignIn = existing.AutoSsoSignIn;
-            if (existing.ClusterId.Length > 0)
+            SelectedRole = RoleOptions.First(r => r.Kind == existing.RoleKind);
+            SelectedLifetime = LifetimeOptions.FirstOrDefault(l => l.Value == existing.TokenLifetime) ?? LifetimeOptions[0];
+
+            if (existing.IsLocalPostgres)
             {
-                var known = new ClusterInfo(existing.ClusterId, string.Empty, existing.Region, string.Empty, existing.Endpoint, null, []);
-                ClusterOptions.Add(ClusterOption.For(known));
-                ClusterOptions.Add(ClusterOption.Manual);
-                SelectedClusterOption = ClusterOptions[0];
+                LocalHost = existing.Endpoint ?? ConnectionProfile.DefaultLocalHost;
+                LocalPortText = existing.EffectivePort.ToString(CultureInfo.InvariantCulture);
+                LocalDatabase = existing.EffectiveDatabase;
+                LocalUsername = existing.DbUser;
+                LocalPassword = _localPasswords.GetPassword(existing.Id) ?? string.Empty;
+                AutoSsoSignIn = false;
+            }
+            else
+            {
+                SelectedProfile = Profiles.FirstOrDefault(p => p.Name == existing.AwsProfile);
+                Region = existing.Region;
+                _wantedClusterId = existing.ClusterId;
+                CustomRole = existing.CustomRole ?? string.Empty;
+                AutoSsoSignIn = existing.AutoSsoSignIn;
+                if (existing.ClusterId.Length > 0)
+                {
+                    var known = new ClusterInfo(existing.ClusterId, string.Empty, existing.Region, string.Empty, existing.Endpoint, null, []);
+                    ClusterOptions.Add(ClusterOption.For(known));
+                    ClusterOptions.Add(ClusterOption.Manual);
+                    SelectedClusterOption = ClusterOptions[0];
+                }
             }
         }
         else
         {
             Title = "New connection";
+            Kind = seed?.DockerContainer is not null ? ConnectionKind.LocalPostgres : seed?.Kind ?? ConnectionKind.Dsql;
             Environment = EnvironmentKind.Dev;
             SelectedRole = RoleOptions[0];
             SelectedLifetime = LifetimeOptions[0];
-            AutoSsoSignIn = true;
+            AutoSsoSignIn = !IsLocalPostgres;
             SelectedProfile = (seed?.AwsProfile is { } name ? Profiles.FirstOrDefault(p => p.Name == name) : null)
                 ?? Profiles.FirstOrDefault(p => p.Name == "default")
                 ?? (Profiles.Count > 0 ? Profiles[0] : null);
             Region = seed?.Region ?? SelectedProfile?.Profile.Region ?? string.Empty;
-            if (seed?.Cluster is { } cluster)
+            if (seed?.DockerContainer is { } container)
+            {
+                _wantedDockerContainerId = container.ContainerId;
+                Name = container.ContainerName;
+                _autoFilledName = container.ContainerName;
+                LocalHost = container.Host;
+                LocalPortText = container.Port.ToString(CultureInfo.InvariantCulture);
+                LocalDatabase = container.Database;
+                LocalUsername = container.Username;
+                LocalPassword = container.Password ?? string.Empty;
+            }
+            else if (IsDsql && seed?.Cluster is { } cluster)
             {
                 _wantedClusterId = cluster.Id;
                 ClusterOptions.Add(ClusterOption.For(cluster));
@@ -224,17 +279,25 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
             }
         }
 
+        RebuildStages();
         _initialising = false;
-        UpdateProfileHint();
-        UpdateEndpoint();
-        if (existing is null && seed?.Arn is { } seededArn)
+        if (IsLocalPostgres)
         {
-            ApplyArn(seededArn, seed.AwsProfile);
-            ArnText = seededArn.ToString();
+            StartDockerLoad();
         }
         else
         {
-            StartClusterLoad();
+            UpdateProfileHint();
+            UpdateEndpoint();
+            if (existing is null && seed?.Arn is { } seededArn)
+            {
+                ApplyArn(seededArn, seed.AwsProfile);
+                ArnText = seededArn.ToString();
+            }
+            else
+            {
+                StartClusterLoad();
+            }
         }
     }
 
@@ -246,6 +309,98 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
     public Task<ConnectionProfile?> Completion => _completion.Task;
 
     public bool IsClosed => _completion.Task.IsCompleted;
+
+    // Connection kind ----------------------------------------------------------------------------
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDsql), nameof(IsLocalPostgres), nameof(ShowArnField))]
+    public partial ConnectionKind Kind { get; set; }
+
+    public bool IsDsql
+    {
+        get => Kind == ConnectionKind.Dsql;
+        set
+        {
+            if (value)
+            {
+                Kind = ConnectionKind.Dsql;
+            }
+        }
+    }
+
+    public bool IsLocalPostgres
+    {
+        get => Kind == ConnectionKind.LocalPostgres;
+        set
+        {
+            if (value)
+            {
+                Kind = ConnectionKind.LocalPostgres;
+            }
+        }
+    }
+
+    public bool CanChangeKind => _existing is null;
+
+    // Local PostgreSQL / Docker discovery --------------------------------------------------------
+
+    public ObservableCollection<DockerContainerOption> DockerContainers { get; } = [];
+
+    [ObservableProperty]
+    public partial DockerContainerOption? SelectedDockerContainer { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsLoadingDocker { get; private set; }
+
+    [ObservableProperty]
+    public partial string DockerHint { get; private set; } = string.Empty;
+
+    public Task DockerLoadTask { get; private set; } = Task.CompletedTask;
+
+    [ObservableProperty]
+    public partial string LocalHost { get; set; } = ConnectionProfile.DefaultLocalHost;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasEndpointError))]
+    public partial string? EndpointError { get; private set; }
+
+    public bool HasEndpointError => EndpointError is not null;
+
+    [ObservableProperty]
+    public partial string LocalPortText { get; set; } = ConnectionProfile.DefaultPort.ToString(CultureInfo.InvariantCulture);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPortError))]
+    public partial string? PortError { get; private set; }
+
+    public bool HasPortError => PortError is not null;
+
+    [ObservableProperty]
+    public partial string LocalDatabase { get; set; } = ConnectionProfile.DefaultDatabase;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDatabaseError))]
+    public partial string? DatabaseError { get; private set; }
+
+    public bool HasDatabaseError => DatabaseError is not null;
+
+    [ObservableProperty]
+    public partial string LocalUsername { get; set; } = ConnectionProfile.DefaultLocalUser;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUsernameError))]
+    public partial string? UsernameError { get; private set; }
+
+    public bool HasUsernameError => UsernameError is not null;
+
+    [ObservableProperty]
+    public partial string LocalPassword { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RevealPasswordLabel))]
+    public partial bool RevealPassword { get; set; }
+
+    public string RevealPasswordLabel => RevealPassword ? "Hide password" : "Show password";
 
     // Name ---------------------------------------------------------------------------------------
 
@@ -303,7 +458,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
     // Cluster ARN --------------------------------------------------------------------------------
 
     /// <summary>The quick path for a new connection: paste a cluster ARN to fill in the region and cluster.</summary>
-    public bool ShowArnField => _existing is null;
+    public bool ShowArnField => _existing is null && IsDsql;
 
     [ObservableProperty]
     public partial string ArnText { get; set; } = string.Empty;
@@ -457,7 +612,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
 
     // Test ---------------------------------------------------------------------------------------
 
-    public IReadOnlyList<TestStageViewModel> Stages { get; }
+    public ObservableCollection<TestStageViewModel> Stages { get; } = [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTesting), nameof(HasTestPanel), nameof(TestSucceeded), nameof(TestFailed), nameof(ShowStages))]
@@ -514,7 +669,14 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
 
         CancelTest();
         CancelClusterLoad();
-        _completion.TrySetResult(BuildCandidate());
+        CancelDockerLoad();
+        var candidate = BuildCandidate();
+        if (candidate.IsLocalPostgres)
+        {
+            _localPasswords.SetPassword(candidate.Id, LocalPassword);
+        }
+
+        _completion.TrySetResult(candidate);
         OnPropertyChanged(nameof(IsClosed));
     }
 
@@ -524,6 +686,7 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
     {
         CancelTest();
         CancelClusterLoad();
+        CancelDockerLoad();
         _completion.TrySetResult(null);
         OnPropertyChanged(nameof(IsClosed));
     }
@@ -531,29 +694,59 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
     [RelayCommand]
     public void ReloadClusters() => StartClusterLoad();
 
+    [RelayCommand]
+    public void ReloadDocker() => StartDockerLoad();
+
+    [RelayCommand]
+    public void ToggleRevealPassword() => RevealPassword = !RevealPassword;
+
     public void Dispose()
     {
         CancelTest();
         CancelClusterLoad();
+        CancelDockerLoad();
     }
 
     /// <summary>The connection as currently entered.</summary>
-    public ConnectionProfile BuildCandidate() => new()
+    public ConnectionProfile BuildCandidate()
     {
-        Id = _id,
-        Name = Name.Trim(),
-        Environment = Environment,
-        AwsProfile = SelectedProfile?.Name ?? string.Empty,
-        Region = Region.Trim(),
-        ClusterId = EffectiveClusterId,
-        Endpoint = IsManualCluster ? null : SelectedClusterOption?.Cluster?.Endpoint,
-        RoleKind = SelectedRole.Kind,
-        CustomRole = IsCustomRole ? CustomRole.Trim() : null,
-        TokenLifetime = SelectedLifetime.Value,
-        ReadOnly = ReadOnly,
-        ConfirmWrites = ConfirmWrites,
-        AutoSsoSignIn = AutoSsoSignIn,
-    };
+        if (IsLocalPostgres)
+        {
+            var parsedPort = int.TryParse(LocalPortText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var p) ? p : 0;
+            return new ConnectionProfile
+            {
+                Id = _id,
+                Kind = ConnectionKind.LocalPostgres,
+                Name = Name.Trim(),
+                Environment = Environment,
+                Endpoint = LocalHost.Trim(),
+                Port = parsedPort,
+                Database = LocalDatabase.Trim(),
+                Username = LocalUsername.Trim(),
+                ReadOnly = ReadOnly,
+                ConfirmWrites = ConfirmWrites,
+                AutoSsoSignIn = false,
+            };
+        }
+
+        return new ConnectionProfile
+        {
+            Id = _id,
+            Kind = ConnectionKind.Dsql,
+            Name = Name.Trim(),
+            Environment = Environment,
+            AwsProfile = SelectedProfile?.Name ?? string.Empty,
+            Region = Region.Trim(),
+            ClusterId = EffectiveClusterId,
+            Endpoint = IsManualCluster ? null : SelectedClusterOption?.Cluster?.Endpoint,
+            RoleKind = SelectedRole.Kind,
+            CustomRole = IsCustomRole ? CustomRole.Trim() : null,
+            TokenLifetime = SelectedLifetime.Value,
+            ReadOnly = ReadOnly,
+            ConfirmWrites = ConfirmWrites,
+            AutoSsoSignIn = AutoSsoSignIn,
+        };
+    }
 
     /// <summary>Runs the validator and shows each error under its field. True when valid.</summary>
     public bool Validate()
@@ -566,18 +759,21 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
         ClusterError = For(ConnectionFields.ClusterId);
         CustomRoleError = For(ConnectionFields.CustomRole);
         LifetimeError = For(ConnectionFields.TokenLifetime);
+        EndpointError = For(ConnectionFields.Endpoint);
+        PortError = For(ConnectionFields.Port);
+        DatabaseError = For(ConnectionFields.Database);
+        UsernameError = For(ConnectionFields.Username);
         string[] known =
         [
             ConnectionFields.Name, ConnectionFields.AwsProfile, ConnectionFields.Region,
             ConnectionFields.ClusterId, ConnectionFields.CustomRole, ConnectionFields.TokenLifetime,
+            ConnectionFields.Endpoint, ConnectionFields.Port, ConnectionFields.Database, ConnectionFields.Username,
         ];
         var other = errors.Where(e => !known.Contains(e.Field)).Select(e => e.Message).ToList();
         FormError = other.Count == 0 ? null : string.Join(" ", other);
-        string[] order =
-        [
-            ConnectionFields.Name, ConnectionFields.AwsProfile, ConnectionFields.Region,
-            ConnectionFields.ClusterId, ConnectionFields.CustomRole, ConnectionFields.TokenLifetime,
-        ];
+        string[] order = IsLocalPostgres
+            ? [ConnectionFields.Name, ConnectionFields.Endpoint, ConnectionFields.Port, ConnectionFields.Database, ConnectionFields.Username]
+            : [ConnectionFields.Name, ConnectionFields.AwsProfile, ConnectionFields.Region, ConnectionFields.ClusterId, ConnectionFields.CustomRole, ConnectionFields.TokenLifetime];
         FirstInvalidField = null;
         FirstInvalidField = order.FirstOrDefault(f => errors.Any(e => e.Field == f));
         return errors.Count == 0;
@@ -598,6 +794,235 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
 
     [GeneratedRegex(@"^[a-z]{2}(-[a-z]+)+-\d{1,2}$", RegexOptions.CultureInvariant)]
     private static partial Regex RegionShape();
+
+    partial void OnKindChanged(ConnectionKind value)
+    {
+        if (_initialising)
+        {
+            return;
+        }
+
+        ClearErrors();
+        CancelTest();
+        ResetTest();
+        RebuildStages();
+        if (value == ConnectionKind.LocalPostgres)
+        {
+            CancelClusterLoad();
+            AutoSsoSignIn = false;
+            StartDockerLoad();
+        }
+        else
+        {
+            CancelDockerLoad();
+            AutoSsoSignIn = true;
+            UpdateProfileHint();
+            UpdateEndpoint();
+            StartClusterLoad();
+        }
+    }
+
+    partial void OnSelectedDockerContainerChanged(DockerContainerOption? value)
+    {
+        if (value?.Container is not { } container)
+        {
+            return;
+        }
+
+        LocalHost = container.Host;
+        LocalPortText = container.Port.ToString(CultureInfo.InvariantCulture);
+        LocalDatabase = container.Database;
+        LocalUsername = container.Username;
+        if (!string.IsNullOrEmpty(container.Password))
+        {
+            LocalPassword = container.Password;
+        }
+        else if (container.TrustAuth)
+        {
+            LocalPassword = string.Empty;
+        }
+        if (string.IsNullOrWhiteSpace(Name) || string.Equals(Name, _autoFilledName, StringComparison.Ordinal))
+        {
+            Name = container.ContainerName;
+            _autoFilledName = container.ContainerName;
+        }
+
+        EndpointError = null;
+        PortError = null;
+        DatabaseError = null;
+        UsernameError = null;
+        ResetTest();
+    }
+
+    partial void OnLocalHostChanged(string value)
+    {
+        EndpointError = null;
+        if (!_initialising)
+        {
+            ResetTest();
+        }
+    }
+
+    partial void OnLocalPortTextChanged(string value)
+    {
+        PortError = null;
+        if (!_initialising)
+        {
+            ResetTest();
+        }
+    }
+
+    partial void OnLocalDatabaseChanged(string value)
+    {
+        DatabaseError = null;
+        if (!_initialising)
+        {
+            ResetTest();
+        }
+    }
+
+    partial void OnLocalUsernameChanged(string value)
+    {
+        UsernameError = null;
+        if (!_initialising)
+        {
+            ResetTest();
+        }
+    }
+
+    partial void OnLocalPasswordChanged(string value)
+    {
+        if (!_initialising)
+        {
+            ResetTest();
+        }
+    }
+
+    private void ClearErrors()
+    {
+        NameError = null;
+        ProfileError = null;
+        RegionError = null;
+        ClusterError = null;
+        CustomRoleError = null;
+        LifetimeError = null;
+        EndpointError = null;
+        PortError = null;
+        DatabaseError = null;
+        UsernameError = null;
+        FormError = null;
+    }
+
+    private void RebuildStages()
+    {
+        Stages.Clear();
+        if (IsLocalPostgres)
+        {
+            Stages.Add(new(ConnectionTestStage.Connecting, "Connect to PostgreSQL (TLS preferred)"));
+            Stages.Add(new(ConnectionTestStage.Querying, "Run SELECT 1"));
+        }
+        else
+        {
+            Stages.Add(new(ConnectionTestStage.ResolvingCredentials, "Resolve credentials"));
+            Stages.Add(new(ConnectionTestStage.GeneratingToken, "Generate auth token"));
+            Stages.Add(new(ConnectionTestStage.Connecting, "Connect with TLS (verify-full)"));
+            Stages.Add(new(ConnectionTestStage.Querying, "Run SELECT 1"));
+        }
+    }
+
+    private void StartDockerLoad()
+    {
+        CancelDockerLoad();
+        var cts = new CancellationTokenSource();
+        _dockerLoad = cts;
+        IsLoadingDocker = true;
+        DockerHint = "Scanning running Docker containers…";
+        DockerLoadTask = LoadDockerAsync(cts);
+    }
+
+    private async Task LoadDockerAsync(CancellationTokenSource cts)
+    {
+        try
+        {
+            using (cts)
+            {
+                DockerDiscoveryResult result;
+                try
+                {
+                    result = await Task.Run(() => _docker.DiscoverAsync(cts.Token), cts.Token);
+                }
+                catch (OperationCanceledException) when (cts.IsCancellationRequested)
+                {
+                    return;
+                }
+#pragma warning disable CA1031 // Discovery failures are shown inline as a hint.
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+#pragma warning restore CA1031
+                {
+                    if (cts.IsCancellationRequested || !ReferenceEquals(_dockerLoad, cts))
+                    {
+                        return;
+                    }
+
+                    _dockerLoad = null;
+                    IsLoadingDocker = false;
+                    DockerContainers.Clear();
+                    DockerContainers.Add(DockerContainerOption.Manual);
+                    SelectedDockerContainer = DockerContainerOption.Manual;
+                    DockerHint = Display.FailureMessage(ex);
+                    return;
+                }
+
+                if (cts.IsCancellationRequested || !ReferenceEquals(_dockerLoad, cts))
+                {
+                    return;
+                }
+
+                _dockerLoad = null;
+                IsLoadingDocker = false;
+                DockerContainers.Clear();
+                foreach (var c in result.Containers)
+                {
+                    DockerContainers.Add(DockerContainerOption.For(c));
+                }
+
+                DockerContainers.Add(DockerContainerOption.Manual);
+                if (_wantedDockerContainerId is not null
+                    && DockerContainers.FirstOrDefault(o => o.Container?.ContainerId == _wantedDockerContainerId) is { } match)
+                {
+                    SelectedDockerContainer = match;
+                    _wantedDockerContainerId = null;
+                }
+                DockerHint = result.Status switch
+                {
+                    DockerDiscoveryStatus.NotInstalled => "Docker CLI not found. Enter connection details manually.",
+                    DockerDiscoveryStatus.DaemonUnavailable => "Docker is not running. Start Docker and reload, or enter details manually.",
+                    DockerDiscoveryStatus.Failed => result.Message ?? "Could not scan Docker containers. Enter details manually.",
+                    _ when result.Containers.Count == 0 => "No running PostgreSQL containers found.",
+                    _ when result.Containers.Count == 1 => "Found 1 running PostgreSQL container.",
+                    _ => string.Create(CultureInfo.InvariantCulture, $"Found {result.Containers.Count} running PostgreSQL containers."),
+                };
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_dockerLoad, cts))
+            {
+                _dockerLoad = null;
+            }
+        }
+    }
+
+    private void CancelDockerLoad()
+    {
+        if (_dockerLoad is { } cts)
+        {
+            cts.Cancel();
+            _dockerLoad = null;
+        }
+
+        IsLoadingDocker = false;
+    }
 
     partial void OnNameChanged(string value) => NameError = null;
 
@@ -945,7 +1370,8 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
         ConnectionTestResult result;
         try
         {
-            result = await Task.Run(() => _tester.TestAsync(candidate, progress, cts.Token), cts.Token);
+            var password = candidate.IsLocalPostgres ? LocalPassword : null;
+            result = await Task.Run(() => _tester.TestAsync(candidate, password, progress, cts.Token), cts.Token);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
@@ -1011,7 +1437,9 @@ public sealed partial class ConnectionFormViewModel : ObservableObject, IDisposa
                 parts.Add(result.ServerVersion!);
             }
 
-            parts.Add("role " + (IsCustomRole ? CustomRole.Trim() : ConnectionProfile.AdminRole));
+            parts.Add(IsLocalPostgres
+                ? "user " + LocalUsername.Trim()
+                : "role " + (IsCustomRole ? CustomRole.Trim() : ConnectionProfile.AdminRole));
             if (result.SessionReadOnlyVerified == true)
             {
                 parts.Add("read-only verified");

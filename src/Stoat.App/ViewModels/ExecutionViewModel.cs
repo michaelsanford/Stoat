@@ -291,6 +291,8 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
 
     public bool IsReadOnlyContext => _tabs.Selected?.Connection?.ReadOnly == true;
 
+    public bool IsLocalContext => _tabs.Selected?.Connection?.IsLocalPostgres == true;
+
     /// <summary>The write guard while it is waiting for the name.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanRun), nameof(HasGuard))]
@@ -717,7 +719,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
     /// </summary>
     private bool BlockSignedOut(QueryTabViewModel tab, QueryMode mode, IReadOnlyList<SqlStatement> statements, string source, ConnectionProfile connection)
     {
-        if (_host is not { } host || host.Connection.Id != connection.Id || host.Session.Status.State != TokenState.SsoExpired)
+        if (connection.IsLocalPostgres || _host is not { } host || host.Connection.Id != connection.Id || host.Session.Status.State != TokenState.SsoExpired)
         {
             return false;
         }
@@ -726,7 +728,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         run.Fail(
             AuthError($"The AWS SSO session for profile {connection.AwsProfile} has expired, so nothing was run.", AuthFailureKind.SsoExpired),
             TimeSpan.Zero,
-            (e, text) => QueryErrorAdvisor.Advise(e, text, null));
+            (e, text) => QueryErrorAdvisor.Advise(e, text, null, connection.Kind));
         tab.Run = run;
         tab.HasError = true;
         tab.ErrorLine = null;
@@ -860,7 +862,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         }
 
         var catalogue = _catalogs.Peek(connection);
-        ErrorAdvice Advise(QueryError e, string text) => QueryErrorAdvisor.Advise(e, text, catalogue);
+        ErrorAdvice Advise(QueryError e, string text) => QueryErrorAdvisor.Advise(e, text, catalogue, connection.Kind);
         var detectedWrite = failure is null && run.Request.ReadOnlyTransaction && result?.Error is { SqlState: ReadOnlyViolation };
         switch (failure)
         {
@@ -1077,6 +1079,7 @@ public sealed partial class ExecutionViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ContextText));
         OnPropertyChanged(nameof(ContextEnvironment));
         OnPropertyChanged(nameof(IsReadOnlyContext));
+        OnPropertyChanged(nameof(IsLocalContext));
     }
 
     private void OnTabsChanged(object? sender, PropertyChangedEventArgs e)

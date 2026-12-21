@@ -76,6 +76,7 @@ internal sealed class TestHarness : IDisposable
         // Code fonts apply to no resources unless a headless test asks for the application's.
         services.AddSingleton(sp => new CodeFontService(sp.GetRequiredService<SettingsService>(), () => FontResources(), () => MonospacedFonts));
 
+        services.AddSingleton<ILocalPasswordStore>(LocalPasswords);
         services
             .AddStoatUi()
             .AddStoatBackends(
@@ -88,7 +89,8 @@ internal sealed class TestHarness : IDisposable
                 ssoSignIn: sp => new FakeSsoSignIn(() => sp.GetRequiredService<ISsoSignInPrompt>()),
                 schemaIntrospectors: _ => Introspectors,
                 queryExecutors: _ => Executors,
-                queryHistory: _ => History);
+                queryHistory: _ => History,
+                dockerDiscovery: _ => Docker);
         _provider = services.BuildServiceProvider();
     }
 
@@ -101,6 +103,10 @@ internal sealed class TestHarness : IDisposable
     public FakeConnectionValidator Validator { get; } = new();
 
     public FakeConnectionTester Tester { get; } = new();
+
+    public FakeDockerPostgresDiscovery Docker { get; } = new();
+
+    public InMemoryLocalPasswordStore LocalPasswords { get; } = new();
 
     public FakeTokenSessionFactory Sessions { get; } = new();
 

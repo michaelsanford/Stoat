@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Stoat.Core.Connections;
 using Stoat.Core.Schema;
 
 namespace Stoat.App.ViewModels;
@@ -272,4 +273,30 @@ public sealed class DeleteConfirmRow(ConnectionItemViewModel item)
     public override bool IsSelectable => false;
 
     public override string AutomationName => Item.DeletePrompt;
+}
+
+/// <summary>A section caption separating the Aurora DSQL and Local PostgreSQL trees in the explorer.</summary>
+public sealed class ExplorerSectionHeaderRow(string key, string title) : ExplorerRow(key, 0, null)
+{
+    public string Title { get; } = title;
+
+    public override bool IsSelectable => false;
+
+    public override string AutomationName => Title;
+}
+
+/// <summary>A running local Docker PostgreSQL container that has not yet been saved as a connection.</summary>
+public sealed class DiscoveredDockerRow(DockerPostgresContainer container, string? filter)
+    : NamedExplorerRow("docker:" + container.ContainerId, 0, null, container.ContainerName, filter)
+{
+    public DockerPostgresContainer Container { get; } = container;
+
+    public string Detail => $"{Container.Host}:{Container.Port} · {Container.Database}";
+
+    public string ToolTip => Container.TrustAuth ? $"{Container.Image} · trust auth" : Container.Image;
+
+    public override string AutomationName =>
+        $"Discovered local PostgreSQL {Container.ContainerName}, {Container.Host}:{Container.Port}, database {Container.Database}";
+
+    public override string KeyHint => "Enter opens the new connection dialog";
 }
