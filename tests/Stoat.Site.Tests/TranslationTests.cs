@@ -114,15 +114,21 @@ public sealed partial class TranslationTests
     public void DownloadButtonHasVersionAndHiddenReleaseDate()
     {
         Assert.NotNull(Site.Page.QuerySelector("#dl-btn"));
-        Assert.NotNull(Site.Page.QuerySelector("#latest-version"));
+        Assert.NotNull(Site.Page.QuerySelector("#dl-btn .dl-label #latest-version"));
         var dateWrap = Site.Page.QuerySelector("#latest-date-wrap");
         Assert.NotNull(dateWrap);
         Assert.True(dateWrap.HasAttribute("hidden"));
         var dateEl = dateWrap.QuerySelector("time#latest-date");
         Assert.NotNull(dateEl);
 
+        var css = Site.Read("site.css");
+        Assert.Contains(".dl-label", css, StringComparison.Ordinal);
+        Assert.Contains("align-items: baseline", css, StringComparison.Ordinal);
+
         var site = Site.Read("site.js");
         Assert.Contains("published_at", site, StringComparison.Ordinal);
+        Assert.Contains("publishedAt", site, StringComparison.Ordinal);
+        Assert.Contains("getFullYear", site, StringComparison.Ordinal);
         Assert.Contains("latest-date", site, StringComparison.Ordinal);
     }
 

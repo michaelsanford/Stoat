@@ -108,6 +108,7 @@ p { margin: 0 0 var(--space-4); }
 .hero .lede { font-size: clamp(17px, 2vw, 20px); max-width: 62ch; color: var(--text-primary); }
 .hero .cta { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3); margin-top: var(--space-6); }
 .dl-wrap { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+.dl-label { display: inline-flex; align-items: baseline; gap: var(--space-2); line-height: 1; }
 .dl-date { margin: 0; font-family: var(--font-mono); font-size: 12px; line-height: 1.4; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
 /* App window mock */

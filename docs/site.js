@@ -52,19 +52,23 @@
   // offline) leaves the page's defaults.
   var RELEASE_KEY = "stoat-release";
   var RELEASE_TTL = 3600000;
-  function parseReleaseDate(raw) {
-    if (typeof raw !== "string") return null;
-    var m = /^(\d{4}-\d{2}-\d{2})/.exec(raw);
-    return m ? m[1] : null;
+  function formatLocalDate(raw) {
+    if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(raw)) return null;
+    var dt = new Date(raw);
+    if (isNaN(dt.getTime())) return null;
+    var y = String(dt.getFullYear());
+    var m = String(dt.getMonth() + 1).padStart(2, "0");
+    var d = String(dt.getDate()).padStart(2, "0");
+    return y + "-" + m + "-" + d;
   }
-  function showRelease(tag, date) {
+  function showRelease(tag, publishedAt) {
     if (typeof tag !== "string" || !/^v\d+\.\d+\.\d+$/.test(tag)) return;
     var v = document.getElementById("latest-version");
     if (v) v.textContent = tag;
     var dl = document.getElementById("dl-btn");
     if (dl) dl.href = "https://github.com/michaelsanford/Stoat/releases/tag/" + encodeURIComponent(tag);
     document.querySelectorAll(".ver").forEach(function (n) { n.textContent = tag; });
-    var d = parseReleaseDate(date);
+    var d = formatLocalDate(publishedAt);
     var dateEl = document.getElementById("latest-date");
     var dateWrap = document.getElementById("latest-date-wrap");
     if (d && dateEl && dateWrap) {
@@ -75,22 +79,23 @@
   }
   var cached = null;
   try { cached = JSON.parse(sessionStorage.getItem(RELEASE_KEY) || "null"); } catch (e) {}
-  var age = cached && typeof cached.at === "number" && Object.hasOwn(cached, "date") ? Date.now() - cached.at : -1;
+  var age = cached && typeof cached.at === "number" && Object.hasOwn(cached, "publishedAt") ? Date.now() - cached.at : -1;
   if (age >= 0 && age < RELEASE_TTL) {
-    showRelease(cached.tag, cached.date);
+    showRelease(cached.tag, cached.publishedAt);
   } else if (window.fetch) {
     fetch("https://api.github.com/repos/michaelsanford/Stoat/releases/latest", { headers: { "Accept": "application/vnd.github+json" } })
       .then(function (r) {
         if (r.ok) {
           return r.json().then(function (rel) {
+            var rawDate = rel && (rel.published_at || rel.created_at);
             return {
               cacheable: true,
               tag: rel && rel.tag_name,
-              date: parseReleaseDate(rel && (rel.published_at || rel.created_at))
+              publishedAt: typeof rawDate === "string" ? rawDate : null
             };
           });
         }
-        if (r.status === 404) return { cacheable: true, tag: null, date: null };
+        if (r.status === 404) return { cacheable: true, tag: null, publishedAt: null };
         return null;
       })
       .then(function (res) {
@@ -99,12 +104,12 @@
           try {
             sessionStorage.setItem(RELEASE_KEY, JSON.stringify({
               tag: typeof res.tag === "string" ? res.tag : null,
-              date: typeof res.date === "string" ? res.date : null,
+              publishedAt: typeof res.publishedAt === "string" ? res.publishedAt : null,
               at: Date.now()
             }));
           } catch (e) {}
         }
-        showRelease(res.tag, res.date);
+        showRelease(res.tag, res.publishedAt);
       })
       .catch(function () {});
   }
